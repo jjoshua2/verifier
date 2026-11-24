@@ -556,6 +556,7 @@ def sampling_check(inst: dict, mps: MPSFile, e_exact: float, n_samples: int, see
                    system=None, chunk: int = 64, log=None) -> dict:
     """Perfect samples from the MPS, local energies with the verifier's NetKet Hamiltonian and the
     MPS amplitudes in NetKet's basis; their mean must agree with the exact energy."""
+    import jax
     import jax.numpy as jnp
     from . import hamiltonians as Hm
     t0 = time.perf_counter()
@@ -566,7 +567,7 @@ def sampling_check(inst: dict, mps: MPSFile, e_exact: float, n_samples: int, see
     rng = np.random.default_rng(seed)
     idx = perfect_samples(rc, n_samples, rng)
     nmap = NetKetMap(system, mps.order, mps.basis)
-    x = nmap.to_netket(idx, dtype=np.asarray(system.hilbert.numbers_to_states(np.array([0]))).dtype)
+    x = nmap.to_netket(idx, dtype=np.asarray(system.hilbert.random_state(jax.random.PRNGKey(0), 1)).dtype)
     e_loc = np.empty(n_samples, dtype=complex)
     H = system.hamiltonian
     import netket as nk
