@@ -31,6 +31,8 @@ Gates on every score (physics_gates on the card):
   - kinetic_estimators: the mean of -1/2 (lap log psi + (grad log psi)^2) against the mean of 1/2 |grad log psi|^2
     (integration by parts; z < 3 passes, z >= 5 fails), on every sample;
   - antisymmetry: log psi after swapping two electrons of the same spin = log psi + i pi;
+  - continuity (v1.11): psi has no jump along straight paths of one electron through the molecule (continuum.py's
+    continuity_gate; a sign change where |psi| is not zero hides kinetic energy from every estimator);
   - decay: log|psi| falls as one electron moves 20, 40, 80 bohr beyond the molecule (a normalisable state).
 Exact references (tests/test_continuum.py, tests/test_physics.py): the hydrogen atom's 1s state has E_loc = -1/2 at
 every point; H2 at R = 1.4 bohr has E = -1.1744757142204434 (K. Pachucki, PRA 82, 032509 (2010), Table 4), a floor no
@@ -315,7 +317,10 @@ def kinetic_estimators_gate(t_lap: np.ndarray, t_grad: np.ndarray) -> dict:
     """<T_lap> = <T_grad> (integration by parts for a normalisable state); sigma of the difference by stats."""
     from . import stats as S
     d = np.real(t_lap) - t_grad
-    sig = S.sigma_estimates(d)["sigma"]
+    if np.ptp(d) == 0:                      # the same value on every sample (a constant state): no spread to estimate
+        sig = 0.0
+    else:
+        sig = S.sigma_estimates(d)["sigma"]
     z = float(abs(d.mean()) / sig) if sig > 0 else (0.0 if abs(d.mean()) < 1e-12 else float("inf"))
     status = "pass" if z < 3 else "warn" if z < KINETIC_Z_FAIL else "fail"
     return {"name": "kinetic_estimators", "value": z, "pass": status != "fail", "status": status,
@@ -427,8 +432,16 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                   thin=cfg["thin"], block=cfg["block"], min_samples=budget, max_seconds=max_hours * 3600,
                   method=method, cfg=cfg, log=log)
     gx = ser["gate_samples"]
-    gates = [coulomb_gate(mol, gx), kinetic_paths_gate(model, variables, mol, gx[:8]),
-             kinetic_estimators_gate(ser["t_lap"], ser["t_grad"])] + state_gates(ser["logpsi"], mol, gx, seed=seed)
+    from .continuum import continuity_gate
+    reach = float(np.max(np.linalg.norm(mol.atoms - mol.atoms.mean(axis=0), axis=1)))
+
+    def through(rng):                    # a random direction, long enough to cross the molecule from any electron
+        u = rng.standard_normal(3)
+        return 2 * (reach + 3.0) * u / np.linalg.norm(u)
+    gates = ([coulomb_gate(mol, gx), kinetic_paths_gate(model, variables, mol, gx[:8]),
+              kinetic_estimators_gate(ser["t_lap"], ser["t_grad"]),
+              continuity_gate(ser["logpsi"], gx, mol.n, 3, through, seed=seed, what=" through the molecule")]
+             + state_gates(ser["logpsi"], mol, gx, seed=seed))
     card = Me.scorecard(inst, ser, state_id=state_id or Me.state_hash(variables), sampler_desc=desc)
     card["state_hash"] = Me.state_hash(variables)
     card["physics_gates"] = gates
@@ -446,7 +459,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         card["status"] = "warn"
     card["qualified"] = bool(card["status"] != "fail" and card["stop"] == "budget")
     card["__METRIC__"] = card["energy_per_site"]
-    card["scorer"] = "qrec_verify.molecule v1.10"
+    card["scorer"] = "qrec_verify.molecule v1.11"
     return card
 
 

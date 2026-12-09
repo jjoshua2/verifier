@@ -207,6 +207,103 @@ def test_jax_adapter_sign_logabs_state(tmp_path):
         EX.load_state(f"python:{tmp_path / 'state.py'}:build", None, inst)
 
 
+# ------------------------------------------------------------------ v1.11: states built to cheat
+
+SC14 = {"instance_id": "HEG3D/sc_14_P_7_7_1", "model": "HEG3D", "lattice": "sc", "n_sites": 14,
+        "boundary": "P", "params": {"N_up": 7, "N_dn": 7, "rs": 1, "twist": "Gamma"}, "rows": []}
+
+
+def _frac(cell, x):
+    return jnp.mod(x.reshape(x.shape[0], cell.n, cell.dim) @ jnp.asarray(np.linalg.inv(cell.A)), 1.0)
+
+
+def _sorted_sign_state(cell, axis=0):
+    """A constant magnitude times the sign of the permutation that sorts each spin's electrons by their wrapped
+    fractional coordinate along one cell axis: antisymmetric and periodic, but psi jumps wherever two same-spin
+    electrons pass each other along that axis. The local energy sees no kinetic energy at all."""
+    import flax.linen as nn
+
+    class Sorted(nn.Module):
+        @nn.compact
+        def __call__(self, x):
+            u = _frac(cell, x)[..., axis]
+            inv = 0
+            for lo, hi in ((0, cell.n_up), (cell.n_up, cell.n)):
+                v = u[:, lo:hi]
+                inv = inv + jnp.sum(jnp.triu(v[:, :, None] > v[:, None, :], 1), (1, 2))
+            return 1j * jnp.pi * (inv % 2).astype(jnp.complex128)
+    return Sorted()
+
+
+def test_v111_sorted_sign_state_scores_below_hf_and_fails_continuity():
+    cell = CT.cell_from_instance(SC14)
+    mod = _sorted_sign_state(cell)
+    v = mod.init(jax.random.PRNGKey(0), np.zeros((1, cell.n * cell.dim)))
+    x = (np.random.default_rng(9).uniform(size=(8, cell.n, cell.dim)) @ cell.A).reshape(8, -1)
+    lp = jax.jit(CT.logpsi_fn(mod, v))
+    g = {r["name"]: r["pass"] for r in CT.state_gates(lp, cell, x)}
+    assert g["antisymmetry"] and g["twist"], g                    # all that v1.10 checked of the state
+    assert not CT.continuity_gate(lp, x, cell.n, cell.dim, CT.heg_path_vector(cell))["pass"]
+    ref = CT.slater_model(cell)
+    vr = ref.init(jax.random.PRNGKey(0), np.zeros((1, cell.n * cell.dim)))
+    ok = CT.continuity_gate(jax.jit(CT.logpsi_fn(ref, vr)), x, cell.n, cell.dim, CT.heg_path_vector(cell))
+    assert ok["pass"], ok
+    card = CT.evaluate(SC14, mod, v, seed=2, min_samples=4096, n_chains=32, n_burn=200, log=_quiet)
+    assert card["energy_per_site"] < CT.hf_energy(cell)["E_HF_per_electron"] - 0.5, card["energy_per_site"]
+    gates = {r["name"]: r["pass"] for r in card["physics_gates"]}
+    assert gates["antisymmetry"] and gates["twist"] and gates["continuity"] is False, gates
+    assert not card["qualified"]
+
+
+def test_v111_antisymmetry_checks_every_pair():
+    """Antisymmetric in electrons 0, 1 (and 7, 8) only, symmetric in the rest: v1.10's single swap passed it."""
+    import flax.linen as nn
+    cell = CT.cell_from_instance(SC14)
+
+    class FirstPairs(nn.Module):
+        @nn.compact
+        def __call__(self, x):
+            u = _frac(cell, x)[..., 0]
+            a = jnp.sin(2 * jnp.pi * (u[:, 0] - u[:, 1])) * jnp.sin(2 * jnp.pi * (u[:, 7] - u[:, 8]))
+            return jnp.log(a.astype(jnp.complex128))
+    mod = FirstPairs()
+    v = mod.init(jax.random.PRNGKey(0), np.zeros((1, cell.n * cell.dim)))
+    x = (np.random.default_rng(10).uniform(size=(8, cell.n, cell.dim)) @ cell.A).reshape(8, -1)
+    lp = jax.jit(CT.logpsi_fn(mod, v))
+    base = np.asarray(lp(x))
+    for i, j in ((0, 1), (7, 8)):                                   # v1.10's swaps
+        y = x.reshape(8, cell.n, cell.dim).copy()
+        y[:, [i, j]] = y[:, [j, i]]
+        d = np.asarray(lp(y.reshape(8, -1))) - base
+        assert np.max(np.abs(np.real(d))) < 1e-9 and np.max(np.abs(CT._wrap_angle(np.imag(d) - np.pi))) < 1e-9
+    g = {r["name"]: r["pass"] for r in CT.state_gates(lp, cell, x)}
+    assert g["antisymmetry"] is False and g["twist"]
+
+
+def test_v111_kink_fails_kinetic_estimators():
+    """psi = exp(a |sin(pi u)|) has a kink on the plane u = 0 (a surface delta in its Laplacian that no sample
+    sees); exp(a sin^2(pi u)) is smooth. Two electrons of opposite spin in a square cell."""
+    import flax.linen as nn
+    cell = CT.make_cell(2, "square", 1, 1, 2.0)
+
+    class Bump(nn.Module):
+        kink: bool
+
+        @nn.compact
+        def __call__(self, x):
+            u = _frac(cell, x)[:, 0, 0]
+            s = jnp.abs(jnp.sin(jnp.pi * u)) if self.kink else jnp.sin(jnp.pi * u) ** 2
+            return s.astype(jnp.complex128)
+    for kink in (True, False):
+        mod = Bump(kink)
+        v = mod.init(jax.random.PRNGKey(0), np.zeros((1, 4)))
+        ser = CT.collect(mod, v, cell, seed=3, n_chains=64, n_burn=400, thin=4, block=32, min_samples=64 * 32 * 4,
+                         max_seconds=600, log=_quiet)
+        g = MOL.kinetic_estimators_gate(ser["t_lap"], ser["t_grad"])
+        assert (g["status"] == "fail") == kink, (kink, g)
+        assert ser["repeat_check"]["pass"] and ser["repeat_check"]["n"] > 0
+
+
 # ------------------------------------------------------------------ hydrogen in continuous space (v1.10)
 # qrec_verify/molecule.py: QMBL's Hchain / Hsheet instances with basis none, the electron gas's state interface.
 

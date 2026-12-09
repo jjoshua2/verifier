@@ -2,7 +2,8 @@
 
 The re-measurement of [QMBL](https://qmbl.org) and QMBL: Open Problems. `qrec_verify/` is the
 scorer (v1.7, 2026-10-09; v1.9, 2026-11-11, adds the lattices and models below; v1.10 the spin-orbit impurity
-models, hydrogen in continuous space and in large Gaussian bases); `DESIGN.md` lists its gates
+models, hydrogen in continuous space and in large Gaussian bases; v1.11, 2026-12-09, checks that close ways to score
+below a state's true energy); `DESIGN.md` lists its gates
 and what came from where. `op_verify.py` is the command line: it
 reads the instance from a QMBL instance file and turns two measurements into one entry.
 The tests in `tests/` need NetKet: `python tests/test_stats.py`, `python tests/test_physics.py`,
@@ -48,8 +49,10 @@ costs time (`adapters/README.md`, "Speed"). Before you submit, check that
 `op_verify.py logpsi-check` reproduces your own log psi on a few configurations.
 
 For large fermion systems you may add a bounded local-energy kernel
-(`file.py:factory(model, instance) -> fn(variables, x) -> e_loc`); it is used only after it
-agrees with NetKet's generic estimator on the verifier's own samples.
+(`file.py:factory(model, instance) -> fn(variables, x) -> e_loc`); it is used only while it
+agrees with NetKet's generic estimator on the verifier's own samples, in every block (v1.11).
+log psi must be one fixed function: the verifier asks it again for earlier samples and requires the
+same value (v1.11).
 
 Conventions (`qrec_verify/hamiltonians.py`): sites are numbered `i = x * ly + y` on an `lx x ly`
 lattice. Spin models use `netket.hilbert.Spin(s=0.5, N, total_sz=0)` (entries +-1) and the
@@ -75,7 +78,8 @@ The cell is the instance's lattice (`sc`, `bcc`, `fcc`, `square`, `triangular`, 
 N electrons at rs, as QMBL's `checks/heg-hf/hf.mjs` builds it; `op_verify.py info` prints its vectors.
 psi must be antisymmetric under the exchange of two electrons of the same spin and pick up the
 phase exp(i k_s . A) when an electron moves by a cell vector A (k_s = 0 at Gamma, the twist of every
-instance so far); both are gates. Energies are hartree per electron, the Coulomb energy an Ewald sum
+instance so far); both are gates. Since v1.11 psi must also be continuous (it passes through zero
+where its sign changes) and free of kinks on surfaces: the two kinetic estimators must agree. Energies are hartree per electron, the Coulomb energy an Ewald sum
 with the uniform background and the Madelung term.
 
     python op_verify.py hf-check --instance-file F      (the Hartree-Fock determinant, scored by the verifier)

@@ -400,7 +400,7 @@ def n_connected(n: int, nd: int, nu: int) -> int:
     return 1 + singles + same + o[0] * v[0] * o[1] * v[1]
 
 
-def kernel_check(system, model, variables, kernel, x, rtol: float) -> dict:
+def kernel_check(system, model, variables, kernel, x, rtol: float, ek=None) -> dict:
     """The kernel against the generic estimator sum_x' H_xx' psi(x') / psi(x) with `connected` (the verifier's own
     Slater-Condon rules) on the first sample, when it has at most MAX_CHECK_CONN connected configurations;
     otherwise reported as skipped (the kernel is gated against NetKet's operator up to 128 orbitals in the tests)."""
@@ -413,7 +413,7 @@ def kernel_check(system, model, variables, kernel, x, rtol: float) -> dict:
         return {"n": 0, "max_abs_diff": float("nan"), "max_rel": float("nan"), "rtol": rtol, "pass": True,
                 "skipped": f"{nc} connected configurations per sample (> {MAX_CHECK_CONN})"}
     x = np.asarray(x)[:1]
-    ek = np.asarray(kernel(variables, x))
+    ek = np.asarray(kernel(variables, x)) if ek is None else np.asarray(ek)[:1]
     eg = []
     for xx in x:
         ys, ms = connected(xx, ints["h"], ints["Lp"], ints["e_nuc"])

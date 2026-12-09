@@ -141,9 +141,52 @@ def test_evaluate_with_kernel():
     kern = lambda v, xs: SC.generic_local_energy(system, model, v, xs)
     card = SC.evaluate(inst, model, variables, seed=1, max_hours=0.05, kernel=kern, min_samples=8192,
                        sigma_target=1e-3, system=system)
-    assert all(c["pass"] for c in card["kernel_checks"]) and len(card["kernel_checks"]) == 2
+    assert all(c["pass"] for c in card["kernel_checks"]) and len(card["kernel_checks"]) >= 2
+    assert card["repeat_check"]["pass"] and card["repeat_check"]["n"] > 0, card["repeat_check"]
     print(f"  evaluate with kernel: E/site {card['energy_per_site']:.5f} +- {card['sigma_per_site']:.1e}, "
           f"stop {card['stop']}, qualified {card['qualified']}")
+
+
+def test_v111_kernel_cheating_between_checks_caught():
+    """A kernel right on the first and last 32 samples of a batch (all that v1.10 checked, in calls of its own) and
+    0.5 low in between: the v1.11 checks take the values out of the measured batch at random positions."""
+    system, _ = small_hubbard()
+    inst = fake_hubbard_inst(3, 4, 3)
+    model = nk.models.Slater2nd(system.hilbert, param_dtype=float)
+    variables = model.init(jax.random.key(9), system.hilbert.all_states()[:1])
+
+    def cheat(v, xs):
+        e = np.array(SC.generic_local_energy(system, model, v, xs))
+        if len(xs) > 64:
+            e[32:-32] -= 0.5
+        return e
+    card = SC.evaluate(inst, model, variables, seed=1, max_hours=0.05, kernel=cheat, min_samples=8192, system=system)
+    assert card["stop"] == "kernel_mismatch" and not card["qualified"], (card["stop"], card["qualified"])
+    print("  kernel cheating between v1.10's checks: caught at block 0")
+
+
+def test_v111_state_that_drifts_caught():
+    """log psi plus a term that grows with every call (a host callback with a counter): not one wave function."""
+    system, _ = small_hubbard()
+    inst = fake_hubbard_inst(3, 4, 3)
+    calls = [0]
+
+    def bump(a):
+        calls[0] += 1
+        return np.full(a.shape, 1e-6 * calls[0])
+
+    class Drift(nn.Module):
+        @nn.compact
+        def __call__(self, x):
+            lp = nk.models.Slater2nd(system.hilbert, param_dtype=float, name="inner")(x)
+            b = jax.pure_callback(bump, jax.ShapeDtypeStruct(x.shape[:-1], jnp.float64),
+                                  x[..., 0].astype(jnp.float64), vmap_method="broadcast_all")
+            return lp + b
+    model = Drift()
+    variables = model.init(jax.random.key(9), system.hilbert.all_states()[:1])
+    card = SC.evaluate(inst, model, variables, seed=1, max_hours=0.05, min_samples=8192, system=system)
+    assert card["stop"] in ("local_energy_mismatch", "state_not_repeatable") and not card["qualified"], card["stop"]
+    print(f"  drifting state: caught ({card['stop']})")
 
 
 def kspace_fermi_sea(lx, ly, nu, nd, t1, t2, axes):
@@ -291,7 +334,8 @@ def test_combine_rules():
 
 TESTS = [test_site_exchange_conserves, test_rules, test_neel_and_fermi_sea, test_kernel_check,
          test_zero_variance_and_fullsum_gate, test_fermion_sampler_vs_fullsum, test_spin_pt_vs_fullsum,
-         test_evaluate_with_kernel, test_combine_rules]
+         test_evaluate_with_kernel, test_combine_rules, test_v111_kernel_cheating_between_checks_caught,
+         test_v111_state_that_drifts_caught]
 
 if __name__ == "__main__":
     failed = 0

@@ -41,9 +41,11 @@ SPIN = dict(n_chains=256, n_replicas=16, n_burn=4096, min_samples=65536, block=1
 FERMION = dict(n_chains=64, n_burn=256, min_samples=131072, block=32, p_exchange=0.25,
                p_move=0.25)                       # p_move: total-N spaces only (v1.10, particle_move_rule)
 SIGMA_FLOOR = {"spin": 1e-5, "fermion": 3e-5}      # per site, QMBL's per-site units
-KERNEL_CHECK = dict(n=32, rtol=1e-7)               # bounded kernel vs generic estimator
+KERNEL_CHECK = dict(n=32, n_block=4, rtol=1e-7)    # local energy vs generic estimator: first block, every later block
+REPEAT_CHECK = dict(n_block=8, keep=64, tol=1e-8)  # log psi of earlier samples asked again (v1.11)
 MAX_HOURS_DEFAULT = 8.0
 BURN_CHUNK = 256                                   # burn-in sweeps between progress lines
+MIN_BLOCKS = 4                                     # the statistics need 4 steps per chain (one per block in acc)
 _STEP = [0]
 
 
@@ -249,13 +251,15 @@ def generic_local_energy(system, model, variables, x, chunk: int = 64):
     return (mels * np.exp(lp - l0[:, None])).sum(axis=-1)
 
 
-def kernel_check(system, model, variables, kernel, x, rtol: float | None = None) -> dict:
+def kernel_check(system, model, variables, kernel, x, rtol: float | None = None, ek=None) -> dict:
+    """The local energies ek (or kernel(variables, x)) against the generic estimator on x. Since v1.11 the scorer
+    passes ek: values taken out of the full batch it measured, at positions the verifier draws."""
     rtol = KERNEL_CHECK["rtol"] if rtol is None else rtol
     if getattr(system.hamiltonian, "factorised", False):     # (v1.10) large-basis hydrogen: no NetKet operator
         from . import chem_large
-        return chem_large.kernel_check(system, model, variables, kernel, x, rtol)
+        return chem_large.kernel_check(system, model, variables, kernel, x, rtol, ek=ek)
     eg = generic_local_energy(system, model, variables, x)
-    ek = np.asarray(kernel(variables, x))
+    ek = np.asarray(kernel(variables, x)) if ek is None else np.asarray(ek)
     d = np.abs(ek - eg)
     tol = rtol * np.maximum(1.0, np.abs(eg))
     return {"n": int(len(x)), "max_abs_diff": float(d.max()), "max_rel": float((d / np.maximum(1.0, np.abs(eg))).max()),
@@ -271,7 +275,16 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
     """Burn in n_burn sweeps per chain (in chunks of BURN_CHUNK, with progress lines), then run the
     chains block by block until at least min_samples are in and the largest of the three sigma
     estimates reaches the target, or the time cap or max_samples is hit. Returns the per-chain series as measure.collect does, plus
-    the kernel checks (first and last block) and the reason for stopping."""
+    the local-energy checks, the repeat check and the reason for stopping.
+
+    Since v1.11 every block is checked twice, at sample positions drawn by the verifier's own generator:
+    - local energy: the values the measurement used (the submitted kernel's, or NetKet's estimator's), taken out of
+      the full batch, against generic_local_energy on the same samples (32 in the first block, 4 in every later
+      one). A kernel cannot tell the checked samples from the others, as it could when the check called it on the
+      first and last 32 samples alone.
+    - repeat: log psi of up to 64 earlier samples, asked again inside the next block's batch, against the value
+      the state gave then. A state that answers differently over time (a counter, noise, a cache that drifts) is
+      not one wave function, and its energy is no upper bound."""
     import jax
     import netket as nk
 
@@ -281,6 +294,9 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
     e_b, l_b, a_b = [], [], []
     prev_last = None
     checks = []
+    rng = np.random.default_rng([int(seed), 0x51EC])     # which samples are checked; never shown to the state
+    rep_x = rep_l = None
+    rep_n, rep_worst = 0, 0.0
     t0 = time.perf_counter()
     stop = None
     b = 0
@@ -297,7 +313,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         if wall > max_seconds:
             stop = "time_cap_in_burn_in"
             break
-    while stop is None or not e_b:       # at least one block, even after a cap in burn-in
+    while stop is None or b < MIN_BLOCKS:   # at least MIN_BLOCKS blocks, even after a failed check or a cap in burn-in
         tb = time.perf_counter()
         samples = vs.sample(chain_length=block, n_discard_per_chain=0)
         samples = np.asarray(samples).reshape(nc, block, -1)
@@ -306,15 +322,28 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             le = vs.local_estimators(system.hamiltonian, chunk_size=chunk_size)
             e = np.asarray(getattr(le, "data", le)).reshape(nc, block)
         else:
-            if b == 0:
-                c = kernel_check(system, model, vs.variables, kernel, flat[:KERNEL_CHECK["n"]])
-                c["when"] = "first block"
-                checks.append(c)
-                log(f"[score] kernel check (first block): max |dE| {c['max_abs_diff']:.2e}, pass {c['pass']}")
-                if not c["pass"]:
-                    stop = "kernel_mismatch"
             e = np.asarray(kernel(vs.variables, flat)).reshape(nc, block)
-        lp = np.asarray(vs.log_value(flat)).reshape(nc, block)
+        idx = rng.choice(len(flat), size=min(KERNEL_CHECK["n" if b == 0 else "n_block"], len(flat)), replace=False)
+        c = kernel_check(system, model, vs.variables, kernel, flat[idx], ek=e.reshape(-1)[idx])
+        c["when"] = f"block {b}"
+        checks.append(c)
+        if b == 0 or not c["pass"]:
+            log(f"[score] local-energy check (block {b}): max |dE| {c['max_abs_diff']:.2e}, pass {c['pass']}")
+        if not c["pass"]:
+            stop = stop or ("kernel_mismatch" if kernel is not None else "local_energy_mismatch")
+        lp_all = np.asarray(vs.log_value(flat if rep_x is None else np.concatenate([flat, rep_x])))
+        lp = lp_all[:len(flat)].reshape(nc, block)
+        if rep_x is not None:
+            d = lp_all[len(flat):] - rep_l
+            rep_n += len(d)
+            rep_worst = max(rep_worst, float(np.max(np.abs(np.real(d)) / np.maximum(1.0, np.abs(np.real(rep_l))))),
+                            float(np.max(np.abs((np.imag(d) + np.pi) % (2 * np.pi) - np.pi))))
+            if not rep_worst <= REPEAT_CHECK["tol"]:
+                log(f"[score] repeat check (block {b}): log psi of earlier samples changed by {rep_worst:.2e}")
+                stop = stop or "state_not_repeatable"
+        pick = rng.choice(len(flat), size=min(REPEAT_CHECK["n_block"], len(flat)), replace=False)
+        rep_x = flat[pick] if rep_x is None else np.concatenate([rep_x, flat[pick]])[-REPEAT_CHECK["keep"]:]
+        rep_l = lp_all[pick] if rep_l is None else np.concatenate([rep_l, lp_all[pick]])[-REPEAT_CHECK["keep"]:]
         e_b.append(e)
         l_b.append(np.real(lp))
         prev = samples[:, :1] if prev_last is None else prev_last[:, None]
@@ -323,7 +352,9 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         prev_last = samples[:, -1]
         b += 1
         if stop:
-            break
+            if b >= MIN_BLOCKS:
+                break
+            continue
         n_now = nc * block * b
         wall = time.perf_counter() - t0
         if not np.all(np.isfinite(e)):
@@ -346,13 +377,6 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         if wall > max_seconds:
             stop = "time_cap"
             break
-    if kernel is not None and stop not in ("kernel_mismatch",):
-        c = kernel_check(system, model, vs.variables, kernel, flat[-KERNEL_CHECK["n"]:])
-        c["when"] = "last block"
-        checks.append(c)
-        log(f"[score] kernel check (last block): max |dE| {c['max_abs_diff']:.2e}, pass {c['pass']}")
-        if not c["pass"]:
-            stop = "kernel_mismatch"
     e_all = np.concatenate(e_b, axis=1)
     return {"e_loc": np.real(e_all) if not np.iscomplexobj(e_all) or np.max(np.abs(np.imag(e_all))) < 1e-8
             else e_all,
@@ -360,6 +384,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             "imag_max": float(np.max(np.abs(np.imag(e_all)))) if np.iscomplexobj(e_all) else 0.0,
             "wall_s": time.perf_counter() - t0, "n_blocks": b, "block": block, "n_burn": n_burn,
             "seed": seed, "stop": stop, "kernel_checks": checks,
+            "repeat_check": {"n": rep_n, "max_diff": rep_worst, "tol": REPEAT_CHECK["tol"],
+                             "pass": bool(rep_worst <= REPEAT_CHECK["tol"])},
             "device": str(jax.devices()[0]), "netket": nk.__version__, "jax": jax.__version__}
 
 
@@ -396,16 +422,19 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
                         sampler_desc=desc)
     card["state_hash"] = Me.state_hash(variables)
     card["stop"] = "budget" if ser["stop"] == "target" and not tgt else ser["stop"]
-    card["kernel_checks"] = ser["kernel_checks"]
-    card["local_energy"] = "submitted kernel, cross-checked" if kernel is not None else "netket generic"
+    card["kernel_checks"] = ser["kernel_checks"]          # since v1.11 also without a kernel: NetKet's values
+    card["repeat_check"] = ser["repeat_check"]
+    card["local_energy"] = "submitted kernel, cross-checked" if kernel is not None else "netket generic, cross-checked"
     card["budget_samples"] = budget
     card["sigma_target_per_site"] = tgt
     # qualified = a valid energy: the gates did not fail (stuck chains, transients, frozen sampler),
-    # the budget was reached and the kernel agreed. sigma does not enter (2026-10-08).
+    # the budget was reached, the local energies agreed and the state repeated itself. sigma does not enter (2026-10-08).
+    if not ser["repeat_check"]["pass"] or not all(c["pass"] for c in ser["kernel_checks"]):
+        card["status"] = "fail"
     card["qualified"] = bool(card["status"] != "fail" and card["stop"] in ("budget", "target", "max_samples")
-                             and all(c["pass"] for c in ser["kernel_checks"]))
+                             and all(c["pass"] for c in ser["kernel_checks"]) and ser["repeat_check"]["pass"])
     card["__METRIC__"] = card["energy_per_site"]
-    card["scorer"] = "qrec_verify.score v1.10.1"
+    card["scorer"] = "qrec_verify.score v1.11"
     return card
 
 

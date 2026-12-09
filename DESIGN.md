@@ -165,6 +165,23 @@ sector against brute-force projection, 3e-14). Reproduced: Heisenberg triangular
 and the Shastry-Sutherland square 36 P rows listed in COVERAGE.md (1e-14 to 3e-11). Not attempted: the 48-site rows
 (triangular, kagome-4x4), whose sectors hold about 3e10 states (triangular, |G| = 1152) and 6e10 (kagome); the 36-site matrix alone takes about 7 GB per 6e7 states.
 
+## v1.11 (2026-12-09): checks against states built to score below their true energy
+
+The gates up to v1.10 catch honest mistakes. v1.11 asks what a state built to cheat could do and closes four ways,
+each with a test state that scored or would have scored with v1.10 and fails now (`tests/test_continuum.py` and
+`tests/test_score.py`, names starting `test_v111_`):
+
+| way | v1.10 | v1.11 |
+|---|---|---|
+| local-energy kernel that is right only where it is checked | kernel called on its own for the first and last 32 samples | the values the measurement used, taken out of the full batch at positions the verifier draws: 32 in the first block, 4 in every later one; also NetKet's values when there is no kernel (`score.KERNEL_CHECK`) |
+| state that answers differently over time (counter, noise, drifting cache) | `logpsi-check` on 16 configurations, by the entrant | `repeat`: log psi of up to 64 earlier samples asked again inside later batches, relative 1e-8 (`score.REPEAT_CHECK`; lattice and electron gas) |
+| electron gas: antisymmetric in one pair only | one swap per spin | every adjacent same-spin pair (they generate all permutations) and four random pairs per spin, as `molecule.py` |
+| continuous space: psi with a jump (a sign change where \|psi\| is not zero) | none: the local energy misses the infinite kinetic energy on the jump; a constant magnitude times the sign of the sorting permutation passes antisymmetry and twist and scores the bosonic energy (HEG3D sc_14 rs 1: below Hartree-Fock by more than 0.5 hartree per electron) | `continuity`: psi / max\|psi\| along straight paths of one electron (a full period along a cell diagonal; through the molecule for hydrogen), the 16 steepest of 1024 steps halved 30 times; the change left must be below 1e-6 |
+| electron gas: psi with a kink on a surface | none | `kinetic_estimators` (integration by parts), as `molecule.py`: a kink puts a surface delta in the Laplacian that no sample sees, while the gradient estimator is exact |
+
+Sampling a region the chains never reach stays covered by the existing rule: an energy below a projected or
+extrapolated reference gets a second measurement with a different sampler before any public claim.
+
 ## Input to the statistics
 
 Arrays shaped `(n_chains, n_steps)` in sampling order, after the declared burn-in:

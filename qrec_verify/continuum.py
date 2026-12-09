@@ -11,8 +11,11 @@ wave functions do. The verifier builds everything else itself:
 - the kinetic energy -1/2 (lap log psi + (grad log psi)^2) by the forward Laplacian
   (qrec_verify/_vendor/fwdlap.py, Y. Chen, Apache-2.0; jax.hessian as the cross-check);
 - a Metropolis sampler with all-electron Gaussian moves, its step tuned during burn-in only;
-- gates on the state itself: antisymmetry under the exchange of two electrons of the same spin, and
-  the twist phase when an electron moves by a cell vector; on the Hamiltonian: the Madelung term
+- gates on the state itself: antisymmetry under the exchange of two electrons of the same spin (every
+  adjacent pair and random pairs, since v1.11), the twist phase when an electron moves by a cell vector,
+  continuity of psi along paths of one electron and the two kinetic estimators against each other
+  (both v1.11: a jump or a kink of psi on a surface hides kinetic energy from the local energy, so
+  without them a state could score below its true energy); on the Hamiltonian: the Madelung term
   against the hf.mjs formula at another splitting parameter.
 
 Energies are totals in hartree; QMBL's per-site energy is the energy per electron.
@@ -267,6 +270,21 @@ def local_energy_fn(model, variables, cell: Cell, ewald: Ewald, method: str = "f
     return jax.vmap(lambda x: ke(x) + pe(x))
 
 
+def local_energy_parts_fn(model, variables, cell: Cell, ewald: Ewald, method: str = "fwdlap") -> Callable:
+    """Batched x -> (E_loc complex, T_lap complex, T_grad real), for the kinetic_estimators gate (v1.11)."""
+    import jax
+    from .molecule import kinetic_parts_fn
+    lp = logpsi_fn(model, variables)
+    single = lambda x: lp(x[None])[0]                     # noqa: E731
+    kin = kinetic_parts_fn(single, cell.n * cell.dim, method)
+    pe = ewald.energy_fn(cell.n)
+
+    def one(x):
+        tl, tg = kin(x)
+        return tl + pe(x), tl, tg
+    return jax.vmap(one)
+
+
 # ------------------------------------------------------------------ the known state: Hartree-Fock
 
 def occupied_k(cell: Cell) -> tuple[np.ndarray, np.ndarray, bool]:
@@ -331,9 +349,12 @@ def _wrap_angle(a):
     return (a + np.pi) % (2 * np.pi) - np.pi
 
 
-def state_gates(lp: Callable, cell: Cell, x: np.ndarray, tol: float = 1e-6) -> list[dict]:
-    """Antisymmetry and twist checks on configurations x (batch, n * dim)."""
+def state_gates(lp: Callable, cell: Cell, x: np.ndarray, tol: float = 1e-6, seed: int = 0) -> list[dict]:
+    """Antisymmetry and twist checks on configurations x (batch, n * dim). Antisymmetry swaps every adjacent
+    same-spin pair (they generate all permutations) and four random pairs per spin; v1.8 swapped only the first
+    pair, which a state antisymmetric in electrons 0 and 1 and symmetric in the rest passed."""
     n, dim = cell.n, cell.dim
+    rng = np.random.default_rng([int(seed), 0xA5])
     x = np.asarray(x)
     base = np.asarray(lp(x))
     gates = []
@@ -341,14 +362,15 @@ def state_gates(lp: Callable, cell: Cell, x: np.ndarray, tol: float = 1e-6) -> l
     swaps = []
     for lo, ns in ((0, cell.n_up), (cell.n_up, cell.n_dn)):
         if ns >= 2:
-            swaps.append((lo, lo + 1))
+            swaps += [(i, i + 1) for i in range(lo, lo + ns - 1)]
+            swaps += [tuple(rng.choice(np.arange(lo, lo + ns), 2, replace=False)) for _ in range(4)]
     for i, j in swaps:
         y = x.reshape(len(x), n, dim).copy()
         y[:, [i, j]] = y[:, [j, i]]
         d = np.asarray(lp(y.reshape(len(x), -1))) - base
         worst = max(worst, float(np.max(np.abs(np.real(d)))), float(np.max(np.abs(_wrap_angle(np.imag(d) - np.pi)))))
-    gates.append({"name": "antisymmetry", "value": worst, "pass": bool(worst <= tol),
-                  "detail": "log psi after swapping two electrons of the same spin = log psi + i pi"})
+    gates.append({"name": "antisymmetry", "value": worst, "pass": bool(np.isfinite(worst) and worst <= tol),
+                  "detail": f"log psi after swapping two electrons of the same spin = log psi + i pi ({len(swaps)} pairs)"})
     worst = 0.0
     for k in range(dim):
         y = x.reshape(len(x), n, dim).copy()
@@ -359,6 +381,85 @@ def state_gates(lp: Callable, cell: Cell, x: np.ndarray, tol: float = 1e-6) -> l
     gates.append({"name": "twist", "value": worst, "pass": bool(worst <= tol),
                   "detail": "log psi after moving one electron by a cell vector A_k = log psi + i k_s . A_k"})
     return gates
+
+
+CONTINUITY = dict(n_paths=8, n_grid=1024, n_brackets=16, n_bisect=30, tol=1e-6)
+
+
+def continuity_gate(lp: Callable, x: np.ndarray, n: int, dim: int, path_vector: Callable, seed: int = 0,
+                    what: str = "", **kw) -> dict:
+    """psi is continuous along straight paths of one electron (v1.11).
+
+    The local energy sees only derivatives of log psi away from where they are taken, so a jump of psi on a
+    surface (psi does not pass through zero where its sign changes) puts an infinite kinetic energy on that surface
+    that no sample sees: a bosonic magnitude times the sign of the permutation that sorts the electrons passes the
+    antisymmetry and twist gates and scores the bosonic energy. Here one electron of a sample moves along
+    path_vector(rng) (centred on its position), psi / max|psi| is taken on n_grid steps, and the n_brackets steps
+    where it changes most are halved n_bisect times, keeping the half where it changes more. A continuous psi
+    changes by about |grad psi| times the final width (~1e-12 of the path); a jump keeps its size. Passes when
+    the largest change left is below tol."""
+    c = dict(CONTINUITY, **kw)
+    rng = np.random.default_rng([int(seed), 0xC0])
+    x = np.asarray(x).reshape(len(x), n, dim)
+    starts, vecs = [], []
+    for p in range(c["n_paths"]):
+        y = x[p % len(x)].copy()
+        i = int(rng.integers(n))
+        v = np.asarray(path_vector(rng), dtype=float)
+        y[i] -= v / 2
+        starts.append((y, i))
+        vecs.append(v)
+
+    def configs(path_idx, t):
+        out = np.empty((len(t), n * dim))
+        for k, (pi, tk) in enumerate(zip(path_idx, t)):
+            y, i = starts[pi]
+            z = y.copy()
+            z[i] = z[i] + tk * vecs[pi]
+            out[k] = z.reshape(-1)
+        return out
+
+    def logpsi(path_idx, t, chunk=4096):
+        xs = configs(path_idx, t)
+        return np.concatenate([np.asarray(lp(xs[k:k + chunk])) for k in range(0, len(xs), chunk)])
+
+    P, G = c["n_paths"], c["n_grid"]
+    tg = np.linspace(0.0, 1.0, G + 1)
+    L = logpsi(np.repeat(np.arange(P), G + 1), np.tile(tg, P)).reshape(P, G + 1)
+    if np.any(np.isnan(L)) or np.any(np.real(L) == np.inf):
+        return {"name": "continuity", "value": float("inf"), "pass": False,
+                "detail": f"log psi not finite on a path of one electron{what}"}
+    top = np.max(np.where(np.isfinite(np.real(L)), np.real(L), -np.inf), axis=1)       # (P,)
+
+    def f(Lv, pi):
+        return np.exp(Lv - top[pi])                                                  # psi / max |psi| on the path
+
+    F = f(L, np.arange(P)[:, None])
+    dF = np.abs(np.diff(F, axis=1))
+    nb = min(c["n_brackets"], G)
+    k = np.argsort(-dF, axis=1)[:, :nb]
+    pi = np.repeat(np.arange(P), nb)
+    ta, tb = tg[k].reshape(-1), tg[k + 1].reshape(-1)
+    fa = np.take_along_axis(F, k, 1).reshape(-1)
+    fb = np.take_along_axis(F, k + 1, 1).reshape(-1)
+    for _ in range(c["n_bisect"]):
+        tm = (ta + tb) / 2
+        fm = f(logpsi(pi, tm), pi)
+        left = np.abs(fm - fa) >= np.abs(fb - fm)
+        tb, fb = np.where(left, tm, tb), np.where(left, fm, fb)
+        ta, fa = np.where(left, ta, tm), np.where(left, fa, fm)
+    jump = np.abs(fb - fa)
+    worst = float(np.max(jump)) if np.all(np.isfinite(jump)) else float("inf")
+    return {"name": "continuity", "value": worst, "pass": bool(worst <= c["tol"]),
+            "detail": f"largest change of psi / max|psi| left after halving the {nb} steepest of {G} steps "
+                      f"{c['n_bisect']} times, on {P} paths of one electron{what} (tol {c['tol']:g})"}
+
+
+def heg_path_vector(cell: Cell) -> Callable:
+    """A full period along a cell diagonal (every fractional coordinate runs once around the cell)."""
+    def v(rng):
+        return (rng.choice([-1.0, 1.0], size=cell.dim) @ cell.A) * (1.0 + 1e-3 * rng.standard_normal())
+    return v
 
 
 def hamiltonian_gate(cell: Cell, ewald: Ewald) -> dict:
@@ -394,7 +495,7 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
     A, Ainv = jnp.asarray(cell.A), jnp.asarray(np.linalg.inv(cell.A))
     ewald = Ewald.build(cell.A)
     lp = jax.jit(logpsi_fn(model, variables))
-    eloc = jax.jit(local_energy_fn(model, variables, cell, ewald, method))
+    eloc = jax.jit(local_energy_parts_fn(model, variables, cell, ewald, method))
 
     def logabs(x):
         return jnp.real(logpsi_fn(model, variables)(x))
@@ -431,12 +532,18 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
     log(f"[heg] burn-in {n_burn} moves, step {step:.4g} bohr, {time.perf_counter() - t0:.1f} s")
 
     def eval_e(xs):
-        out = []
-        for i in range(0, len(xs), chunk):
-            out.append(np.asarray(eloc(xs[i:i + chunk])))
-        return np.concatenate(out)
+        out = [tuple(np.asarray(a) for a in eloc(xs[i:i + chunk])) for i in range(0, len(xs), chunk)]
+        return tuple(np.concatenate([o[j] for o in out]) for j in range(3))
 
-    e_blocks, l_blocks, m_blocks = [], [], []
+    # Repeat check (v1.11): log|psi| of samples the sampler accepted, asked again together with samples of
+    # earlier blocks, must equal the value the sampler used (score.py's REPEAT_CHECK).
+    from .score import REPEAT_CHECK
+    rng = np.random.default_rng([int(seed), 0x51EC])
+    rep_x = np.zeros((0, n * dim))
+    rep_l = np.zeros(0)
+    rep_n, rep_worst = 0, 0.0
+
+    e_blocks, tl_blocks, tg_blocks, l_blocks, m_blocks = [], [], [], [], []
     prev = np.asarray(x)
     stop = "budget"
     while sum(b.shape[1] for b in e_blocks) * n_chains < min_samples:
@@ -452,13 +559,32 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         q = max(block // 4, 1)                                      # mobility per quarter block
         m_blocks.extend(moved[:, i:i + q].mean(1) for i in range(0, block, q))
         prev = xs[:, -1]
-        e_blocks.append(eval_e(xs.reshape(-1, n * dim)).reshape(n_chains, block))
-        l_blocks.append(np.stack(ls, 1))
+        e, tl, tg = eval_e(xs.reshape(-1, n * dim))
+        e_blocks.append(e.reshape(n_chains, block))
+        tl_blocks.append(tl.reshape(n_chains, block))
+        tg_blocks.append(tg.reshape(n_chains, block))
+        ls = np.stack(ls, 1)
+        l_blocks.append(ls)
+        pick = rng.choice(n_chains * block, size=min(REPEAT_CHECK["n_block"], n_chains * block), replace=False)
+        new_x, new_l = xs.reshape(-1, n * dim)[pick], ls.reshape(-1)[pick]
+        both = np.concatenate([new_x, rep_x])
+        d = np.asarray(jnp.real(lp(jnp.asarray(both)))) - np.concatenate([new_l, rep_l])
+        rep_n += len(d)
+        rep_worst = max(rep_worst, float(np.max(np.abs(d) / np.maximum(1.0, np.abs(np.concatenate([new_l, rep_l]))))))
+        rep_x = np.concatenate([rep_x, new_x])[-REPEAT_CHECK["keep"]:]
+        rep_l = np.concatenate([rep_l, new_l])[-REPEAT_CHECK["keep"]:]
+        if not rep_worst <= REPEAT_CHECK["tol"]:
+            log(f"[heg] repeat check: log|psi| of a sample changed by {rep_worst:.2e}")
+            stop = "state_not_repeatable"
+            break
         if time.perf_counter() - t0 > max_seconds:
             stop = "time"
             break
     e = np.concatenate(e_blocks, 1)
-    return {"e_loc": np.real(e), "logabs": np.concatenate(l_blocks, 1), "acc": np.stack(m_blocks, 1),
+    return {"e_loc": np.real(e), "t_lap": np.concatenate(tl_blocks, 1), "t_grad": np.concatenate(tg_blocks, 1),
+            "repeat_check": {"n": rep_n, "max_diff": rep_worst, "tol": REPEAT_CHECK["tol"],
+                             "pass": bool(rep_worst <= REPEAT_CHECK["tol"])},
+            "logabs": np.concatenate(l_blocks, 1), "acc": np.stack(m_blocks, 1),
             "imag_max": float(np.max(np.abs(np.imag(e)))), "wall_s": time.perf_counter() - t0,
             "step": step, "stop": stop, "seed": seed, "n_burn": n_burn, "thin": thin, "block": block,
             "gate_samples": prev[: min(16, n_chains)], "ewald": ewald, "logpsi": lp,
@@ -481,7 +607,14 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     ser = collect(model, variables, cell, seed=seed, n_chains=cfg["n_chains"], n_burn=cfg["n_burn"],
                   thin=cfg["thin"], block=cfg["block"], min_samples=budget, max_seconds=max_hours * 3600,
                   method=method, target_acc=cfg["target_acc"], log=log)
-    gates = [hamiltonian_gate(cell, ser["ewald"])] + state_gates(ser["logpsi"], cell, ser["gate_samples"])
+    from .molecule import kinetic_estimators_gate
+    gates = ([hamiltonian_gate(cell, ser["ewald"]), kinetic_estimators_gate(ser["t_lap"], ser["t_grad"]),
+              continuity_gate(ser["logpsi"], ser["gate_samples"], cell.n, cell.dim, heg_path_vector(cell), seed=seed,
+                              what=" along a cell diagonal"),
+              {"name": "repeat", "value": ser["repeat_check"]["max_diff"], "pass": ser["repeat_check"]["pass"],
+               "detail": f"log|psi| of {ser['repeat_check']['n']} samples asked again = the sampler's value "
+                         f"(tol {ser['repeat_check']['tol']:g})"}]
+             + state_gates(ser["logpsi"], cell, ser["gate_samples"], seed=seed))
     card = Me.scorecard(inst, ser, state_id=state_id or Me.state_hash(variables), sampler_desc=desc)
     card["state_hash"] = Me.state_hash(variables)
     card["physics_gates"] = gates
@@ -493,5 +626,5 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         card["status"] = "fail"
     card["qualified"] = bool(card["status"] != "fail" and card["stop"] == "budget")
     card["__METRIC__"] = card["energy_per_site"]
-    card["scorer"] = "qrec_verify.continuum v1.8"
+    card["scorer"] = "qrec_verify.continuum v1.11"
     return card
