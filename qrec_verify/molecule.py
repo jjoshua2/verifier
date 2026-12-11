@@ -512,6 +512,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     methods = kinetic_methods(model, second)
     method = method or methods[0]
     moves = "one" if second else "all"
+    if moves == "one":          # a one-electron move moves 1/N of the electrons: N times the burn-in moves
+        cfg["n_burn"] *= mol.n
     budget = min_samples or cfg["min_samples"]
     desc = (f"{'all-electron' if moves == 'all' else 'one-electron'} Gaussian Metropolis, {cfg['n_chains']} chains, "
             f"{cfg['thin']} moves per sample, step tuned "

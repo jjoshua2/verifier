@@ -214,7 +214,7 @@ claim rule below a projected or extrapolated energy (Decision):
 |---|---|---|
 | spins | parallel tempering over exchanges on the J1 and J2 bonds (and graph distance 2), 256 chains x 16 replicas; NetKet's local estimator | Metropolis exchanges on the J1 and J2 bonds only, no tempering, 1024 chains (single flips for the transverse-field Ising model); the verifier's own estimator over the connected elements (`score.own_local_energy_fn`) |
 | fermions, t-J | hops (nearest neighbours) and site exchanges 3:1, 64 chains; NetKet's estimator or the state's kernel | hops up to graph distance 2 and site exchanges 1:1, 128 chains; the verifier's own estimator (factorised Gaussian bases keep the verifier's determinant kernel) |
-| electron gas, hydrogen | all-electron Gaussian moves; Laplacian by reverse over reverse (forward Laplacian for the verifier's own states) | one-electron Gaussian moves; -1/2 lap psi / psi by central differences of psi itself, step 1e-4 of the electron spacing (1e-4 bohr for hydrogen), from log psi values alone (jax.hessian for the verifier's own states) |
+| electron gas, hydrogen | all-electron Gaussian moves; Laplacian by reverse over reverse (forward Laplacian for the verifier's own states) | one-electron Gaussian moves, N times the burn-in moves (a move moves 1/N of the electrons); -1/2 lap psi / psi by central differences of psi itself, step 1e-4 of the electron spacing (1e-4 bohr for hydrogen), from log psi values alone (jax.hessian for the verifier's own states) |
 
 Differences of psi rather than of the gradient of log psi: psi is smooth through its nodes, log psi is not, so the
 difference error stays finite in the |psi|^2-weighted mean (differences of the gradient failed the

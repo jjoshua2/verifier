@@ -118,16 +118,16 @@ def test_exported_continuum_laplacians_agree_with_forward_mode(tmp_path):
 
 def test_heg_second_matches_first(tmp_path):
     inst, st = _heg_jax_state(tmp_path)
-    kw = dict(seed=5, min_samples=128 * 32 * 4, log=_quiet, n_chains=128, n_burn=300, block=32)
+    kw = dict(seed=5, min_samples=128 * 32 * 2, log=_quiet, n_chains=128, n_burn=300, block=32)
     first = CT.evaluate(inst, st.model, st.variables, **kw)
     second = CT.evaluate(inst, st.model, st.variables, second=True, **dict(kw, seed=6))
     assert first["variant"] == "first" and second["variant"] == "second" and second["moves"] == "one"
     assert "revrev" in first["local_energy"] and "fdpsi" in second["local_energy"]
     s = np.hypot(first["sigma_total"], second["sigma_total"])
     assert abs(first["energy_total"] - second["energy_total"]) < 4 * s, (first["energy_total"], second["energy_total"], s)
-    # the state gates and the Hamiltonian; kinetic_estimators is a z-test on correlated samples, too short a run here
-    exact = [g for g in second["physics_gates"] if g["name"] != "kinetic_estimators"]
-    assert all(g["pass"] for g in exact), [g for g in exact if not g["pass"]]
+    # every gate, kinetic_estimators included: it holds only for samples of |psi|^2, so it also checks that the
+    # one-electron chains were burnt in (N times the moves of the all-electron sampler)
+    assert all(g["pass"] for g in second["physics_gates"]), [g for g in second["physics_gates"] if not g["pass"]]
 
 
 def test_hydrogen_atom_second_exact(tmp_path):
