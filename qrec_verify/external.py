@@ -28,6 +28,9 @@ State specs (`op_verify.py --state`):
     julia:file.jl         [--params P]     the file defines logpsi(x::Matrix{Int8})::Vector{ComplexF64}
     c:libstate.so         [--params P]     the library exports logpsi (adapters/qmbl_state.h)
     python:file.py:NAME   [--params P]     NAME(params_path) or NAME(params_path, instance) returns logpsi
+
+Since v1.12 every submitted state runs in a child process (isolate.py): a flax or JAX state comes back as a
+jax.export artefact, the others serve log psi over a pipe. QMBL_ISOLATE=0 loads it in this process (tests).
 """
 
 from __future__ import annotations
@@ -36,8 +39,6 @@ import hashlib
 import inspect
 import os
 import pathlib
-import struct
-import subprocess
 import sys
 import threading
 from dataclasses import dataclass, field
@@ -199,6 +200,7 @@ class LoadedState:
     host: HostLogPsi | None = None
     files: list = field(default_factory=list)
     kernel: Any = None               # (v1.10) the verifier's own local-energy kernel for this state, if any
+    info: dict = field(default_factory=dict)   # (v1.12) how the state reached the scorer (isolate.py)
 
     def close(self):
         if self.host is not None:
@@ -211,39 +213,89 @@ def continuous(inst: dict) -> bool:
     return inst["model"] in I.HEG_MODELS or molecule.is_continuum_hydrogen(inst)
 
 
-def load_state(spec: str, params: str | None, inst: dict, *, chunk: int | None = None) -> LoadedState:
-    """Any state spec -> a flax module and its variables, ready for score.evaluate."""
+def load_state(spec: str, params: str | None, inst: dict, *, chunk: int | None = None, kernel: str | None = None,
+               read_only: list | None = None) -> LoadedState:
+    """Any state spec -> a flax module and its variables, ready for score.evaluate. `kernel` (flax only): a
+    local-energy kernel file.py:factory, built where the state is (v1.12: in the child). `read_only`: further
+    paths the child may not change (isolate.child_argv)."""
+    from . import isolate as ISO
     from . import score as SC
     kind, rest = parse_spec(spec)
     chunk = chunk or int(os.environ.get("QMBL_HOST_CHUNK", DEFAULT_CHUNK))
     d = n_dof(inst)
-    from . import instance as I
     if continuous(inst) and kind not in ("flax", "jax"):
         raise ValueError("a state in continuous space (electron gas, hydrogen with basis none) must be a flax module "
                          "or a JAX function: the kinetic energy needs derivatives of log psi, which a host state does "
                          "not provide")
+    if kernel and kind != "flax":
+        raise ValueError("a local-energy kernel (--kernel) goes with a flax state only")
     if kind == "det":                                        # (v1.10) det:FILE.npz, hydrogen in a Gaussian basis
-        return _load_det(rest, inst)
+        return _load_det(rest, inst)                         # the verifier's own code: no child needed
+    isolate = ISO.enabled()
+    if kind in ("flax", "jax") and isolate:
+        if kind == "flax" and not params:
+            raise ValueError("a flax state needs --params (msgpack)")
+        files = [_file_and_name(rest)[0]] + ([params] if params else [])
+
+        def mine(head):
+            if kind == "flax":
+                return SC.load_variables(params)
+            if head.get("load_params"):
+                return None                                  # only the state's own load_params reads its file
+            return {"params": {"tree": _read_tree(params)}}
+        model, variables, kern, info = ISO.load_exported(kind, rest, params, inst, kernel=kernel,
+                                                         read_only=_ro(read_only, files), parent_variables=mine)
+        return LoadedState(kind, model, variables, files=files, kernel=kern, info=info)
     if kind == "flax":
         if not params:
             raise ValueError("a flax state needs --params (msgpack)")
-        return LoadedState("flax", SC.build_model(rest, inst), SC.load_variables(params), files=[params])
+        model = SC.build_model(rest, inst)
+        return LoadedState("flax", model, SC.load_variables(params), files=[params],
+                           kernel=SC.make_kernel(kernel, model, inst) if kernel else None,
+                           info={"isolation": "none: loaded in the scorer's process (QMBL_ISOLATE=0 or a child)"})
     if kind == "jax":
         return _load_jax(rest, params, inst)
-    if kind == "torch":
-        fn, files, close = _torch_host(rest, params, inst)
-    elif kind == "c":
-        fn, files, close = _c_host(rest, params)
-    elif kind == "python":
-        fn, files, close = _python_host(rest, params, inst)
-    elif kind == "julia":
-        fn, files, close = _julia_host(rest, params)
-    else:                                                    # pragma: no cover
-        raise ValueError(kind)
+    if isolate or kind == "julia":                           # Julia always had a process of its own
+        files = [str(pathlib.Path(rest if kind in ("c", "julia") else _file_and_name(rest)[0]).resolve())] + \
+            ([params] if params else [])
+        target = files[0] if kind in ("c", "julia") else str(pathlib.Path(_file_and_name(rest)[0]).resolve()) + \
+            ":" + _file_and_name(rest)[1]
+        w = ISO.HostChild(kind, target, None if params is None else str(pathlib.Path(params).resolve()), inst,
+                          read_only=_ro(read_only, files))
+        fn, close, info = w, w.close, {"isolation": w.isolation, "transport": "log psi over a pipe"}
+    else:
+        if kind == "torch":
+            fn, files, close = _torch_host(rest, params, inst)
+        elif kind == "c":
+            fn, files, close = _c_host(rest, params)
+        elif kind == "python":
+            fn, files, close = _python_host(rest, params, inst)
+        else:                                                # pragma: no cover
+            raise ValueError(kind)
+        info = {"isolation": "none: loaded in the scorer's process (QMBL_ISOLATE=0 or a child)"}
     host = HostLogPsi(fn, d, chunk, name=f"{kind}:{rest}", close=close)
     model = _host_module()(host=host)
     variables = {"params": {}, STATE_COLLECTION: {"sha256": files_sha256(files)}}
-    return LoadedState(kind, model, variables, host=host, files=files)
+    return LoadedState(kind, model, variables, host=host, files=files, info=info)
+
+
+def _ro(extra, files) -> list:
+    """Read-only paths for the child: the caller's, and the directories of the state's files."""
+    return list(extra or []) + [str(pathlib.Path(f).resolve().parent) for f in files if f]
+
+
+def _read_tree(params: str | None):
+    """A JAX state's parameter file as the scorer reads it (npz or msgpack; never pickle)."""
+    import jax
+    import jax.numpy as jnp
+    if params is None:
+        raise ValueError("a jax state needs --params (.npz or .msgpack), or load_params(path) in its file")
+    if params.endswith(".npz"):
+        tree = load_npz_tree(params)
+    else:
+        import flax
+        tree = flax.serialization.msgpack_restore(pathlib.Path(params).read_bytes())
+    return jax.tree_util.tree_map(jnp.asarray, tree)
 
 
 def _load_det(path: str, inst: dict) -> LoadedState:
@@ -300,19 +352,11 @@ def _load_jax(rest: str, params: str | None, inst: dict) -> LoadedState:
     factory = SC.load_callable(rest)
     mod = sys.modules[factory.__module__]
     apply_fn = factory(inst) if wants_argument(factory) else factory()
-    if hasattr(mod, "load_params"):
-        tree = mod.load_params(params)
-    elif params is None:
-        raise ValueError("a jax state needs --params (.npz or .msgpack), or load_params(path) in its file")
-    elif params.endswith(".npz"):
-        tree = load_npz_tree(params)
-    else:
-        import flax
-        tree = flax.serialization.msgpack_restore(pathlib.Path(params).read_bytes())
-    tree = jax.tree_util.tree_map(jnp.asarray, tree)
-    from . import instance as I
+    own = hasattr(mod, "load_params")
+    tree = jax.tree_util.tree_map(jnp.asarray, mod.load_params(params)) if own else _read_tree(params)
     model = _jax_module(continuous=continuous(inst))(apply_fn=apply_fn)
-    return LoadedState("jax", model, {"params": {"tree": tree}}, files=[path] + ([params] if params else []))
+    return LoadedState("jax", model, {"params": {"tree": tree}}, files=[path] + ([params] if params else []),
+                       info={"load_params": own})
 
 
 # ------------------------------------------------------------------ PyTorch
@@ -382,63 +426,6 @@ def _python_host(rest: str, params: str | None, inst: dict):
     return fn, [path] + ([params] if params else []), None
 
 
-# ------------------------------------------------------------------ Julia (juliacall, own process)
-
-class _Worker:
-    """A host function served by a child Python process (`qrec_verify.hostproc`). Julia must run on
-    the thread that started it, and the sampler calls back from another thread, so the Julia state
-    lives in a process of its own; configurations go over a pipe."""
-
-    def __init__(self, kind: str, target: str, params: str | None):
-        env = dict(os.environ)
-        env["PYTHONPATH"] = str(pathlib.Path(__file__).resolve().parent.parent) + os.pathsep + env.get("PYTHONPATH", "")
-        # Own pipes, not stdin/stdout: Julia's runtime switches fds 0-2 to non-blocking mode.
-        r_req, w_req = os.pipe()
-        r_res, w_res = os.pipe()
-        self.proc = subprocess.Popen([sys.executable, "-m", "qrec_verify.hostproc", kind, target, params or "",
-                                      str(r_req), str(w_res)], stdin=subprocess.DEVNULL, stdout=sys.stderr,
-                                     env=env, pass_fds=(r_req, w_res))
-        os.close(r_req)
-        os.close(w_res)
-        self.w = os.fdopen(w_req, "wb")
-        self.r = os.fdopen(r_res, "rb")
-        msg = self._read_frame()
-        if not msg.startswith(b"ready"):
-            raise RuntimeError(f"{kind} state {target}: worker failed to start: {msg.decode(errors='replace')}")
-
-    def _read_exact(self, n: int) -> bytes:
-        buf = bytearray()
-        while len(buf) < n:
-            b = self.r.read(n - len(buf))
-            if not b:
-                rc = self.proc.poll()
-                raise RuntimeError(f"state worker ended (exit {rc})")
-            buf += b
-        return bytes(buf)
-
-    def _read_frame(self) -> bytes:
-        (n,) = struct.unpack("<q", self._read_exact(8))
-        if n < 0:                                       # error message
-            raise RuntimeError("state worker: " + self._read_exact(-n).decode(errors="replace"))
-        return self._read_exact(n)
-
-    def __call__(self, x: np.ndarray) -> np.ndarray:
-        n, d = x.shape
-        self.w.write(struct.pack("<qq", n, d) + x.tobytes())
-        self.w.flush()
-        return np.frombuffer(self._read_frame(), dtype=np.complex128).copy()
-
-    def close(self):
-        if self.proc.poll() is None:
-            try:
-                self.w.write(struct.pack("<qq", -1, 0))
-                self.w.close()
-                self.proc.wait(timeout=30)
-            except Exception:  # noqa: BLE001
-                self.proc.kill()
-
-
-def _julia_host(jl: str, params: str | None):
-    p = str(pathlib.Path(jl).resolve())
-    w = _Worker("julia", p, None if params is None else str(pathlib.Path(params).resolve()))
-    return w, [p] + ([params] if params else []), w.close
+# ------------------------------------------------------------------ Julia
+# Julia states run in a child process of their own (isolate.HostChild, qrec_verify.hostproc): Julia must run on the
+# thread that started it, and the sampler calls back from another thread.

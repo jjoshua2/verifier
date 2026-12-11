@@ -8,9 +8,13 @@ wave functions do. The verifier builds everything else itself:
 - the cell from the instance (lattice, N_up, N_dn, rs), scaled as QMBL's checks/heg-hf/hf.mjs does;
 - the Coulomb energy by an Ewald sum with the uniform background and the Madelung term, in 2D and
   3D, E = 1/2 sum_{i != j} phi(r_i - r_j) + N xi / 2 (the convention of hf.mjs and of QMBL's rows);
-- the kinetic energy -1/2 (lap log psi + (grad log psi)^2) by the forward Laplacian
-  (qrec_verify/_vendor/fwdlap.py, Y. Chen, Apache-2.0; jax.hessian as the cross-check);
-- a Metropolis sampler with all-electron Gaussian moves, its step tuned during burn-in only;
+- the kinetic energy -1/2 (lap log psi + (grad log psi)^2): for a submitted state (v1.12: an exported function,
+  isolate.py) by the trace of the Hessian in reverse mode over reverse mode; for the verifier's own states by the
+  forward Laplacian (qrec_verify/_vendor/fwdlap.py, Y. Chen, Apache-2.0; jax.hessian as the cross-check). The
+  second measurement (v1.12, `--second`) takes the other one: finite differences of psi itself, or
+  jax.hessian (molecule.kinetic_methods);
+- a Metropolis sampler with all-electron Gaussian moves, its step tuned during burn-in only; the second
+  measurement moves one electron at a time;
 - gates on the state itself: antisymmetry under the exchange of two electrons of the same spin (every
   adjacent pair and random pairs, since v1.11), the twist phase when an electron moves by a cell vector,
   continuity of psi along paths of one electron and the two kinetic estimators against each other
@@ -259,30 +263,29 @@ def kinetic_fn(logpsi_single: Callable, ncoord: int, method: str = "fwdlap") -> 
     return ke
 
 
+def fd_step(cell: Cell) -> float:
+    """(v1.12) Step of the finite-difference Laplacian: 1e-4 of the mean electron spacing."""
+    return 1e-4 * (abs(float(np.linalg.det(cell.A))) / cell.n) ** (1.0 / cell.dim)
+
+
 def local_energy_fn(model, variables, cell: Cell, ewald: Ewald, method: str = "fwdlap") -> Callable:
     """Batched local energy x (batch, n * dim) -> (batch,) complex: kinetic + Coulomb."""
-    import jax
-    n, dim = cell.n, cell.dim
-    lp = logpsi_fn(model, variables)
-    single = lambda x: lp(x[None])[0]                     # noqa: E731
-    ke = kinetic_fn(single, n * dim, method)
-    pe = ewald.energy_fn(n)
-    return jax.vmap(lambda x: ke(x) + pe(x))
+    f = local_energy_parts_fn(model, variables, cell, ewald, method)
+    return lambda x: f(x)[0]
 
 
 def local_energy_parts_fn(model, variables, cell: Cell, ewald: Ewald, method: str = "fwdlap") -> Callable:
-    """Batched x -> (E_loc complex, T_lap complex, T_grad real), for the kinetic_estimators gate (v1.11)."""
+    """Batched x -> (E_loc complex, T_lap complex, T_grad real), for the kinetic_estimators gate (v1.11). Methods as
+    molecule.kinetic_parts_batched (v1.12: also 'revrev' and 'fdpsi', which exported states need)."""
     import jax
-    from .molecule import kinetic_parts_fn
-    lp = logpsi_fn(model, variables)
-    single = lambda x: lp(x[None])[0]                     # noqa: E731
-    kin = kinetic_parts_fn(single, cell.n * cell.dim, method)
-    pe = ewald.energy_fn(cell.n)
+    from .molecule import kinetic_parts_batched
+    kin = kinetic_parts_batched(logpsi_fn(model, variables), cell.n * cell.dim, method, fd_step(cell))
+    pe = jax.vmap(ewald.energy_fn(cell.n))
 
-    def one(x):
+    def f(x):
         tl, tg = kin(x)
         return tl + pe(x), tl, tg
-    return jax.vmap(one)
+    return f
 
 
 # ------------------------------------------------------------------ the known state: Hartree-Fock
@@ -483,9 +486,14 @@ def _wrap_positions(x, A, Ainv, n, dim):
     return ((f - jnp.floor(f)) @ A).reshape(x.shape[0], -1)
 
 
+def _displacement(key, shape, n, dim, moves):
+    from .molecule import _displacement as d
+    return d(key, shape, n, dim, moves)
+
+
 def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: int, thin: int,
             block: int, min_samples: int, max_seconds: float, chunk: int = 64,
-            method: str = "fwdlap", target_acc: float = 0.5, log: Callable = print) -> dict:
+            method: str = "fwdlap", target_acc: float = 0.5, log: Callable = print, moves: str = "all") -> dict:
     """Chains from uniform random positions; returns e_loc, logabs (n_chains, n_steps), the
     fraction of recorded samples that moved per chain and block, the step and the gate samples."""
     import jax
@@ -503,7 +511,7 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
     @jax.jit
     def move(key, x, la, step):
         k1, k2 = jax.random.split(key)
-        y = _wrap_positions(x + step * jax.random.normal(k1, x.shape), A, Ainv, n, dim)
+        y = _wrap_positions(x + step * _displacement(k1, x.shape, n, dim, moves), A, Ainv, n, dim)
         lb = logabs(y)
         acc = jnp.log(jax.random.uniform(k2, la.shape)) < 2 * (lb - la)
         return jnp.where(acc[:, None], y, x), jnp.where(acc, lb, la), acc
@@ -521,7 +529,7 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
     key, k0 = jax.random.split(key)
     x = (jax.random.uniform(k0, (n_chains, n, dim)) @ A).reshape(n_chains, -1)
     la = logabs(x)
-    step = 0.3 * float(np.mean(np.linalg.norm(cell.A, axis=1))) / n ** (1.0 / dim)
+    step = (0.3 if moves == "all" else 1.0) * float(np.mean(np.linalg.norm(cell.A, axis=1))) / n ** (1.0 / dim)
     t0 = time.perf_counter()
     done = 0
     while done < n_burn:                          # step tuned during burn-in only
@@ -592,21 +600,25 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
 
 
 def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0,
-             min_samples: int | None = None, method: str = "fwdlap", state_id: str = "",
-             log: Callable = print, **overrides) -> dict:
-    """Score one electron-gas state: the scorecard of measure.scorecard plus the physics gates."""
+             min_samples: int | None = None, method: str | None = None, state_id: str = "",
+             log: Callable = print, second: bool = False, **overrides) -> dict:
+    """Score one electron-gas state: the scorecard of measure.scorecard plus the physics gates. second (v1.12): the
+    second measurement, with one-electron moves and the other Laplacian (molecule.kinetic_methods)."""
     from . import measure as Me
+    from .molecule import kinetic_methods, _METHOD_NAMES
     cell = cell_from_instance(inst)
     cfg = dict(HEG, **overrides)
     cfg["thin"] = max(cfg["thin"], cell.n)
     cfg["n_burn"] = max(cfg["n_burn"], 20 * cell.n)
+    method = method or kinetic_methods(model, second)[0]
+    moves = "one" if second else "all"
     budget = min_samples or cfg["min_samples"]
-    desc = (f"all-electron Gaussian Metropolis, {cfg['n_chains']} chains, {cfg['thin']} moves per sample, "
-            f"step tuned to acceptance {cfg['target_acc']} in burn-in")
+    desc = (f"{'all-electron' if moves == 'all' else 'one-electron'} Gaussian Metropolis, {cfg['n_chains']} chains, "
+            f"{cfg['thin']} moves per sample, step tuned to acceptance {cfg['target_acc']} in burn-in")
     log(f"[heg] {inst['instance_id']}: {desc}; budget {budget} samples; cap {max_hours} h; seed {seed}")
     ser = collect(model, variables, cell, seed=seed, n_chains=cfg["n_chains"], n_burn=cfg["n_burn"],
                   thin=cfg["thin"], block=cfg["block"], min_samples=budget, max_seconds=max_hours * 3600,
-                  method=method, target_acc=cfg["target_acc"], log=log)
+                  method=method, target_acc=cfg["target_acc"], log=log, moves=moves)
     from .molecule import kinetic_estimators_gate
     gates = ([hamiltonian_gate(cell, ser["ewald"]), kinetic_estimators_gate(ser["t_lap"], ser["t_grad"]),
               continuity_gate(ser["logpsi"], ser["gate_samples"], cell.n, cell.dim, heg_path_vector(cell), seed=seed,
@@ -620,11 +632,14 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     card["physics_gates"] = gates
     card["stop"] = ser["stop"]
     card["step_bohr"] = ser["step"]
-    card["local_energy"] = f"verifier Ewald (kappa {ser['ewald'].kappa:.6g}) + kinetic by {method}"
+    card["local_energy"] = (f"verifier Ewald (kappa {ser['ewald'].kappa:.6g}) + kinetic by {method} "
+                            f"({_METHOD_NAMES.get(method, method)})")
+    card["variant"] = "second" if second else "first"
+    card["moves"] = moves
     card["budget_samples"] = budget
     if not all(g["pass"] for g in gates):
         card["status"] = "fail"
     card["qualified"] = bool(card["status"] != "fail" and card["stop"] == "budget")
     card["__METRIC__"] = card["energy_per_site"]
-    card["scorer"] = "qrec_verify.continuum v1.11"
+    card["scorer"] = "qrec_verify.continuum v1.12"
     return card

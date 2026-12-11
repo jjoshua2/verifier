@@ -3,11 +3,13 @@
 The re-measurement of [QMBL](https://qmbl.org) and QMBL: Open Problems. `qrec_verify/` is the
 scorer (v1.7, 2026-10-09; v1.9, 2026-11-11, adds the lattices and models below; v1.10 the spin-orbit impurity
 models, hydrogen in continuous space and in large Gaussian bases; v1.11, 2026-12-09, checks that close ways to score
-below a state's true energy); `DESIGN.md` lists its gates
+below a state's true energy; v1.12, 2026-12-11, the submitted code in an isolated child process and the second
+measurement); `DESIGN.md` lists its gates
 and what came from where. `op_verify.py` is the command line: it
 reads the instance from a QMBL instance file and turns two measurements into one entry.
 The tests in `tests/` need NetKet: `python tests/test_stats.py`, `python tests/test_physics.py`,
-`python tests/test_score.py --cli`, for the framework adapters `python tests/test_adapters.py --cli`
+`python tests/test_score.py --cli`, `python -m pytest tests/test_isolation.py tests/test_second.py` (v1.12), for the
+framework adapters `python tests/test_adapters.py --cli`
 (`tests/bench_adapters.py` times them), for MPS files `python tests/test_mps.py --netket --tenpy [--itensor]`.
 Apache-2.0.
 
@@ -43,10 +45,12 @@ else (sampling, local energies, statistics) itself, the same way for every entry
 
 `NAME` gets the QMBL instance as a dict when it takes a positional argument. Every framework sees
 the same input: `x` is `int8` of shape `(n_conf, n_dof)`, one configuration per row in the
-conventions below; the output is complex128 of shape `(n_conf,)`. flax and JAX states are
-compiled into the samplers; the others are called from them through `jax.pure_callback`, which
-costs time (`adapters/README.md`, "Speed"). Before you submit, check that
-`op_verify.py logpsi-check` reproduces your own log psi on a few configurations.
+conventions below; the output is complex128 of shape `(n_conf,)`. Your code runs in a child process of its own
+(v1.12): flax and JAX states come back from it as a compiled function (`jax.export`) and are compiled into the
+samplers, so they must trace with a symbolic batch size (or a fixed batch of 512 is used) and may not call back into
+Python (`jax.pure_callback`); the others answer over a pipe, which the samplers call through `jax.pure_callback` and
+which costs time (`adapters/README.md`, "Speed"). The child cannot write the verifier's files and has no network.
+Before you submit, check that `op_verify.py logpsi-check` reproduces your own log psi on a few configurations.
 
 For large fermion systems you may add a bounded local-energy kernel
 (`file.py:factory(model, instance) -> fn(variables, x) -> e_loc`); it is used only while it
@@ -84,6 +88,7 @@ with the uniform background and the Madelung term.
 
     python op_verify.py hf-check --instance-file F      (the Hartree-Fock determinant, scored by the verifier)
     python op_verify.py score    --instance-file F --state jax:state.py:build --params p.npz --seed 1 --out score_1.json
+    python op_verify.py score    --instance-file F --state jax:state.py:build --params p.npz --seed 2 --out score_2.json --second
 
 ## A hydrogen state in continuous space (v1.10)
 
@@ -234,7 +239,10 @@ models.
 
 ## Environment
 
-`requirements.txt`: the versions the tests pass with; a flax or JAX state needs nothing else.
+`requirements.txt`: the versions the tests pass with; a flax or JAX state needs nothing else. Since v1.12 the
+verifier also needs `flatbuffers` (JAX's serialisation of exported functions) and `unshare` from util-linux with
+unprivileged user namespaces (the child's isolation; `QMBL_CHILD_SANDBOX=0` runs the child without it, for code you
+trust only).
 `requirements-torch.txt` and `requirements-julia.txt` add the PyTorch and Julia adapters,
 `requirements-mps.txt` the MPS route, `requirements-chem.txt` (pyscf) hydrogen in a Gaussian basis; a C/C++
 state needs a compiler only on the entrant's side. A model that needs other packages: say so in

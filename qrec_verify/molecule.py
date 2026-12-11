@@ -217,19 +217,82 @@ def kinetic_parts_fn(logpsi_single: Callable, ncoord: int, method: str = "fwdlap
     return parts
 
 
-def local_energy_fn(model, variables, mol: Molecule, method: str = "fwdlap") -> Callable:
+FD_STEP_BOHR = 1e-4                  # (v1.12) step of the finite-difference Laplacian (method 'fdpsi')
+
+
+def kinetic_parts_batched(lp: Callable, ncoord: int, method: str = "fwdlap", h: float = FD_STEP_BOHR) -> Callable:
+    """Batched x (batch, ncoord) -> (T_lap complex, T_grad real) from a batched log psi lp(x) -> (batch,) complex.
+
+    - 'fwdlap', 'hessian': forward mode per configuration (kinetic_parts_fn under vmap), for states the scorer
+      traced itself (its own known states, QMBL_ISOLATE=0);
+    - 'revrev' (v1.12): reverse over reverse, the trace of every row's Hessian column by column, from the gradient
+      of the summed log psi (rows are independent). Exported states (isolate.py) have no forward mode and no vmap;
+      this needs neither;
+    - 'fdpsi' (v1.12): the second measurement's kinetic energy, -1/2 lap psi / psi by central differences of psi
+      itself, step h: sum_j [psi(x + h e_j) + psi(x - h e_j) - 2 psi(x)] / (h^2 psi(x)), from log psi values alone
+      (nothing shared with 'revrev'). psi is smooth through its nodes, where log psi is not, so the error, O(h^2)
+      in psi's fourth derivative over psi, stays finite in the |psi|^2-weighted mean; T_grad from the exact
+      reverse-mode gradient."""
+    import jax
+    import jax.numpy as jnp
+    if method in ("fwdlap", "hessian"):
+        single = lambda x: lp(x[None])[0]                 # noqa: E731
+        return jax.vmap(kinetic_parts_fn(single, ncoord, method))
+
+    def grads(y):
+        ones = jnp.ones(y.shape[0])
+        _, pr = jax.vjp(lambda z: jnp.real(lp(z)), y)
+        _, pi = jax.vjp(lambda z: jnp.imag(lp(z)), y)
+        return pr(ones)[0], pi(ones)[0]
+
+    def finish(gr, gi, lr, li):
+        g = gr + 1j * gi
+        return -0.5 * (lr + 1j * li + jnp.sum(g * g, -1)), 0.5 * jnp.sum(gr ** 2 + gi ** 2, -1)
+
+    if method == "revrev":
+        def parts(x):
+            (gr, gi), pull = jax.vjp(grads, x)
+            z = jnp.zeros_like(x)
+
+            def body(j, acc):
+                e = z.at[:, j].set(1.0)
+                return acc[0] + pull((e, z))[0][:, j], acc[1] + pull((z, e))[0][:, j]
+            lr, li = jax.lax.fori_loop(0, ncoord, body, (jnp.zeros(x.shape[0]), jnp.zeros(x.shape[0])))
+            return finish(gr, gi, lr, li)
+        return parts
+    if method == "fdpsi":
+        def parts(x):
+            gr, gi = grads(x)
+            l0 = lp(x)
+
+            def body(j, acc):
+                dx = jnp.zeros_like(x).at[:, j].set(h)
+                return acc + jnp.exp(lp(x + dx) - l0) + jnp.exp(lp(x - dx) - l0) - 2.0
+            s = jax.lax.fori_loop(0, ncoord, body, jnp.zeros(x.shape[0], jnp.complex128))
+            return -0.5 * s / h ** 2, 0.5 * jnp.sum(gr ** 2 + gi ** 2, -1)
+        return parts
+    raise ValueError(f"unknown kinetic method {method!r}")
+
+
+def kinetic_methods(model, second: bool = False) -> tuple[str, str]:
+    """(v1.12) The Laplacian of a measurement and its cross-check: exported states (isolate.py) 'revrev', the
+    second measurement 'fdpsi'; states the scorer traced itself 'fwdlap', the second 'hessian'."""
+    exported = bool(getattr(model, "exported", False))
+    pair = ("revrev", "fdpsi") if exported else ("fwdlap", "hessian")
+    return (pair[1], pair[0]) if second else pair
+
+
+def local_energy_fn(model, variables, mol: Molecule, method: str = "fwdlap", h: float = FD_STEP_BOHR) -> Callable:
     """Batched x (batch, N * 3) -> (E_loc complex, T_lap complex, T_grad real)."""
     import jax
     from .continuum import logpsi_fn
-    lp = logpsi_fn(model, variables)
-    single = lambda x: lp(x[None])[0]                     # noqa: E731
-    kin = kinetic_parts_fn(single, mol.n * 3, method)
-    pot = potential_fn(mol)
+    kin = kinetic_parts_batched(logpsi_fn(model, variables), mol.n * 3, method, h)
+    pot = jax.vmap(potential_fn(mol))
 
-    def one(x):
+    def f(x):
         tl, tg = kin(x)
         return tl + pot(x), tl, tg
-    return jax.vmap(one)
+    return f
 
 
 # ------------------------------------------------------------------ state gates
@@ -302,15 +365,21 @@ def state_gates(lp: Callable, mol: Molecule, x: np.ndarray, seed: int = 0, tol: 
     return gates
 
 
-def kinetic_paths_gate(model, variables, mol: Molecule, x: np.ndarray) -> dict:
+KINETIC_PATHS_RTOL_FD = 1e-5        # (v1.12) when one side is the finite-difference Laplacian
+_METHOD_NAMES = {"fwdlap": "forward Laplacian", "hessian": "jax.hessian", "revrev": "reverse-over-reverse Hessian trace",
+                 "fdpsi": "finite differences of the gradient"}
+
+
+def kinetic_paths_gate(model, variables, mol: Molecule, x: np.ndarray, methods: tuple = ("fwdlap", "hessian")) -> dict:
     import jax
     import jax.numpy as jnp
-    a = jax.jit(local_energy_fn(model, variables, mol, "fwdlap"))(jnp.asarray(x))[1]
-    b = jax.jit(local_energy_fn(model, variables, mol, "hessian"))(jnp.asarray(x))[1]
+    a = jax.jit(local_energy_fn(model, variables, mol, methods[0]))(jnp.asarray(x))[1]
+    b = jax.jit(local_energy_fn(model, variables, mol, methods[1]))(jnp.asarray(x))[1]
     a, b = np.asarray(a), np.asarray(b)
     rel = float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
-    return {"name": "kinetic_paths", "value": rel, "pass": bool(np.all(np.isfinite(a)) and rel <= KINETIC_PATHS_RTOL),
-            "detail": f"forward Laplacian vs jax.hessian on {len(x)} samples"}
+    tol = KINETIC_PATHS_RTOL_FD if "fdpsi" in methods else KINETIC_PATHS_RTOL
+    return {"name": "kinetic_paths", "value": rel, "pass": bool(np.all(np.isfinite(a)) and rel <= tol),
+            "detail": f"{_METHOD_NAMES[methods[0]]} vs {_METHOD_NAMES[methods[1]]} on {len(x)} samples (rtol {tol:g})"}
 
 
 def kinetic_estimators_gate(t_lap: np.ndarray, t_grad: np.ndarray) -> dict:
@@ -330,9 +399,23 @@ def kinetic_estimators_gate(t_lap: np.ndarray, t_grad: np.ndarray) -> dict:
 
 # ------------------------------------------------------------------ sampler and collection
 
+def _displacement(key, shape, n: int, dim: int, moves: str):
+    """(v1.12) A Gaussian displacement of every electron ('all'), or of one electron per chain chosen uniformly
+    ('one', the second measurement's sampler); shape (chains, n * dim). Symmetric either way."""
+    import jax
+    import jax.numpy as jnp
+    k1, k2 = jax.random.split(key)
+    z = jax.random.normal(k1, shape)
+    if moves == "all":
+        return z
+    i = jax.random.randint(k2, (shape[0],), 0, n)
+    mask = jnp.repeat(jax.nn.one_hot(i, n, dtype=z.dtype), dim, axis=1)
+    return z * mask
+
+
 def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn: int, thin: int, block: int,
             min_samples: int, max_seconds: float, chunk: int = 64, method: str = "fwdlap",
-            cfg: dict | None = None, log: Callable = print) -> dict:
+            cfg: dict | None = None, log: Callable = print, moves: str = "all") -> dict:
     """Chains from the verifier's starts; e_loc, t_lap, t_grad, logabs (n_chains, n_steps), the fraction of
     recorded samples that moved per chain and quarter block, the step and the gate samples."""
     import jax
@@ -351,7 +434,7 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
         def body(c, kk):
             x, la = c
             k1, k2 = jax.random.split(kk)
-            y = x + step * jax.random.normal(k1, x.shape)
+            y = x + step * _displacement(k1, x.shape, n, 3, moves)
             lb = logabs(y)
             acc = jnp.log(jax.random.uniform(k2, la.shape)) < 2 * (lb - la)
             return (jnp.where(acc[:, None], y, x), jnp.where(acc, lb, la)), acc
@@ -363,7 +446,7 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
     x = jnp.asarray(start_positions(rng, mol, n_chains, cfg["start_width"]))
     key = jax.random.PRNGKey(seed)
     la = logabs(x)
-    step = 0.3
+    step = 0.3 if moves == "all" else 1.0
     t0 = time.perf_counter()
     done = 0
     while done < n_burn:                     # step tuned in the first 80 % of the burn-in, then frozen
@@ -417,20 +500,26 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
 
 
 def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0, min_samples: int | None = None,
-             method: str = "fwdlap", state_id: str = "", log: Callable = print, **overrides) -> dict:
-    """Score one hydrogen state in continuous space: the scorecard of measure.scorecard plus the physics gates."""
+             method: str | None = None, state_id: str = "", log: Callable = print, second: bool = False,
+             **overrides) -> dict:
+    """Score one hydrogen state in continuous space: the scorecard of measure.scorecard plus the physics gates.
+    second (v1.12): the second measurement, with one-electron moves and the other Laplacian (kinetic_methods)."""
     from . import measure as Me
     mol = molecule_of(inst)
     cfg = dict(MOLECULE, **overrides)
     if cfg["n_chains"] is None:
         cfg["n_chains"] = default_chains()
+    methods = kinetic_methods(model, second)
+    method = method or methods[0]
+    moves = "one" if second else "all"
     budget = min_samples or cfg["min_samples"]
-    desc = (f"all-electron Gaussian Metropolis, {cfg['n_chains']} chains, {cfg['thin']} moves per sample, step tuned "
+    desc = (f"{'all-electron' if moves == 'all' else 'one-electron'} Gaussian Metropolis, {cfg['n_chains']} chains, "
+            f"{cfg['thin']} moves per sample, step tuned "
             f"to acceptance {cfg['target_acc']} in the first 80 % of {cfg['n_burn']} burn-in moves")
     log(f"[hydrogen] {inst['instance_id']}: {desc}; budget {budget} samples; cap {max_hours} h; seed {seed}")
     ser = collect(model, variables, mol, seed=seed, n_chains=cfg["n_chains"], n_burn=cfg["n_burn"],
                   thin=cfg["thin"], block=cfg["block"], min_samples=budget, max_seconds=max_hours * 3600,
-                  method=method, cfg=cfg, log=log)
+                  method=method, cfg=cfg, log=log, moves=moves)
     gx = ser["gate_samples"]
     from .continuum import continuity_gate
     reach = float(np.max(np.linalg.norm(mol.atoms - mol.atoms.mean(axis=0), axis=1)))
@@ -438,7 +527,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     def through(rng):                    # a random direction, long enough to cross the molecule from any electron
         u = rng.standard_normal(3)
         return 2 * (reach + 3.0) * u / np.linalg.norm(u)
-    gates = ([coulomb_gate(mol, gx), kinetic_paths_gate(model, variables, mol, gx[:8]),
+    gates = ([coulomb_gate(mol, gx), kinetic_paths_gate(model, variables, mol, gx[:8], methods),
               kinetic_estimators_gate(ser["t_lap"], ser["t_grad"]),
               continuity_gate(ser["logpsi"], gx, mol.n, 3, through, seed=seed, what=" through the molecule")]
              + state_gates(ser["logpsi"], mol, gx, seed=seed))
@@ -447,7 +536,9 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     card["physics_gates"] = gates
     card["stop"] = ser["stop"]
     card["step_bohr"] = ser["step"]
-    card["local_energy"] = f"verifier Coulomb pair sums + kinetic by {method}"
+    card["local_energy"] = f"verifier Coulomb pair sums + kinetic by {method} ({_METHOD_NAMES.get(method, method)})"
+    card["variant"] = "second" if second else "first"
+    card["moves"] = moves
     card["budget_samples"] = budget
     floor = H2_EXACT.get(float(inst["params"]["R"])) if int(inst["n_sites"]) == 2 else None
     if floor is not None and card["energy_total"] < floor - 3 * card["sigma_total"]:
@@ -459,7 +550,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         card["status"] = "warn"
     card["qualified"] = bool(card["status"] != "fail" and card["stop"] == "budget")
     card["__METRIC__"] = card["energy_per_site"]
-    card["scorer"] = "qrec_verify.molecule v1.11"
+    card["scorer"] = "qrec_verify.molecule v1.12"
     return card
 
 

@@ -16,6 +16,11 @@ Everything the command line `op_verify.py` does with a state is here.
   reaches it. A score that stops at the time cap is flagged, never silently accepted.
 - Gates and scorecard: `stats.diagnose` and `measure.scorecard` (record, margin, z, references).
 - Decisions: the keep rule over seeds, and the record-claim rule over two measurements.
+- (v1.12) The second measurement (`evaluate(second=True)`, op_verify.py score --second), required before a public
+  claim below a projected or extrapolated energy: another sampler (Metropolis exchange on the J1 and J2 bonds
+  without tempering, 1024 chains, for spins; single spin flips for the transverse-field Ising model; hops up to
+  graph distance 2 and site exchanges half and half, 128 chains, for fermions) and another local-energy code (the
+  verifier's own estimator over the connected elements, compiled, instead of NetKet's or the state's kernel).
 """
 
 from __future__ import annotations
@@ -40,6 +45,8 @@ from . import stats as S
 SPIN = dict(n_chains=256, n_replicas=16, n_burn=4096, min_samples=65536, block=16)
 FERMION = dict(n_chains=64, n_burn=256, min_samples=131072, block=32, p_exchange=0.25,
                p_move=0.25)                       # p_move: total-N spaces only (v1.10, particle_move_rule)
+SECOND = dict(spin_chains=1024, fermion_chains=128, p_exchange=0.5, hop_d_max=2)   # (v1.12) the second sampler
+OWN_CHUNK = 8192                                   # (v1.12) configurations per compiled call of own_local_energy_fn
 SIGMA_FLOOR = {"spin": 1e-5, "fermion": 3e-5}      # per site, QMBL's per-site units
 KERNEL_CHECK = dict(n=32, n_block=4, rtol=1e-7)    # local energy vs generic estimator: first block, every later block
 REPEAT_CHECK = dict(n_block=8, keep=64, tol=1e-8)  # log psi of earlier samples asked again (v1.11)
@@ -168,12 +175,12 @@ def total_n_only(hilbert) -> bool:
             all(x is None for x in hilbert.n_fermions_per_spin)) and getattr(hilbert, "n_fermions", None) is not None
 
 
-def fermion_sampler(system, n_chains: int | None = None, p_exchange: float | None = None):
+def fermion_sampler(system, n_chains: int | None = None, p_exchange: float | None = None, d_max: int = 1):
     """Hops along the graph and exchanges of two sites' occupations (FERMION["p_exchange"]); on a total-N space
     (v1.10, `total_n_only`) also moves of one electron between any two spin-orbitals (FERMION["p_move"])."""
     import netket as nk
     p = FERMION["p_exchange"] if p_exchange is None else p_exchange
-    hop = nk.sampler.rules.FermionHopRule(system.hilbert, graph=system.graph, d_max=1)
+    hop = nk.sampler.rules.FermionHopRule(system.hilbert, graph=system.graph, d_max=d_max)
     rules, probs = [hop, site_exchange_rule(system)], [1.0 - p, p]
     if total_n_only(system.hilbert):
         q = FERMION["p_move"]
@@ -190,6 +197,41 @@ def default_sampler(system, inst: dict):
         from . import tj
         return tj.sampler(system, FERMION["n_chains"], FERMION["p_exchange"])
     return fermion_sampler(system)
+
+
+def second_sampler(system, inst: dict):
+    """(v1.12) The second measurement's sampler, sharing no rule with default_sampler: for spins plain Metropolis
+    (no parallel tempering) with exchanges on the J1 and J2 bonds only (single flips for the transverse-field Ising
+    model), SECOND["spin_chains"] chains; for fermions hops up to graph distance SECOND["hop_d_max"] and site
+    exchanges in equal parts, SECOND["fermion_chains"] chains."""
+    import netket as nk
+    if isinstance(system.hilbert, nk.hilbert.Spin):
+        if system.meta.get("model") == "TFIsing":
+            return nk.sampler.MetropolisLocal(system.hilbert, n_chains=SECOND["spin_chains"], sweep_size=system.n_sites)
+        return nk.sampler.MetropolisExchange(system.hilbert, graph=j1j2_exchange_graph(system), d_max=1,
+                                             n_chains=SECOND["spin_chains"], sweep_size=system.n_sites)
+    if system.meta.get("model") == "tJ":
+        from . import tj
+        return tj.sampler(system, SECOND["fermion_chains"], SECOND["p_exchange"])
+    try:
+        return fermion_sampler(system, SECOND["fermion_chains"], SECOND["p_exchange"], d_max=SECOND["hop_d_max"])
+    except Exception:  # noqa: BLE001  (a graph without distances: nearest-neighbour hops)
+        return fermion_sampler(system, SECOND["fermion_chains"], SECOND["p_exchange"])
+
+
+def sampler_description(inst: dict, second: bool, sampler=None) -> str:
+    if not second:
+        spin = is_spin(inst)
+        cfg = SPIN if spin else FERMION
+        return (f"PT exchange J1+J2 bonds, {cfg['n_chains']} chains x {SPIN['n_replicas']} replicas" if spin else
+                f"bond exchange {1 - FERMION['p_exchange']:.2f} + site exchange {FERMION['p_exchange']:.2f}, "
+                f"{cfg['n_chains']} chains (t-J, no double occupancy)" if inst["model"] == "tJ" else
+                f"hop {1 - FERMION['p_exchange']:.2f} + site exchange {FERMION['p_exchange']:.2f}, {cfg['n_chains']} chains")
+    if is_spin(inst):
+        return (f"second sampler: Metropolis {'single flips' if inst['model'] == 'TFIsing' else 'exchange on the J1 and J2 bonds'}"
+                f", {SECOND['spin_chains']} chains, no tempering")
+    return (f"second sampler: {'bond' if inst['model'] == 'tJ' else 'hop (graph distance <= ' + str(SECOND['hop_d_max']) + ')'}"
+            f" {1 - SECOND['p_exchange']:.2f} + site exchange {SECOND['p_exchange']:.2f}, {SECOND['fermion_chains']} chains")
 
 
 # ------------------------------------------------------------------ states
@@ -237,6 +279,41 @@ def make_kernel(spec: str | None, model, inst: dict):
 
 # ------------------------------------------------------------------ local energies
 
+def own_local_energy_fn(system, model, chunk: int | None = None) -> Callable:
+    """(v1.12) The second measurement's local energy: sum_x' H(x, x') psi(x') / psi(x) over the connected elements
+    of the verifier's operator (get_conn_padded), log psi by one compiled call per `chunk` configurations (the last
+    chunk padded, so there is one compilation). Code of its own: neither NetKet's estimator nor a state's kernel."""
+    import jax
+    import jax.numpy as jnp
+    chunk = int(chunk or OWN_CHUNK)
+    apply = jax.jit(lambda v, x: model.apply(v, x))
+    n_conn = max(1, int(getattr(system.hamiltonian, "max_conn_size", 1) or 1))
+    per = max(1, (4 * chunk) // n_conn)                    # samples per get_conn_padded call
+
+    def logpsi(v, rows):
+        out = []
+        for k in range(0, len(rows), chunk):
+            part = rows[k:k + chunk]
+            m = len(part)
+            if m < chunk:
+                part = np.concatenate([part, np.repeat(part[:1], chunk - m, axis=0)])
+            out.append(np.asarray(apply(v, jnp.asarray(part)))[:m])
+        return np.concatenate(out)
+
+    def f(variables, x):
+        x = np.asarray(x)
+        res = np.empty(len(x), dtype=np.complex128)
+        for s in range(0, len(x), per):
+            xs = x[s:s + per]
+            xp, mels = system.hamiltonian.get_conn_padded(xs)
+            xp, mels = np.asarray(xp), np.asarray(mels)
+            l0 = logpsi(variables, xs.astype(xp.dtype))
+            lp = logpsi(variables, xp.reshape(-1, xp.shape[-1])).reshape(xp.shape[:-1])
+            res[s:s + per] = (mels * np.exp(lp - l0[:, None])).sum(axis=-1)
+        return res
+    return f
+
+
 def generic_local_energy(system, model, variables, x, chunk: int = 64):
     """NetKet's estimator, written out: sum_x' H(x,x') psi(x')/psi(x) with the verifier's operator."""
     import jax.numpy as jnp
@@ -271,7 +348,8 @@ def kernel_check(system, model, variables, kernel, x, rtol: float | None = None,
 def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: int, block: int,
                      min_samples: int, sigma_target_total: float | None, max_seconds: float,
                      max_samples: int | None = None, chunk_size: int | None = None,
-                     kernel: Callable | None = None, log: Callable = print, per_site: float = 1.0) -> dict:
+                     kernel: Callable | None = None, log: Callable = print, per_site: float = 1.0,
+                     own: bool = False) -> dict:
     """Burn in n_burn sweeps per chain (in chunks of BURN_CHUNK, with progress lines), then run the
     chains block by block until at least min_samples are in and the largest of the three sigma
     estimates reaches the target, or the time cap or max_samples is hit. Returns the per-chain series as measure.collect does, plus
@@ -330,7 +408,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         if b == 0 or not c["pass"]:
             log(f"[score] local-energy check (block {b}): max |dE| {c['max_abs_diff']:.2e}, pass {c['pass']}")
         if not c["pass"]:
-            stop = stop or ("kernel_mismatch" if kernel is not None else "local_energy_mismatch")
+            stop = stop or ("kernel_mismatch" if kernel is not None and not own else "local_energy_mismatch")
         lp_all = np.asarray(vs.log_value(flat if rep_x is None else np.concatenate([flat, rep_x])))
         lp = lp_all[:len(flat)].reshape(nc, block)
         if rep_x is not None:
@@ -392,7 +470,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
 def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_HOURS_DEFAULT,
              kernel: Callable | None = None, chunk_size: int | None = None, state_id: str = "",
              min_samples: int | None = None, sigma_target: float | None = None,
-             system=None, log: Callable = print) -> dict:
+             system=None, log: Callable = print, second: bool = False) -> dict:
     """Score one state on one instance. Returns the scorecard (dict, JSON-ready).
 
     Since v1.3 (2026-10-08: lowest energy wins, one run per experiment) a score is a FIXED
@@ -407,24 +485,32 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     div = I.per_site_divisor(inst)
     tgt = sigma_target
     budget = min_samples or cfg["min_samples"]
-    sampler = default_sampler(system, inst)
-    desc = (f"PT exchange J1+J2 bonds, {cfg['n_chains']} chains x {SPIN['n_replicas']} replicas" if spin else
-            f"bond exchange {1 - FERMION['p_exchange']:.2f} + site exchange {FERMION['p_exchange']:.2f}, "
-            f"{cfg['n_chains']} chains (t-J, no double occupancy)" if inst["model"] == "tJ" else
-            f"hop {1 - FERMION['p_exchange']:.2f} + site exchange {FERMION['p_exchange']:.2f}, {cfg['n_chains']} chains")
+    sampler = second_sampler(system, inst) if second else default_sampler(system, inst)
+    desc = sampler_description(inst, second)
+    own = False
+    if second:
+        # (v1.12) the other local-energy code: the verifier's own estimator, the submitted kernel unused (it was
+        # checked in the first measurement); factorised integrals have no connected elements, so their states keep
+        # the verifier's determinant kernel
+        if not getattr(system.hamiltonian, "factorised", False):
+            kernel, own = own_local_energy_fn(system, model, chunk_size), True
+        le_desc = ("verifier's own estimator over the connected elements (compiled), cross-checked against the "
+                   "unchunked one" if own else "verifier's determinant kernel (factorised integrals: no second code)")
     log(f"[score] {inst['instance_id']}: {desc}; budget {budget} samples"
         + (f", then until sigma/site <= {tgt:.2g}" if tgt else "") + f"; cap {max_hours} h; seed {seed}")
     ser = collect_adaptive(system, model, variables, sampler, seed=seed, n_burn=cfg["n_burn"],
                            block=cfg["block"], min_samples=budget,
                            sigma_target_total=(tgt * div if tgt else None), max_seconds=max_hours * 3600,
-                           chunk_size=chunk_size, kernel=kernel, log=log, per_site=div)
+                           chunk_size=chunk_size, kernel=kernel, log=log, per_site=div, own=own)
     card = Me.scorecard(inst, ser, sigma_target_per_site=tgt, state_id=state_id or Me.state_hash(variables),
                         sampler_desc=desc)
     card["state_hash"] = Me.state_hash(variables)
     card["stop"] = "budget" if ser["stop"] == "target" and not tgt else ser["stop"]
     card["kernel_checks"] = ser["kernel_checks"]          # since v1.11 also without a kernel: NetKet's values
     card["repeat_check"] = ser["repeat_check"]
-    card["local_energy"] = "submitted kernel, cross-checked" if kernel is not None else "netket generic, cross-checked"
+    card["local_energy"] = (le_desc if second else "submitted kernel, cross-checked" if kernel is not None
+                            else "netket generic, cross-checked")
+    card["variant"] = "second" if second else "first"
     card["budget_samples"] = budget
     card["sigma_target_per_site"] = tgt
     # qualified = a valid energy: the gates did not fail (stuck chains, transients, frozen sampler),
@@ -434,7 +520,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     card["qualified"] = bool(card["status"] != "fail" and card["stop"] in ("budget", "target", "max_samples")
                              and all(c["pass"] for c in ser["kernel_checks"]) and ser["repeat_check"]["pass"])
     card["__METRIC__"] = card["energy_per_site"]
-    card["scorer"] = "qrec_verify.score v1.11"
+    card["scorer"] = "qrec_verify.score v1.12"
     return card
 
 

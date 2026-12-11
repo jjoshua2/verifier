@@ -115,7 +115,10 @@ same family checks the state against exact diagonalisation (`../README.md`).
 
 Host states (PyTorch, Julia, C/C++, Python) are called through `jax.pure_callback`: every
 Metropolis step of the sampler leaves the compiled loop, so a host state is slower than the same
-state in flax or plain JAX. For states of realistic size the state's own arithmetic dominates.
+state in flax or plain JAX. For states of realistic size the state's own arithmetic dominates. Since v1.12 every
+host state runs in a child process (the table's timings, from 2026-10-15, had PyTorch, C and Python in the
+verifier's process; the pipe adds a copy of the configurations and of the answers per call), and flax and JAX
+states are exported from a child once, then compiled in the verifier.
 `tests/bench_adapters.py`, 2026-10-15: the reference RBM (alpha = 1, complex) on the 10x10 J1-J2
 model, the frozen spin sampler (256 chains x 16 replicas), 8 CPU cores, no GPU. A sweep is 100
 Metropolis steps, each one log psi call on 4096 configurations; a block is 16 sweeps plus the local

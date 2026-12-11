@@ -23,13 +23,18 @@ own samples.
     python op_verify.py fermi-sea   --instance-file F          (fermions: Fermi sea at full size)
     python op_verify.py logpsi-check --instance-file F --state model.py:build_model --params state.msgpack --configs x.npz
     python op_verify.py ed-gate     --instance-file F --state ... --params ... --small SPEC --seed S
-    python op_verify.py score       --instance-file F --state ... --params ... --seed S --out score_S.json
+    python op_verify.py score       --instance-file F --state ... --params ... --seed S --out score_S.json [--second]
     python op_verify.py combine     --instance-file F score_A.json score_B.json [--out entry.json]
     python op_verify.py mps-score   --instance-file F --mps state.h5 --seed S --out score_S.json
 
 An MPS can instead be submitted as an HDF5 file (MPS_FORMAT.md); `mps-score` evaluates it exactly by
 contraction (sigma 0) and writes a scorecard of the same shape, so `combine` and the entry rule are the
 same; its two measurements differ only in the seed of the sampling cross-check.
+
+Since v1.12 the submitted code runs in a child process (qrec_verify/isolate.py): a flax or JAX state comes back as a
+compiled function (jax.export), any other state serves log psi over a pipe; the child cannot change the verifier,
+the instance or the score files. `score --second` is the second measurement, with another sampler and another
+local-energy code (DESIGN.md), which a claim below a projected or extrapolated energy needs.
 
 Every energy printed per site is in QMBL's per-site units (S.S per site for spins, i.e. the Pauli
 total / 4N; total / N for fermions).
@@ -60,7 +65,7 @@ from qrec_verify import score as SC            # noqa: E402
 from qrec_verify import external as EX         # noqa: E402
 from qrec_verify import continuum as CT       # noqa: E402
 
-VERSION = "op-verify 1 (qrec_verify v1.11)"
+VERSION = "op-verify 1 (qrec_verify v1.12)"
 AGREE_SIGMAS = 2.5
 RECORD_SIGMAS = 2.0
 DETERMINISTIC_RTOL = 1e-11      # two exact evaluations of one state (sigma 0) must agree to this
@@ -106,8 +111,14 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
     div = I.per_site_divisor(inst) or 1.0
     out = {"instance_id": inst["instance_id"], "verifier": VERSION,
            "measurements": [{k: c.get(k) for k in ("seed", "energy_per_site", "sigma_per_site", "status",
-                                                    "qualified", "n_samples", "wall_s", "state_hash")}
+                                                    "qualified", "n_samples", "wall_s", "state_hash", "variant",
+                                                    "verifier")}
                             for c in (a, b)]}
+    # (v1.12) A first and a second measurement (score --second: another sampler and local-energy code) make the
+    # pair a claim below a projected or extrapolated energy needs (DESIGN.md).
+    variants = [c.get("variant") or "first" for c in (a, b)]
+    out["variants"] = variants
+    out["second_sampler"] = sorted(variants) == ["first", "second"]
     problems = []
     if a.get("state_hash") and b.get("state_hash") and a["state_hash"] != b["state_hash"]:
         problems.append("the two measurements are of different states")
@@ -161,6 +172,7 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
         problems.append("below the exact energy: a bug, not a result")
     out["problems"] = problems
     out["verified"] = not problems
+    out["claim_ready"] = not problems and (not out["below_estimates"] or out["second_sampler"])
     if problems and out["new_record"]:
         out["new_record"] = False          # a flagged entry is listed, never marked
     return out
@@ -188,6 +200,9 @@ def main(argv=None):
         p.add_argument("--chunk-size", type=int, default=None)
         p.add_argument("--min-samples", type=int, default=None)
         p.add_argument("--sigma-target", type=float, default=None)
+        if name == "score":
+            p.add_argument("--second", action="store_true",
+                           help="the second measurement: another sampler and another local-energy code (DESIGN.md)")
         if name == "ed-gate":
             p.add_argument("--small", required=True)
             p.add_argument("--rtol", type=float, default=1e-3)
@@ -307,9 +322,18 @@ def main(argv=None):
         print(SC.to_json(SC.fermi_sea_reference(inst)))
         return 0
 
+    # (v1.12) What the child that runs the state may read but never change: the score's directory, the instance file
+    # and the configurations (the state's own files are added by load_state).
+    ro = [str(pathlib.Path(a.instance_file).resolve().parent)]
+    if getattr(a, "out", None):
+        pathlib.Path(a.out).resolve().parent.mkdir(parents=True, exist_ok=True)
+        ro.append(str(pathlib.Path(a.out).resolve().parent))
+    if getattr(a, "configs", None):
+        ro.append(str(pathlib.Path(a.configs).resolve().parent))
+
     def load(i):
         try:
-            return EX.load_state(a.state, a.params, i, chunk=a.host_chunk)
+            return EX.load_state(a.state, a.params, i, chunk=a.host_chunk, kernel=a.kernel, read_only=ro)
         except ValueError as exc:
             ap.error(str(exc))
 
@@ -324,7 +348,7 @@ def main(argv=None):
         dre = float(np.max(np.abs(np.real(lp) - np.real(ref))))
         dph = float(np.max(np.abs(np.angle(np.exp(1j * (np.imag(lp) - np.imag(ref)))))))
         r = {"n": int(len(ref)), "max_abs_dlog_abs": dre, "max_abs_dphase": dph, "pass": bool(dre < 1e-6 and dph < 1e-6),
-             "framework": st.kind}
+             "framework": st.kind, "isolation": st.info.get("isolation")}
         st.close()
         print(SC.to_json(r))
         return 0 if r["pass"] else 1
@@ -341,7 +365,7 @@ def main(argv=None):
             e = SC.exact_energy_fullsum(system, model, variables)
             sig, how = 0.0, "full sum over the sector"
         except ValueError:
-            kernel = SC.make_kernel(a.kernel, model, small_inst)
+            kernel = st.kernel
             card = SC.evaluate(small_inst, model, variables, seed=a.seed, max_hours=a.max_hours, kernel=kernel,
                                chunk_size=a.chunk_size, min_samples=16384, sigma_target=2e-4, system=system)
             e, sig, how = card["energy_total"], card["sigma_total"], f"Monte Carlo ({card['status']})"
@@ -362,10 +386,12 @@ def main(argv=None):
     if inst["model"] in I.HEG_MODELS or MOL.is_continuum_hydrogen(inst):
         ev = CT.evaluate if inst["model"] in I.HEG_MODELS else MOL.evaluate    # (v1.10) hydrogen, basis none
         card = ev(inst, model, variables, seed=a.seed, max_hours=a.max_hours,
-                  min_samples=a.min_samples, state_id=str(pathlib.Path(a.params or a.state)))
+                  min_samples=a.min_samples, state_id=str(pathlib.Path(a.params or a.state)), second=a.second)
         card["seed"] = a.seed
         card["verifier"] = VERSION
         card["state_spec"] = a.state
+        card["state_framework"] = st.kind
+        card["isolation"] = st.info
         st.close()
         out = SC.to_json(card)
         if a.out:
@@ -374,14 +400,15 @@ def main(argv=None):
               f"+- {card['sigma_per_site']:.2g} Ha, "
               f"status {card['status']}, qualified {card['qualified']}")
         return 0
-    kernel = SC.make_kernel(a.kernel, model, inst) or st.kernel    # (v1.10) det: states carry the verifier's kernel
+    kernel = st.kernel        # (v1.12) a submitted kernel is built in the child; (v1.10) det: the verifier's kernel
     card = SC.evaluate(inst, model, variables, seed=a.seed, max_hours=a.max_hours, kernel=kernel,
                        chunk_size=a.chunk_size, state_id=str(pathlib.Path(a.params or a.state)),
-                       min_samples=a.min_samples, sigma_target=a.sigma_target)
+                       min_samples=a.min_samples, sigma_target=a.sigma_target, second=a.second)
     card["seed"] = a.seed
     card["verifier"] = VERSION
     card["state_spec"] = a.state
     card["state_framework"] = st.kind
+    card["isolation"] = st.info
     if st.host is not None:
         card["host_calls"] = {"calls": st.host.n_calls, "configurations": st.host.n_configs}
     st.close()

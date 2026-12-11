@@ -182,6 +182,47 @@ each with a test state that scored or would have scored with v1.10 and fails now
 Sampling a region the chains never reach stays covered by the existing rule: an energy below a projected or
 extrapolated reference gets a second measurement with a different sampler before any public claim.
 
+## v1.12 (2026-12-11): the submitted code in a child process; the second measurement
+
+**Isolation** (`qrec_verify/isolate.py`). Up to v1.11 a state's Python file was imported into the scorer's own
+process: it ran with the scorer's memory, so at import it could replace the scorer's functions or write a score
+file of its own. Since v1.12 no submitted code runs in the scorer:
+
+- flax and JAX states, and a flax state's local-energy kernel: a child process imports the state and hands back
+  its log psi as a `jax.export` artefact (StableHLO with a symbolic batch dimension; for continuous space with
+  derivatives to second order). The scorer checks the artefact (only JAX's stable custom calls, so no host
+  callback, which would run Python; one device; the scorer's platform), reads the variables from the parameter
+  file itself (msgpack or npz, never pickle; they must equal the child's) and evaluates the compiled function.
+  The state hash is the same as before, so v1.11 and v1.12 measurements of one state combine.
+- PyTorch, plain Python and C states: the child serves log psi over a pipe, as Julia states already did.
+- The child runs in its own user, mount, network and PID namespaces (`unshare -rmnpf`, no root): the scorer's
+  working directory, the score's directory, the instance file, the state's files and the verifier with its Python
+  environment are read-only to it, it has no network and sees no process of the scorer, and every process it
+  starts ends with it. Inside QMBL: Open Problems' re-measurement it runs within `maintainer/jail.sh`.
+
+Exported functions have no forward-mode derivatives, so the kinetic energy of a submitted continuous-space state is
+the trace of its Hessian by reverse mode over reverse mode (`revrev`, column by column, no vmap); the verifier's
+own states keep the forward Laplacian. `tests/test_isolation.py`: a state whose module, at import, replaces the
+scorer's `evaluate` and writes a forged score file, a file next to the instance and a file into the verifier
+changes nothing (the same state loaded in the scorer's process does change the score, so the test would see the
+attack); the exported function equals the state in log psi, full-sum energy and state hash.
+
+**Second measurement** (`op_verify.py score --second`): another sampler and another local-energy code, for the
+claim rule below a projected or extrapolated energy (Decision):
+
+| family | first measurement | second measurement |
+|---|---|---|
+| spins | parallel tempering over exchanges on the J1 and J2 bonds (and graph distance 2), 256 chains x 16 replicas; NetKet's local estimator | Metropolis exchanges on the J1 and J2 bonds only, no tempering, 1024 chains (single flips for the transverse-field Ising model); the verifier's own estimator over the connected elements (`score.own_local_energy_fn`) |
+| fermions, t-J | hops (nearest neighbours) and site exchanges 3:1, 64 chains; NetKet's estimator or the state's kernel | hops up to graph distance 2 and site exchanges 1:1, 128 chains; the verifier's own estimator (factorised Gaussian bases keep the verifier's determinant kernel) |
+| electron gas, hydrogen | all-electron Gaussian moves; Laplacian by reverse over reverse (forward Laplacian for the verifier's own states) | one-electron Gaussian moves; -1/2 lap psi / psi by central differences of psi itself, step 1e-4 of the electron spacing (1e-4 bohr for hydrogen), from log psi values alone (jax.hessian for the verifier's own states) |
+
+Differences of psi rather than of the gradient of log psi: psi is smooth through its nodes, log psi is not, so the
+difference error stays finite in the |psi|^2-weighted mean (differences of the gradient failed the
+kinetic-estimators gate on a Slater-Jastrow state). The card records `variant`; `combine` records the variants
+and sets `second_sampler` and `claim_ready` (verified, and a second measurement wherever the energy lies below a
+projected or extrapolated one). `tests/test_second.py`: each family's second measurement against the full sum or
+the first.
+
 ## Input to the statistics
 
 Arrays shaped `(n_chains, n_steps)` in sampling order, after the declared burn-in:
@@ -234,7 +275,8 @@ ITensors.jl against QMBL's exact energies.
   an extrapolation or a projection. An entry more than 2 sigma_combined below it is a new record
   (QMBL's tie rule, `RULES.md` §6).
 - Below an exact energy: bug. Below a projected or extrapolated number: allowed and listed, with a
-  second measurement with a different sampler and local-energy implementation before any public claim.
+  second measurement with a different sampler and local-energy implementation before any public claim
+  (v1.12: `op_verify.py score --second`, combined with a first measurement; `claim_ready` in the entry).
 
 ## Scorecard
 

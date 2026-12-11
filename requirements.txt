@@ -8,3 +8,4 @@ optax==0.2.8
 numba==0.67.0
 numpy==2.5.3
 scipy==1.18.1
+flatbuffers==25.12.19       # (v1.12) jax.export serialisation, the child's artefacts (isolate.py)
