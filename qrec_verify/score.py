@@ -451,9 +451,9 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
                 break
         if max_samples and n_now >= max_samples:
             stop = "max_samples"
-            break
-        if wall > max_seconds:
+        elif wall > max_seconds:
             stop = "time_cap"
+        if stop and b >= MIN_BLOCKS:   # a cap before MIN_BLOCKS blocks still samples up to them, so the card can be written
             break
     e_all = np.concatenate(e_b, axis=1)
     return {"e_loc": np.real(e_all) if not np.iscomplexobj(e_all) or np.max(np.abs(np.imag(e_all))) < 1e-8
