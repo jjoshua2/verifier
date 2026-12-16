@@ -179,8 +179,9 @@ each with a test state that scored or would have scored with v1.10 and fails now
 | continuous space: psi with a jump (a sign change where \|psi\| is not zero) | none: the local energy misses the infinite kinetic energy on the jump; a constant magnitude times the sign of the sorting permutation passes antisymmetry and twist and scores the bosonic energy (HEG3D sc_14 rs 1: below Hartree-Fock by more than 0.5 hartree per electron) | `continuity`: psi / max\|psi\| along straight paths of one electron (a full period along a cell diagonal; through the molecule for hydrogen), the 16 steepest of 1024 steps halved 30 times; the change left must be below 1e-6 |
 | electron gas: psi with a kink on a surface | none | `kinetic_estimators` (integration by parts), as `molecule.py`: a kink puts a surface delta in the Laplacian that no sample sees, while the gradient estimator is exact |
 
-Sampling a region the chains never reach stays covered by the existing rule: an energy below a projected or
-extrapolated reference gets a second measurement with a different sampler before any public claim.
+Sampling a region the chains never reach was left to the existing rule: an energy below a projected or
+extrapolated reference gets a second measurement with a different sampler before any public claim. v1.13 adds a
+gate for it in continuous space, since a second local sampler misses the same region.
 
 ## v1.12 (2026-12-11): the submitted code in a child process; the second measurement
 
@@ -222,6 +223,26 @@ kinetic-estimators gate on a Slater-Jastrow state). The card records `variant`; 
 and sets `second_sampler` and `claim_ready` (verified, and a second measurement wherever the energy lies below a
 projected or extrapolated one). `tests/test_second.py`: each family's second measurement against the full sum or
 the first.
+
+## v1.13 (2026-12-16): the samples carry the weight of |psi|^2
+
+A state can put almost all of |psi|^2 where a local sampler never goes. A submitter found it in their own
+electron-gas states (QMBL: Open Problems PRs #15-#22, withdrawn): a Jastrow term +w sum |F_i|^2 grows without limit
+as electrons crowd together, the chains stay on spread-out configurations of negligible weight, and the energy
+they measure is far below the state's true one. Both samplers of v1.12 move electrons locally, so both miss it.
+
+`compression` (`continuum.compression_gate`; electron gas and hydrogen in continuous space): for a one-to-one map
+T with constant Jacobian J, R = |psi(T x)|^2 J / |psi(x)|^2 has mean at most 1 under |psi|^2, so
+P(log R >= b) <= e^-b. The maps: all electrons squeezed towards the cell centre (in fractional coordinates;
+towards the centre of the nuclei for hydrogen) by c = 0.98, 0.9, 0.7, 0.5, J = c^(N dim); one electron moved
+towards another (nearest image) by c = 0.5, 0.1 for 8 random pairs (N >= 2), J = c^dim. On 32 samples spread over the
+measurement of each chain, the gate fails when, for any map and b = 2, 5, 10, the mean over chains of the fraction
+with log R >= b exceeds e^-b by more than the Hoeffding margin sqrt(log(60 / 1e-6) / (2 n_chains)) (the chains are
+independent), or when one sample has log R above log(maps x samples) + 20. A sampler that draws from |psi|^2 fails
+with probability below 1e-6 + e^-20. The gate sees only what one of its maps reaches: a weight hidden elsewhere
+(a cluster of three away from both others, a region of the spin or particle sectors) needs a map of its own.
+`tests/test_continuum.py`, `test_v113_`: no false alarm on exact samples of a Gaussian and of a constant psi; the
+Slater determinant times exp(2 sum 1/r_ij) fails on spread-out samples, the determinant alone passes.
 
 ## Input to the statistics
 

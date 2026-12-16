@@ -19,8 +19,9 @@ wave functions do. The verifier builds everything else itself:
   adjacent pair and random pairs, since v1.11), the twist phase when an electron moves by a cell vector,
   continuity of psi along paths of one electron and the two kinetic estimators against each other
   (both v1.11: a jump or a kink of psi on a surface hides kinetic energy from the local energy, so
-  without them a state could score below its true energy); on the Hamiltonian: the Madelung term
-  against the hf.mjs formula at another splitting parameter.
+  without them a state could score below its true energy); compression (v1.13: the samples carry the
+  weight of |psi|^2, which a state that hides it where the sampler never goes fails); on the Hamiltonian:
+  the Madelung term against the hf.mjs formula at another splitting parameter.
 
 Energies are totals in hartree; QMBL's per-site energy is the energy per electron.
 """
@@ -458,6 +459,90 @@ def continuity_gate(lp: Callable, x: np.ndarray, n: int, dim: int, path_vector: 
                       f"{c['n_bisect']} times, on {P} paths of one electron{what} (tol {c['tol']:g})"}
 
 
+COMPRESSION = dict(per_chain=32, global_c=(0.98, 0.9, 0.7, 0.5), pair_c=(0.5, 0.1), n_pairs=8,
+                   levels=(2.0, 5.0, 10.0), delta=1e-6, margin=20.0, chunk=1024)
+
+
+def _spread(blocks: list, per_chain: int = COMPRESSION["per_chain"]) -> np.ndarray:
+    """At most per_chain samples per chain, evenly spread over the recorded ones: (n_chains, k, n * dim)."""
+    xs = np.concatenate(blocks, 1)
+    return xs[:, np.unique(np.linspace(0, xs.shape[1] - 1, min(per_chain, xs.shape[1])).astype(int))]
+
+
+def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cell | None = None,
+                     centre: np.ndarray | None = None, seed: int = 0, what: str = "", **kw) -> dict:
+    """The samples carry the weight of |psi|^2 (v1.13).
+
+    A state can put almost all of |psi|^2 where the local sampler never goes, for instance on configurations
+    with the electrons crowded together (a Jastrow term that grows without limit there; reported in
+    open-problems PRs #15-#22). The chains then sample a region of negligible weight, and its energy is no
+    upper bound. For a map T that is one to one, with Jacobian J constant (squeezing all electrons towards
+    the cell centre by c, J = c^(N dim), or one electron towards another, J = c^dim), the ratio
+    R = |psi(T x)|^2 J / |psi(x)|^2 has E[R] <= 1 under |psi|^2, so P(B >= b) <= e^-b for B = log R
+    (Markov). x is (n_chains, k, n * dim), k samples per chain; the chains are independent, so for each map
+    and level b the mean over chains of the fraction with B >= b may exceed e^-b only by the Hoeffding
+    margin sqrt(log(tests / delta) / (2 n_chains)), and no single B may exceed log(evaluations) + margin.
+    A correct sampler fails with probability below delta + e^-margin. cell: periodic (the map acts on
+    fractional coordinates, pairs by the nearest image); otherwise centre is the point squeezed towards."""
+    c = dict(COMPRESSION, **kw)
+    rng = np.random.default_rng([int(seed), 0xC5])
+    x = np.asarray(x, dtype=float)
+    n_chains, k = x.shape[0], x.shape[1]
+    flat = x.reshape(-1, n * dim)
+    r = flat.reshape(-1, n, dim)
+    if cell is not None:
+        Ainv = np.linalg.inv(cell.A)
+        f = r @ Ainv
+        f -= np.floor(f)
+    maps = []
+    for cc in c["global_c"]:
+        if cell is not None:
+            y = (0.5 + cc * (f - 0.5)) @ cell.A
+        else:
+            y = centre + cc * (r - centre)
+        maps.append((f"all electrons x {cc:g}", y, n * dim * math.log(cc)))
+    for _ in range(c["n_pairs"] if n >= 2 else 0):
+        i, j = (int(v) for v in rng.choice(n, 2, replace=False))
+        for cc in c["pair_c"]:
+            y = r.copy()
+            if cell is not None:
+                d = f[:, i] - f[:, j]
+                d -= np.round(d)
+                y[:, i] = r[:, j] + cc * (d @ cell.A)
+            else:
+                y[:, i] = r[:, j] + cc * (r[:, i] - r[:, j])
+            maps.append((f"electron {i} to {j} x {cc:g}", y, dim * math.log(cc)))
+
+    def logabs(z):
+        z = z.reshape(len(z), -1)
+        return np.concatenate([np.real(np.asarray(lp(z[s:s + c["chunk"]]))) for s in range(0, len(z), c["chunk"])])
+
+    base = logabs(flat)
+    tests = len(maps) * len(c["levels"])
+    slack = math.sqrt(math.log(tests / c["delta"]) / (2 * n_chains))
+    cap = math.log(len(maps) * len(flat)) + c["margin"]
+    worst_b, worst_map, fails = -np.inf, "", []
+    for name, y, logj in maps:
+        ly = logabs(y)
+        if np.any(np.isnan(ly)) or np.any(ly == np.inf):
+            fails.append(f"{name}: log psi not finite")
+            continue
+        B = np.where(np.isfinite(base), 2 * (ly - base) + logj, np.inf).reshape(n_chains, k)
+        top = float(np.max(B))
+        if top > worst_b:
+            worst_b, worst_map = top, name
+        if top > cap:
+            fails.append(f"{name}: B = {top:.3g} on one sample (limit {cap:.3g})")
+        for b in c["levels"]:
+            frac = float(np.mean(np.mean(B >= b, axis=1)))
+            if frac > math.exp(-b) + slack:
+                fails.append(f"{name}: B >= {b:g} on {frac:.3f} of the samples (limit {math.exp(-b) + slack:.3f})")
+    return {"name": "compression", "value": worst_b, "pass": not fails,
+            "detail": (f"B = 2 log|psi(T x)/psi(x)| + log J over {len(maps)} maps T{what} (all electrons squeezed, "
+                       f"one electron moved towards another) on {k} samples of each of {n_chains} chains; largest "
+                       f"B {worst_b:.3g} ({worst_map})" + (f"; {'; '.join(fails[:4])}" if fails else ""))}
+
+
 def heg_path_vector(cell: Cell) -> Callable:
     """A full period along a cell diagonal (every fractional coordinate runs once around the cell)."""
     def v(rng):
@@ -552,6 +637,7 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
     rep_n, rep_worst = 0, 0.0
 
     e_blocks, tl_blocks, tg_blocks, l_blocks, m_blocks = [], [], [], [], []
+    comp = []                                   # samples for the compression gate (v1.13)
     prev = np.asarray(x)
     stop = "budget"
     while sum(b.shape[1] for b in e_blocks) * n_chains < min_samples:
@@ -567,6 +653,7 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         q = max(block // 4, 1)                                      # mobility per quarter block
         m_blocks.extend(moved[:, i:i + q].mean(1) for i in range(0, block, q))
         prev = xs[:, -1]
+        comp.append(xs[:, ::max(1, block // 4)])
         e, tl, tg = eval_e(xs.reshape(-1, n * dim))
         e_blocks.append(e.reshape(n_chains, block))
         tl_blocks.append(tl.reshape(n_chains, block))
@@ -595,7 +682,8 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
             "logabs": np.concatenate(l_blocks, 1), "acc": np.stack(m_blocks, 1),
             "imag_max": float(np.max(np.abs(np.imag(e)))), "wall_s": time.perf_counter() - t0,
             "step": step, "stop": stop, "seed": seed, "n_burn": n_burn, "thin": thin, "block": block,
-            "gate_samples": prev[: min(16, n_chains)], "ewald": ewald, "logpsi": lp,
+            "gate_samples": prev[: min(16, n_chains)], "compression_samples": _spread(comp),
+            "ewald": ewald, "logpsi": lp,
             "device": str(jax.devices()[0]), "jax": jax.__version__}
 
 
@@ -625,6 +713,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     gates = ([hamiltonian_gate(cell, ser["ewald"]), kinetic_estimators_gate(ser["t_lap"], ser["t_grad"]),
               continuity_gate(ser["logpsi"], ser["gate_samples"], cell.n, cell.dim, heg_path_vector(cell), seed=seed,
                               what=" along a cell diagonal"),
+              compression_gate(ser["logpsi"], ser["compression_samples"], cell.n, cell.dim, cell=cell, seed=seed),
               {"name": "repeat", "value": ser["repeat_check"]["max_diff"], "pass": ser["repeat_check"]["pass"],
                "detail": f"log|psi| of {ser['repeat_check']['n']} samples asked again = the sampler's value "
                          f"(tol {ser['repeat_check']['tol']:g})"}]
@@ -643,5 +732,5 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         card["status"] = "fail"
     card["qualified"] = bool(card["status"] != "fail" and card["stop"] == "budget")
     card["__METRIC__"] = card["energy_per_site"]
-    card["scorer"] = "qrec_verify.continuum v1.12"
+    card["scorer"] = "qrec_verify.continuum v1.13"
     return card

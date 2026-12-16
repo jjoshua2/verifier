@@ -4,7 +4,7 @@ The re-measurement of [QMBL](https://qmbl.org) and QMBL: Open Problems. `qrec_ve
 scorer (v1.7, 2026-10-09; v1.9, 2026-11-11, adds the lattices and models below; v1.10 the spin-orbit impurity
 models, hydrogen in continuous space and in large Gaussian bases; v1.11, 2026-12-09, checks that close ways to score
 below a state's true energy; v1.12, 2026-12-11, the submitted code in an isolated child process and the second
-measurement); `DESIGN.md` lists its gates
+measurement; v1.13, 2026-12-16, a gate that the samples carry the weight of |psi|^2 in continuous space); `DESIGN.md` lists its gates
 and what came from where. `op_verify.py` is the command line: it
 reads the instance from a QMBL instance file and turns two measurements into one entry.
 The tests in `tests/` need NetKet: `python tests/test_stats.py`, `python tests/test_physics.py`,

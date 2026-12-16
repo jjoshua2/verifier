@@ -420,7 +420,7 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
     recorded samples that moved per chain and quarter block, the step and the gate samples."""
     import jax
     import jax.numpy as jnp
-    from .continuum import logpsi_fn
+    from .continuum import logpsi_fn, _spread
     jax.config.update("jax_enable_x64", True)
     cfg = dict(MOLECULE, **(cfg or {}))
     n = mol.n
@@ -464,6 +464,7 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
         return [np.concatenate([o[k] for o in outs]) for k in range(3)]
 
     e_b, tl_b, tg_b, l_b, m_b = [], [], [], [], []
+    comp = []                                   # samples for the compression gate (v1.13)
     prev = np.asarray(x)
     stop = "budget"
     while sum(b.shape[1] for b in e_b) * n_chains < min_samples:
@@ -479,6 +480,7 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
         q = max(block // 4, 1)
         m_b.extend(moved[:, i:i + q].mean(1) for i in range(0, block, q))
         prev = xs[:, -1]
+        comp.append(xs[:, ::max(1, block // 4)])
         e, tl, tg = eval_e(xs.reshape(-1, n * 3))
         e_b.append(e.reshape(n_chains, block))
         tl_b.append(tl.reshape(n_chains, block))
@@ -495,7 +497,7 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
             "logabs": np.concatenate(l_b, 1), "acc": np.stack(m_b, 1),
             "imag_max": float(np.max(np.abs(np.imag(e)))), "wall_s": time.perf_counter() - t0, "step": step,
             "stop": stop, "seed": seed, "n_burn": n_burn, "thin": thin, "block": block,
-            "gate_samples": prev[: min(16, n_chains)], "logpsi": lp,
+            "gate_samples": prev[: min(16, n_chains)], "compression_samples": _spread(comp), "logpsi": lp,
             "device": str(jax.devices()[0]), "jax": jax.__version__}
 
 
@@ -523,7 +525,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                   thin=cfg["thin"], block=cfg["block"], min_samples=budget, max_seconds=max_hours * 3600,
                   method=method, cfg=cfg, log=log, moves=moves)
     gx = ser["gate_samples"]
-    from .continuum import continuity_gate
+    from .continuum import compression_gate, continuity_gate
     reach = float(np.max(np.linalg.norm(mol.atoms - mol.atoms.mean(axis=0), axis=1)))
 
     def through(rng):                    # a random direction, long enough to cross the molecule from any electron
@@ -531,7 +533,9 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         return 2 * (reach + 3.0) * u / np.linalg.norm(u)
     gates = ([coulomb_gate(mol, gx), kinetic_paths_gate(model, variables, mol, gx[:8], methods),
               kinetic_estimators_gate(ser["t_lap"], ser["t_grad"]),
-              continuity_gate(ser["logpsi"], gx, mol.n, 3, through, seed=seed, what=" through the molecule")]
+              continuity_gate(ser["logpsi"], gx, mol.n, 3, through, seed=seed, what=" through the molecule"),
+              compression_gate(ser["logpsi"], ser["compression_samples"], mol.n, 3, centre=mol.atoms.mean(axis=0),
+                               seed=seed, what=" (towards the centre of the nuclei)")]
              + state_gates(ser["logpsi"], mol, gx, seed=seed))
     card = Me.scorecard(inst, ser, state_id=state_id or Me.state_hash(variables), sampler_desc=desc)
     card["state_hash"] = Me.state_hash(variables)
@@ -552,7 +556,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         card["status"] = "warn"
     card["qualified"] = bool(card["status"] != "fail" and card["stop"] == "budget")
     card["__METRIC__"] = card["energy_per_site"]
-    card["scorer"] = "qrec_verify.molecule v1.12"
+    card["scorer"] = "qrec_verify.molecule v1.13"
     return card
 
 

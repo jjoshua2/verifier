@@ -459,3 +459,43 @@ def test_molecule_jax_adapter_and_cli(tmp_path):
     assert abs(card["energy_total"] + 0.5) < 1e-12, card["energy_total"]
     with pytest.raises(ValueError, match="flax module or a JAX function"):
         EX.load_state(f"python:{tmp_path / 'state.py'}:build", None, inst)
+
+
+def test_v113_compression_passes_exact_samples():
+    """No false alarm where the samples are exact draws from |psi|^2: a Gaussian in open space (squeezed towards
+    its centre) and a constant psi in a periodic cell."""
+    rng = np.random.default_rng(4)
+    n, dim = 4, 3
+    x = rng.standard_normal((128, 32, n * dim))                  # |psi|^2 = N(0, 1) per coordinate
+
+    def gauss(z):
+        return -np.sum(np.asarray(z) ** 2, axis=-1) / 4
+    g = CT.compression_gate(gauss, x, n, dim, centre=np.zeros(dim))
+    assert g["pass"], g
+    cell = CT.cell_from_instance(SC14)
+    u = (rng.uniform(size=(128, 32, cell.n, cell.dim)) @ cell.A).reshape(128, 32, -1)
+    g = CT.compression_gate(lambda z: np.zeros(len(z)), u, cell.n, cell.dim, cell=cell)
+    assert g["pass"], g
+
+
+def test_v113_compression_catches_weight_hidden_in_crowded_configurations():
+    """The Slater determinant times exp(w sum_{i<j} 1 / r_ij) puts its weight where electrons crowd together; on
+    samples of the spread-out region (what a stuck sampler returns) the gate fails, and passes the plain
+    determinant on the same samples."""
+    cell = CT.cell_from_instance(SC14)
+    ref = CT.slater_model(cell)
+    vr = ref.init(jax.random.PRNGKey(0), np.zeros((1, cell.n * cell.dim)))
+    lp = jax.jit(CT.logpsi_fn(ref, vr))
+    rng = np.random.default_rng(5)
+    x = (rng.uniform(size=(128, 32, cell.n, cell.dim)) @ cell.A).reshape(128, 32, -1)
+    Ainv = np.linalg.inv(cell.A)
+
+    def crowd(z, w=2.0):
+        r = np.asarray(z).reshape(len(z), cell.n, cell.dim)
+        f = (r[:, :, None] - r[:, None]) @ Ainv
+        d = np.linalg.norm((f - np.round(f)) @ cell.A, axis=-1) + np.eye(cell.n)
+        return np.real(np.asarray(lp(z))) + w * np.sum(np.triu(1 / d, 1), axis=(1, 2))
+    bad = CT.compression_gate(crowd, x, cell.n, cell.dim, cell=cell)
+    assert not bad["pass"], bad
+    ok = CT.compression_gate(lambda z: np.real(np.asarray(lp(z))), x, cell.n, cell.dim, cell=cell)
+    assert ok["pass"], ok
