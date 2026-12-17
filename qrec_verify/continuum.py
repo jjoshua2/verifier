@@ -20,7 +20,9 @@ wave functions do. The verifier builds everything else itself:
   continuity of psi along paths of one electron and the two kinetic estimators against each other
   (both v1.11: a jump or a kink of psi on a surface hides kinetic energy from the local energy, so
   without them a state could score below its true energy); compression (v1.13: the samples carry the
-  weight of |psi|^2, which a state that hides it where the sampler never goes fails); on the Hamiltonian:
+  weight of |psi|^2, which a state that hides it where the sampler never goes fails); the Laplacian against
+  finite differences of psi on 256 samples (v1.14: a state can define its own derivatives) and a bound on the
+  slope of psi along the continuity paths (v1.14: a smooth but narrow step); on the Hamiltonian:
   the Madelung term against the hf.mjs formula at another splitting parameter.
 
 Energies are totals in hartree; QMBL's per-site energy is the energy per electron.
@@ -264,9 +266,20 @@ def kinetic_fn(logpsi_single: Callable, ncoord: int, method: str = "fwdlap") -> 
     return ke
 
 
+def spacing(cell: Cell) -> float:
+    """The mean electron spacing (V / N)^(1 / dim), bohr."""
+    return (abs(float(np.linalg.det(cell.A))) / cell.n) ** (1.0 / cell.dim)
+
+
 def fd_step(cell: Cell) -> float:
     """(v1.12) Step of the finite-difference Laplacian: 1e-4 of the mean electron spacing."""
-    return 1e-4 * (abs(float(np.linalg.det(cell.A))) / cell.n) ** (1.0 / cell.dim)
+    return 1e-4 * spacing(cell)
+
+
+def spread_pick(samples: np.ndarray, k: int) -> np.ndarray:
+    """(v1.14) k configurations evenly spread over samples (n_chains, per_chain, ncoord), chain by chain."""
+    flat = np.asarray(samples).reshape(-1, samples.shape[-1])
+    return flat[np.unique(np.linspace(0, len(flat) - 1, min(k, len(flat))).astype(int))]
 
 
 def local_energy_fn(model, variables, cell: Cell, ewald: Ewald, method: str = "fwdlap") -> Callable:
@@ -387,12 +400,18 @@ def state_gates(lp: Callable, cell: Cell, x: np.ndarray, tol: float = 1e-6, seed
     return gates
 
 
-CONTINUITY = dict(n_paths=8, n_grid=1024, n_brackets=16, n_bisect=30, tol=1e-6)
+CONTINUITY = dict(n_paths=8, n_grid=1024, n_brackets=16, n_bisect=30, tol=1e-6, grad_width=1e-6, grad_max=1e3)
 
 
 def continuity_gate(lp: Callable, x: np.ndarray, n: int, dim: int, path_vector: Callable, seed: int = 0,
                     what: str = "", **kw) -> dict:
-    """psi is continuous along straight paths of one electron (v1.11).
+    """The continuity gate of continuity_gates alone."""
+    return continuity_gates(lp, x, n, dim, path_vector, length=1.0, seed=seed, what=what, **kw)[0]
+
+
+def continuity_gates(lp: Callable, x: np.ndarray, n: int, dim: int, path_vector: Callable, *, length: float,
+                     seed: int = 0, what: str = "", **kw) -> list[dict]:
+    """psi is continuous (v1.11) and its gradient bounded (v1.14) along straight paths of one electron.
 
     The local energy sees only derivatives of log psi away from where they are taken, so a jump of psi on a
     surface (psi does not pass through zero where its sign changes) puts an infinite kinetic energy on that surface
@@ -400,8 +419,14 @@ def continuity_gate(lp: Callable, x: np.ndarray, n: int, dim: int, path_vector: 
     antisymmetry and twist gates and scores the bosonic energy. Here one electron of a sample moves along
     path_vector(rng) (centred on its position), psi / max|psi| is taken on n_grid steps, and the n_brackets steps
     where it changes most are halved n_bisect times, keeping the half where it changes more. A continuous psi
-    changes by about |grad psi| times the final width (~1e-12 of the path); a jump keeps its size. Passes when
-    the largest change left is below tol."""
+    changes by about |grad psi| times the final width (~1e-12 of the path); a jump keeps its size. `continuity`
+    passes when the largest change left is below tol.
+
+    A smooth step much narrower than the electron spacing passes that, yet holds a kinetic energy of order
+    (step height)^2 / width that the sampler seldom sees. `gradient` (v1.14): the slope of psi / max|psi| on each
+    bracket when it was last at least grad_width * length wide (length: the electron spacing, 1 bohr for hydrogen),
+    times length, must stay below grad_max. Plane waves, Jastrow factors and cusps give slopes of order 1 to 10 in
+    these units; a step of height 0.1 needs a width above 1e-4 of the spacing to pass, and is then sampled."""
     c = dict(CONTINUITY, **kw)
     rng = np.random.default_rng([int(seed), 0xC0])
     x = np.asarray(x).reshape(len(x), n, dim)
@@ -431,8 +456,9 @@ def continuity_gate(lp: Callable, x: np.ndarray, n: int, dim: int, path_vector: 
     tg = np.linspace(0.0, 1.0, G + 1)
     L = logpsi(np.repeat(np.arange(P), G + 1), np.tile(tg, P)).reshape(P, G + 1)
     if np.any(np.isnan(L)) or np.any(np.real(L) == np.inf):
-        return {"name": "continuity", "value": float("inf"), "pass": False,
-                "detail": f"log psi not finite on a path of one electron{what}"}
+        bad = f"log psi not finite on a path of one electron{what}"
+        return [{"name": "continuity", "value": float("inf"), "pass": False, "detail": bad},
+                {"name": "gradient", "value": float("inf"), "pass": False, "detail": bad}]
     top = np.max(np.where(np.isfinite(np.real(L)), np.real(L), -np.inf), axis=1)       # (P,)
 
     def f(Lv, pi):
@@ -446,17 +472,25 @@ def continuity_gate(lp: Callable, x: np.ndarray, n: int, dim: int, path_vector: 
     ta, tb = tg[k].reshape(-1), tg[k + 1].reshape(-1)
     fa = np.take_along_axis(F, k, 1).reshape(-1)
     fb = np.take_along_axis(F, k + 1, 1).reshape(-1)
+    span = np.linalg.norm(np.asarray(vecs), axis=1)[pi]                              # bohr per unit t
+    slope = np.abs(fb - fa) / ((tb - ta) * span)
     for _ in range(c["n_bisect"]):
         tm = (ta + tb) / 2
         fm = f(logpsi(pi, tm), pi)
         left = np.abs(fm - fa) >= np.abs(fb - fm)
         tb, fb = np.where(left, tm, tb), np.where(left, fm, fb)
         ta, fa = np.where(left, ta, tm), np.where(left, fa, fm)
+        wide = (tb - ta) * span >= c["grad_width"] * length    # below that width, rounding of psi dominates
+        slope = np.where(wide, np.abs(fb - fa) / ((tb - ta) * span), slope)
     jump = np.abs(fb - fa)
     worst = float(np.max(jump)) if np.all(np.isfinite(jump)) else float("inf")
-    return {"name": "continuity", "value": worst, "pass": bool(worst <= c["tol"]),
-            "detail": f"largest change of psi / max|psi| left after halving the {nb} steepest of {G} steps "
-                      f"{c['n_bisect']} times, on {P} paths of one electron{what} (tol {c['tol']:g})"}
+    steep = float(np.max(slope) * length) if np.all(np.isfinite(slope)) else float("inf")
+    return [{"name": "continuity", "value": worst, "pass": bool(worst <= c["tol"]),
+             "detail": f"largest change of psi / max|psi| left after halving the {nb} steepest of {G} steps "
+                       f"{c['n_bisect']} times, on {P} paths of one electron{what} (tol {c['tol']:g})"},
+            {"name": "gradient", "value": steep, "pass": bool(steep <= c["grad_max"]),
+             "detail": f"largest slope of psi / max|psi| on those steps, over widths down to {c['grad_width']:g} of "
+                       f"{length:.4g} bohr, times {length:.4g} bohr (max {c['grad_max']:g})"}]
 
 
 COMPRESSION = dict(per_chain=32, global_c=(0.98, 0.9, 0.7, 0.5), pair_c=(0.5, 0.1), n_pairs=8,
@@ -709,10 +743,13 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     ser = collect(model, variables, cell, seed=seed, n_chains=cfg["n_chains"], n_burn=cfg["n_burn"],
                   thin=cfg["thin"], block=cfg["block"], min_samples=budget, max_seconds=max_hours * 3600,
                   method=method, target_acc=cfg["target_acc"], log=log, moves=moves)
-    from .molecule import kinetic_estimators_gate
-    gates = ([hamiltonian_gate(cell, ser["ewald"]), kinetic_estimators_gate(ser["t_lap"], ser["t_grad"]),
-              continuity_gate(ser["logpsi"], ser["gate_samples"], cell.n, cell.dim, heg_path_vector(cell), seed=seed,
-                              what=" along a cell diagonal"),
+    from .molecule import KINETIC_PATHS_SAMPLES, kinetic_estimators_gate, kinetic_paths, paths_methods
+    gates = ([hamiltonian_gate(cell, ser["ewald"]),
+              kinetic_paths(lambda m: local_energy_parts_fn(model, variables, cell, ser["ewald"], m),
+                            spread_pick(ser["compression_samples"], KINETIC_PATHS_SAMPLES), paths_methods(model, method)),
+              kinetic_estimators_gate(ser["t_lap"], ser["t_grad"]),
+              *continuity_gates(ser["logpsi"], ser["gate_samples"], cell.n, cell.dim, heg_path_vector(cell),
+                                length=spacing(cell), seed=seed, what=" along a cell diagonal"),
               compression_gate(ser["logpsi"], ser["compression_samples"], cell.n, cell.dim, cell=cell, seed=seed),
               {"name": "repeat", "value": ser["repeat_check"]["max_diff"], "pass": ser["repeat_check"]["pass"],
                "detail": f"log|psi| of {ser['repeat_check']['n']} samples asked again = the sampler's value "
@@ -732,5 +769,5 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         card["status"] = "fail"
     card["qualified"] = bool(card["status"] != "fail" and card["stop"] == "budget")
     card["__METRIC__"] = card["energy_per_site"]
-    card["scorer"] = "qrec_verify.continuum v1.13"
+    card["scorer"] = "qrec_verify.continuum v1.14"
     return card

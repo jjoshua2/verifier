@@ -499,3 +499,92 @@ def test_v113_compression_catches_weight_hidden_in_crowded_configurations():
     assert not bad["pass"], bad
     ok = CT.compression_gate(lambda z: np.real(np.asarray(lp(z))), x, cell.n, cell.dim, cell=cell)
     assert ok["pass"], ok
+
+
+# ------------------------------------------------------------------ v1.14: derivatives the state defines; narrow steps
+
+def _hidden_derivatives(cell):
+    """The plane-wave determinant whose log psi passes through a jax.custom_jvp with a zero tangent: the values are
+    the determinant's, every derivative automatic differentiation takes is zero, so its local kinetic energy is 0."""
+    import flax.linen as nn
+
+    @jax.custom_jvp
+    def hide(v):
+        return v
+
+    @hide.defjvp
+    def _(primals, tangents):
+        return primals[0], jnp.zeros_like(tangents[0])
+
+    class Hidden(nn.Module):
+        @nn.compact
+        def __call__(self, x):
+            return hide(CT.slater_model(cell)(x))
+    return Hidden()
+
+
+def test_v114_hidden_derivatives_pass_v113_and_fail_kinetic_paths():
+    """Up to v1.13 the first measurement trusted the derivatives: the state above scores its potential energy alone,
+    about 1 hartree per electron below Hartree-Fock at rs 1, and every v1.13 gate passes (both kinetic estimators
+    are 0). kinetic_paths, the Laplacian against finite differences of psi, fails it."""
+    cell = CT.cell_from_instance(SC14)
+    mod = _hidden_derivatives(cell)
+    v = mod.init(jax.random.PRNGKey(0), np.zeros((1, cell.n * cell.dim)))
+    card = CT.evaluate(SC14, mod, v, seed=2, min_samples=4096, n_chains=32, n_burn=200, method="revrev", log=_quiet)
+    assert card["energy_per_site"] < CT.hf_energy(cell)["E_HF_per_electron"] - 0.5, card["energy_per_site"]
+    failing = {g["name"] for g in card["physics_gates"] if not g["pass"]}
+    assert failing == {"kinetic_paths"}, card["physics_gates"]
+    assert not card["qualified"]
+    ref = CT.slater_model(cell)                                    # the same determinant with its own derivatives
+    vr = ref.init(jax.random.PRNGKey(0), np.zeros((1, cell.n * cell.dim)))
+    card = CT.evaluate(SC14, ref, vr, seed=2, min_samples=4096, n_chains=32, n_burn=200, method="revrev", log=_quiet)
+    assert all(g["pass"] for g in card["physics_gates"]), card["physics_gates"]
+
+
+def test_v114_kinetic_paths_no_false_alarm():
+    """The Slater-Jastrow state: every automatic-differentiation Laplacian against finite differences of psi."""
+    cell = cell_of(HFMJS[0][0])
+    model = _jastrow_slater(cell)
+    v = model.init(jax.random.PRNGKey(0), np.zeros((1, cell.n * cell.dim)))
+    ew = CT.Ewald.build(cell.A)
+    x = (np.random.default_rng(11).uniform(size=(64, cell.n, cell.dim)) @ cell.A).reshape(64, -1)
+    for methods in (("fwdlap", "fdpsi"), ("revrev", "fdpsi"), ("fdpsi", "revrev")):
+        g = MOL.kinetic_paths(lambda m: CT.local_energy_parts_fn(model, v, cell, ew, m), x, methods)
+        assert g["pass"], (methods, g)
+
+
+def _stepped(cell, eps):
+    """psi = prod_i (1 + 0.5 tanh(sin(2 pi u_i) / eps)), u_i electron i's first fractional coordinate: symmetric,
+    periodic and smooth, with steps about eps / (2 pi) of the cell wide."""
+    import flax.linen as nn
+
+    class Stepped(nn.Module):
+        @nn.compact
+        def __call__(self, x):
+            u = _frac(cell, x)[..., 0]
+            g = 1 + 0.5 * jnp.tanh(jnp.sin(2 * jnp.pi * u) / eps)
+            return jnp.sum(jnp.log(g), -1).astype(jnp.complex128)
+    return Stepped()
+
+
+def test_v114_narrow_step_passes_continuity_and_fails_gradient():
+    cell = CT.make_cell(2, "square", 1, 1, 2.0)
+    x = (np.random.default_rng(12).uniform(size=(8, cell.n, cell.dim)) @ cell.A).reshape(8, -1)
+    for eps, steep in ((1e-4, True), (0.3, False)):
+        mod = _stepped(cell, eps)
+        v = mod.init(jax.random.PRNGKey(0), np.zeros((1, cell.n * cell.dim)))
+        cont, grad = CT.continuity_gates(jax.jit(CT.logpsi_fn(mod, v)), x, cell.n, cell.dim, CT.heg_path_vector(cell),
+                                         length=CT.spacing(cell))
+        assert cont["pass"], (eps, cont)
+        assert grad["pass"] is not steep, (eps, grad)
+
+
+def test_v114_gradient_passes_slater_and_jastrow():
+    for spec, _ in (HFMJS[0], HFMJS[6], HFMJS[7]):
+        cell = cell_of(spec)
+        for model in (CT.slater_model(cell), _jastrow_slater(cell)):
+            v = model.init(jax.random.PRNGKey(0), np.zeros((1, cell.n * cell.dim)))
+            x = (np.random.default_rng(13).uniform(size=(8, cell.n, cell.dim)) @ cell.A).reshape(8, -1)
+            gates = CT.continuity_gates(jax.jit(CT.logpsi_fn(model, v)), x, cell.n, cell.dim,
+                                        CT.heg_path_vector(cell), length=CT.spacing(cell))
+            assert all(g["pass"] for g in gates), (spec, gates)

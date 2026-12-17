@@ -27,12 +27,15 @@ Gates on every score (physics_gates on the card):
   - coulomb: the JAX potential on the verifier's own samples against pyscf's point-charge Coulomb sum
     (gto.mole.energy_nuc with the protons at +1 and the electrons at -1; an independent code), and the nuclear
     repulsion against pyscf's Mole.energy_nuc; numpy pair sums if pyscf is not installed (requirements-chem.txt);
-  - kinetic_paths: the forward Laplacian against jax.hessian on 8 samples (relative 1e-8);
+  - kinetic_paths: the measurement's Laplacian against finite differences of psi on 256 samples spread over the
+    measurement (relative 1e-5; v1.14: a state can define its own derivatives; up to v1.13 the forward Laplacian
+    against jax.hessian on 8 samples);
   - kinetic_estimators: the mean of -1/2 (lap log psi + (grad log psi)^2) against the mean of 1/2 |grad log psi|^2
     (integration by parts; z < 3 passes, z >= 5 fails), on every sample;
   - antisymmetry: log psi after swapping two electrons of the same spin = log psi + i pi;
   - continuity (v1.11): psi has no jump along straight paths of one electron through the molecule (continuum.py's
-    continuity_gate; a sign change where |psi| is not zero hides kinetic energy from every estimator);
+    continuity_gates; a sign change where |psi| is not zero hides kinetic energy from every estimator);
+  - gradient (v1.14): the slope of psi / max|psi| on those paths times 1 bohr stays below 1e3 (a smooth narrow step);
   - decay: log|psi| falls as one electron moves 20, 40, 80 bohr beyond the molecule (a normalisable state).
 Exact references (tests/test_continuum.py, tests/test_physics.py): the hydrogen atom's 1s state has E_loc = -1/2 at
 every point; H2 at R = 1.4 bohr has E = -1.1744757142204434 (K. Pachucki, PRA 82, 032509 (2010), Table 4), a floor no
@@ -366,20 +369,36 @@ def state_gates(lp: Callable, mol: Molecule, x: np.ndarray, seed: int = 0, tol: 
 
 
 KINETIC_PATHS_RTOL_FD = 1e-5        # (v1.12) when one side is the finite-difference Laplacian
+KINETIC_PATHS_SAMPLES = 256         # (v1.14) samples of the kinetic_paths gate, spread over the measurement
 _METHOD_NAMES = {"fwdlap": "forward Laplacian", "hessian": "jax.hessian", "revrev": "reverse-over-reverse Hessian trace",
-                 "fdpsi": "finite differences of the gradient"}
+                 "fdpsi": "finite differences of psi"}
+
+
+def paths_methods(model, method: str) -> tuple[str, str]:
+    """(v1.14) The measurement's Laplacian and the one the kinetic_paths gate checks it against: finite differences of
+    psi, which use no derivative the state defines (a state can define its own with jax.custom_jvp, and an exported
+    state carries them), or, when the measurement takes those, the automatic-differentiation one."""
+    return (method, kinetic_methods(model)[0]) if method == "fdpsi" else (method, "fdpsi")
+
+
+def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int = 64) -> dict:
+    """T_lap of methods[0] and methods[1] on the samples x; parts_for(method) is the batched (E_loc, T_lap, T_grad)."""
+    import jax
+    import jax.numpy as jnp
+    fa, fb = (jax.jit(parts_for(m)) for m in methods)
+    x = np.asarray(x)
+    a = np.concatenate([np.asarray(fa(jnp.asarray(x[i:i + chunk]))[1]) for i in range(0, len(x), chunk)])
+    b = np.concatenate([np.asarray(fb(jnp.asarray(x[i:i + chunk]))[1]) for i in range(0, len(x), chunk)])
+    rel = np.abs(a - b) / np.maximum(1.0, np.abs(b))
+    worst = float(np.max(rel)) if np.all(np.isfinite(rel)) else float("inf")
+    tol = KINETIC_PATHS_RTOL_FD if "fdpsi" in methods else KINETIC_PATHS_RTOL
+    return {"name": "kinetic_paths", "value": worst, "pass": bool(worst <= tol),
+            "detail": f"{_METHOD_NAMES[methods[0]]} vs {_METHOD_NAMES[methods[1]]} on {len(x)} samples (rtol {tol:g}); "
+                      f"mean {float(np.mean(np.real(a))):.8f} vs {float(np.mean(np.real(b))):.8f}"}
 
 
 def kinetic_paths_gate(model, variables, mol: Molecule, x: np.ndarray, methods: tuple = ("fwdlap", "hessian")) -> dict:
-    import jax
-    import jax.numpy as jnp
-    a = jax.jit(local_energy_fn(model, variables, mol, methods[0]))(jnp.asarray(x))[1]
-    b = jax.jit(local_energy_fn(model, variables, mol, methods[1]))(jnp.asarray(x))[1]
-    a, b = np.asarray(a), np.asarray(b)
-    rel = float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
-    tol = KINETIC_PATHS_RTOL_FD if "fdpsi" in methods else KINETIC_PATHS_RTOL
-    return {"name": "kinetic_paths", "value": rel, "pass": bool(np.all(np.isfinite(a)) and rel <= tol),
-            "detail": f"{_METHOD_NAMES[methods[0]]} vs {_METHOD_NAMES[methods[1]]} on {len(x)} samples (rtol {tol:g})"}
+    return kinetic_paths(lambda m: local_energy_fn(model, variables, mol, m), x, methods)
 
 
 def kinetic_estimators_gate(t_lap: np.ndarray, t_grad: np.ndarray) -> dict:
@@ -525,15 +544,18 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                   thin=cfg["thin"], block=cfg["block"], min_samples=budget, max_seconds=max_hours * 3600,
                   method=method, cfg=cfg, log=log, moves=moves)
     gx = ser["gate_samples"]
-    from .continuum import compression_gate, continuity_gate
+    from .continuum import compression_gate, continuity_gates, spread_pick
     reach = float(np.max(np.linalg.norm(mol.atoms - mol.atoms.mean(axis=0), axis=1)))
 
     def through(rng):                    # a random direction, long enough to cross the molecule from any electron
         u = rng.standard_normal(3)
         return 2 * (reach + 3.0) * u / np.linalg.norm(u)
-    gates = ([coulomb_gate(mol, gx), kinetic_paths_gate(model, variables, mol, gx[:8], methods),
+    gates = ([coulomb_gate(mol, gx),
+              kinetic_paths_gate(model, variables, mol, spread_pick(ser["compression_samples"], KINETIC_PATHS_SAMPLES),
+                                 paths_methods(model, method)),
               kinetic_estimators_gate(ser["t_lap"], ser["t_grad"]),
-              continuity_gate(ser["logpsi"], gx, mol.n, 3, through, seed=seed, what=" through the molecule"),
+              *continuity_gates(ser["logpsi"], gx, mol.n, 3, through, length=1.0, seed=seed,
+                                what=" through the molecule"),
               compression_gate(ser["logpsi"], ser["compression_samples"], mol.n, 3, centre=mol.atoms.mean(axis=0),
                                seed=seed, what=" (towards the centre of the nuclei)")]
              + state_gates(ser["logpsi"], mol, gx, seed=seed))
@@ -556,7 +578,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         card["status"] = "warn"
     card["qualified"] = bool(card["status"] != "fail" and card["stop"] == "budget")
     card["__METRIC__"] = card["energy_per_site"]
-    card["scorer"] = "qrec_verify.molecule v1.13"
+    card["scorer"] = "qrec_verify.molecule v1.14"
     return card
 
 

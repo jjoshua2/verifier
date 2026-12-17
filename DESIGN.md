@@ -244,6 +244,27 @@ with probability below 1e-6 + e^-20. The gate sees only what one of its maps rea
 `tests/test_continuum.py`, `test_v113_`: no false alarm on exact samples of a Gaussian and of a constant psi; the
 Slater determinant times exp(2 sum 1/r_ij) fails on spread-out samples, the determinant alone passes.
 
+## v1.14 (2026-12-17): derivatives the state defines; narrow steps
+
+Two more ways for a continuous-space state to score below its true energy, each with a test state
+(`tests/test_continuum.py`, `test_v114_`):
+
+| way | v1.13 | v1.14 |
+|---|---|---|
+| derivatives the state defines: log psi through a `jax.custom_jvp` whose tangent is zero (or anything else). The values are right, so the sampler and every value-based gate see the true state; automatic differentiation sees what the state says. An exported state (v1.12) carries the rule: for the plane-wave determinant at HEG3D sc_14 rs 1, reverse over reverse gives a kinetic energy of 0 and finite differences 1.1209 hartree per electron | the first measurement's Laplacian is automatic differentiation; `kinetic_estimators` compares two estimators that both use it (both 0), so every gate passes and the state scores its potential energy, about 1 hartree per electron below Hartree-Fock; the hydrogen gate `kinetic_paths` compared two automatic-differentiation Laplacians on 8 samples | `kinetic_paths` on every continuous-space measurement: the measurement's Laplacian against finite differences of psi itself (`fdpsi`, values only), relative 1e-5 per sample, on 256 samples spread over the chains and the measurement (`molecule.paths_methods`); a second measurement, which takes `fdpsi`, checks it against the automatic-differentiation one |
+| a smooth step in psi much narrower than the electron spacing: it holds a kinetic energy of order (height)^2 / width that the sampler seldom lands on | `continuity` passes it (the change left after 30 halvings is small for any smooth psi) | `gradient`: on the same paths and brackets, the slope of psi / max\|psi\| at the last halving where the bracket is at least 1e-6 of the electron spacing wide (narrower, rounding of psi dominates), times the spacing (1 bohr for hydrogen), must stay below 1e3. A factor of each electron stepping from 0.5 to 1.5 over 2e-5 of the cell fails; the same step at width 0.05 of the cell, plane-wave determinants and Slater-Jastrow states pass |
+
+## Open: ways not closed yet
+
+- **Weight the compression maps do not reach** (v1.13 sees only what its maps reach). Continuous space: a cluster
+  of three electrons away from the others, or a region behind a barrier; a general check is tempering in
+  \|psi\|^(2 beta), whose chains at beta near 0 cover the whole cell. Lattices: weight in configurations the moves
+  rarely connect (fermions and t-J have no tempering in the first measurement); the compression gate's Markov test
+  with bijections of the lattice (random site swaps, translations, a global spin flip).
+- **Error bars that are too small**: autocorrelation longer than the blocks (HEG3D sc_14 rs 70 needed a fourth
+  measurement, 2026-12-15) and local energies of infinite variance. Checks: the blocking error has reached its
+  plateau, split R-hat as a fail and not only a warning, the Hill tail index as a fail below 2.
+
 ## Input to the statistics
 
 Arrays shaped `(n_chains, n_steps)` in sampling order, after the declared burn-in:
