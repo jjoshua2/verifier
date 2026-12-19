@@ -27,7 +27,8 @@ sys.path.insert(0, str(ROOT))
 
 
 def run(inst: dict, chi: int = 400, sweeps: int = 20, hyb: str = "plain", log=print, par: dict | None = None,
-        n_el: int | None = None, roles: str = "forktps") -> dict:
+        n_el: int | None = None, roles: str = "forktps", return_objects: bool = False,
+        save_mps: str | None = None) -> dict:
     """DMRG of the instance's impurity Hamiltonian built in TeNPy (or of `par`, e.g. a truncated bath, with the
     instance's electron number, or n_el). roles: 'forktps' (forkTPS's Kanamori roles with spin-orbit coupling, the
     default) or 'blocks' (ud_1 = up, ud_0 = down for every orbital: v1.9's refused construction)."""
@@ -44,7 +45,9 @@ def run(inst: dict, chi: int = 400, sweeps: int = 20, hyb: str = "plain", log=pr
     M, nb = par["M"], par["Nb"]
     n = M * (1 + nb)
     N = n_el or IM.n_electrons(inst)
-    site = SpinHalfFermionSite(cons_N="N", cons_Sz=None)
+    # SOC hybridisation mixes the two spin blocks; the plain model conserves S_z.  With both
+    # N and S_z conserved, TeNPy keeps the separate n_up/n_dn sector required by the verifier.
+    site = SpinHalfFermionSite(cons_N="N", cons_Sz=None if par["soc"] else "Sz")
     lat = Chain(n, site, bc="open", bc_MPS="finite")
     sp = {par["blocks"][0]: ("d", "Cdd", "Cd"), par["blocks"][1]: ("u", "Cdu", "Cu")}
     U, J, Up = par["U"], par["J"], par["Up"]
@@ -124,12 +127,20 @@ def run(inst: dict, chi: int = 400, sweeps: int = 20, hyb: str = "plain", log=pr
     info = dmrg.run(psi, model, params)
     E = float(np.real(info["E"]))
     log(json.dumps({"instance": inst["instance_id"], "energy": E, "hyb": hyb, "stage": "dmrg done"}))
+    if save_mps:
+        sys.path.insert(0, str(ROOT / "adapters"))
+        from mps_tenpy import write_tenpy
+        write_tenpy(save_mps, psi, np.arange(n), energy=E, instance_id=inst["instance_id"],
+                    producer=f"TeNPy DMRG chi{chi}, {sweeps} sweeps, xcheck_impurity_tenpy.py")
+        log(json.dumps({"instance": inst["instance_id"], "stage": "mps written", "path": save_mps}))
     H2 = model.H_MPO.variance(psi) if hasattr(model.H_MPO, "variance") else None
     out = {"instance": inst["instance_id"], "energy": E, "chi": chi, "variance": None if H2 is None else float(np.real(H2)),
            "N": float(np.sum(psi.expectation_value("Ntot"))), "Sz": float(np.real(np.sum(psi.expectation_value("Sz")))),
            "hyb": hyb, "roles": roles if par["soc"] else "spin", "wall_s": time.perf_counter() - t0,
            "varbench": sorted(r["energy"] for r in inst["rows"] if r.get("bound_type") == "variational")[:1]}
     log(json.dumps(out))
+    if return_objects:
+        out["_objects"] = (model, psi)
     return out
 
 
@@ -140,5 +151,6 @@ if __name__ == "__main__":
     ap.add_argument("--sweeps", type=int, default=20)
     ap.add_argument("--hyb", default="plain", choices=("plain", "conj"))
     ap.add_argument("--roles", default="forktps", choices=("forktps", "blocks"))
+    ap.add_argument("--save-mps", default=None)
     a = ap.parse_args()
-    run(json.load(open(a.instance_file)), a.chi, a.sweeps, a.hyb, roles=a.roles)
+    run(json.load(open(a.instance_file)), a.chi, a.sweeps, a.hyb, roles=a.roles, save_mps=a.save_mps)

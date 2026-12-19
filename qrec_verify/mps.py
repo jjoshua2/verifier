@@ -49,8 +49,7 @@ def basis_for(inst: dict) -> str:
     if inst["model"] in ("Hubbard", "tJ"):
         return "electron"
     if inst["model"] == "Impurity":
-        raise ValueError("model Impurity has no MPS route in this verifier yet: its spin-dependent complex hybridisation "
-                         "and Kanamori terms are not in the MPO builder (score a sampled state instead)")
+        return "electron"
     if inst["model"] in ("Hchain", "Hsheet"):
         raise ValueError(f"model {inst['model']} has no MPS route: the MPO of a full two-electron Hamiltonian has a "
                          "bond dimension of order n_orbitals^2, which this verifier does not build (score a sampled "
@@ -155,8 +154,13 @@ def load(path: str, inst: dict | None = None) -> MPSFile:
         want = basis_for(inst)
         if basis != want:
             raise ValueError(f"instance {inst['instance_id']} needs local_basis {want!r}, file has {basis!r}")
-        if n != int(inst["n_sites"]):
-            raise ValueError(f"file has {n} sites, instance {inst['instance_id']} has {inst['n_sites']}")
+        want_n = int(inst["n_sites"])
+        if inst["model"] == "Impurity":
+            from . import impurity as IM
+            par = IM.read(IM.file_for(inst))
+            want_n = int(par["M"] * (1 + par["Nb"]))     # spatial orbitals; each carries both blocks
+        if n != want_n:
+            raise ValueError(f"file has {n} sites, instance {inst['instance_id']} needs {want_n}")
         iid = attrs.get("instance_id")
         if iid and iid != inst["instance_id"]:
             raise ValueError(f"file is for instance {iid!r}, not {inst['instance_id']!r}")
@@ -268,9 +272,190 @@ def _pair_channels(basis: str, ops: dict) -> dict:
                     ("nq", ops["n"], ops["n"], -0.25, False)]}
 
 
+def _op_key(op: np.ndarray, fermionic: bool):
+    """Hashable identity of one local channel operator (plus its parity class)."""
+    a = np.ascontiguousarray(op)
+    return fermionic, a.dtype.str, a.shape, a.tobytes()
+
+
+def _physical_electron_ops(ops: dict) -> dict:
+    """Physical one-site creation/annihilation matrices in the file's local up-before-down ordering.
+
+    mps.local_ops gives bare matrices. The down operators need the up-parity factor: with
+    |up+down> = c+_up c+_dn |0>, c_dn |up+down> = -|up>. Even local products built from these
+    matrices have the correct signs inside a site; odd hopping channels use mps's established
+    Jordan-Wigner decomposition instead.
+    """
+    au, ad, pu = ops["a_up"], ops["a_dn"], ops["p_up"]
+    cu, cd = au, pu @ ad
+    cud, cdd = au.T, pu @ ad.T
+    return {"c_up": cu, "c_dn": cd, "cdag_up": cud, "cdag_dn": cdd,
+            "n_up": cud @ cu, "n_dn": cdd @ cd}
+
+
+def build_impurity_mpo(inst: dict, order, par: dict | None = None) -> MPO:
+    """Finite-state-machine MPO of an Anderson impurity instance, one MPS site per spatial orbital.
+
+    The two NetKet/forkTPS blocks are the two fermionic modes of a site: the first block
+    (down/ud_0) is the file format's "down" mode and the second block (up/ud_1) its "up" mode.
+    One-body terms use the same Jordan-Wigner channels as the Hubbard builder, but each directed
+    term is emitted separately so complex Hermitian coefficients are represented exactly. Kanamori
+    density, spin-flip and pair-hopping terms are even on each impurity orbital, so they carry no
+    inter-site string; their one-site matrices are built in the canonical local mode ordering.
+    """
+    from . import impurity as IM
+
+    par = par or IM.read(IM.file_for(inst))
+    T = IM.one_body(par)
+    M, nb = par["M"], par["Nb"]
+    n = int(M * (1 + nb))
+    order = np.asarray(order)
+    if len(order) != n:
+        raise ValueError(f"Impurity MPS order has {len(order)} sites; the instance needs {n} spatial orbitals")
+    pos = np.empty(n, dtype=np.int64)
+    pos[order] = np.arange(n)
+    ops = local_ops("electron")
+    pop = _physical_electron_ops(ops)
+
+    def physical_c(mode: str, create: bool) -> np.ndarray:
+        return pop[("cdag_" if create else "c_") + mode]
+
+    def number_op(mode: str) -> np.ndarray:
+        return pop["n_" + mode]
+
+    # Established odd hopping channels of _pair_channels. '+' represents c+_p c_q and '-' c+_q c_p
+    # for chain positions p < q; coefficients are assigned per directed term below.
+    au, ad, pu, pd = ops["a_up"], ops["a_dn"], ops["p_up"], ops["p_dn"]
+    hop = {
+        "up": {
+            "+": (au.T @ pd, au),
+            "-": (au @ pd, au.T),
+        },
+        "dn": {
+            "+": (ad.T, pu @ ad),
+            "-": (ad, pu @ ad.T),
+        },
+    }
+    block_mode = {0: "dn", 1: "up"}      # first block is the file's down mode, second its up mode
+
+    onsite_at = [np.zeros((4, 4), dtype=complex) for _ in range(n)]
+    pair_channels = []       # (p, q, left op, right op, coefficient, fermionic)
+
+    def add_even(i: int, j: int, op_i: np.ndarray, op_j: np.ndarray, coef: complex):
+        pi, pj = int(pos[i]), int(pos[j])
+        if pi == pj:
+            raise ValueError("an impurity pair term joins an orbital to itself")
+        if pi < pj:
+            pair_channels.append((pi, pj, op_i, op_j, coef, False))
+        else:
+            pair_channels.append((pj, pi, op_j, op_i, coef, False))
+
+    # One-body part: diagonal onsite, every directed off-diagonal term once. The matrices T[block]
+    # are Hermitian, so the reverse-directed term carries the required conjugate coefficient.
+    for s, b in enumerate(par["blocks"]):
+        mode = block_mode[s]
+        for i in range(n):
+            if abs(T[b][i, i]) > 1e-14:
+                onsite_at[int(pos[i])] += T[b][i, i] * number_op(mode)
+            for j in range(n):
+                if i == j or abs(T[b][i, j]) <= 1e-14:
+                    continue
+                pi, pj = int(pos[i]), int(pos[j])
+                direction = "+" if pi < pj else "-"
+                lop, rop = hop[mode][direction]
+                p, q = sorted((pi, pj))
+                pair_channels.append((p, q, lop, rop, T[b][i, j], True))
+
+    # Kanamori interaction, exactly the ordered sums of qrec_verify.impurity.terms. Roles are block
+    # indices; block 0/1 map to the file's down/up modes as above.
+    U, J, Up = par["U"], par["J"], par["Up"]
+    rup, rdn = IM.roles(par)
+
+    def role_mode(role_block: int) -> str:
+        return block_mode[role_block]
+
+    for m in range(M):
+        onsite_at[int(pos[m])] += U * (number_op(role_mode(rup[m])) @ number_op(role_mode(rdn[m])))
+    for m in range(M):
+        for mp in range(M):
+            if m == mp:
+                continue
+            add_even(m, mp, number_op(role_mode(rup[m])), number_op(role_mode(rdn[mp])), Up)
+            if mp > m:
+                for rr in (rup, rdn):
+                    add_even(m, mp, number_op(role_mode(rr[m])), number_op(role_mode(rr[mp])), Up - J)
+            if J:
+                # -J c+_(m,u) c_(m,d) c+_(mp,d) c_(mp,u)
+                sf_m = physical_c(role_mode(rup[m]), True) @ physical_c(role_mode(rdn[m]), False)
+                sf_mp = physical_c(role_mode(rdn[mp]), True) @ physical_c(role_mode(rup[mp]), False)
+                add_even(m, mp, sf_m, sf_mp, -J)
+                # +J c+_(m,u) c+_(m,d) c_(mp,d) c_(mp,u)
+                pc_m = physical_c(role_mode(rup[m]), True) @ physical_c(role_mode(rdn[m]), True)
+                pa_mp = physical_c(role_mode(rdn[mp]), False) @ physical_c(role_mode(rup[mp]), False)
+                add_even(m, mp, pc_m, pa_mp, J)
+
+    # Finite-state-machine assembly, shared in structure with build_mpo. Channels are merged when
+    # both their fermionic parity class and their exact left local matrix agree.
+    closing: dict = {}
+    left_op, fermionic = {}, {}
+    for p, q, lop, rop, coef, ferm in pair_channels:
+        key = (p, _op_key(lop, ferm))
+        closing.setdefault(key, []).append((q, coef, rop))
+        left_op[key], fermionic[key] = lop, ferm
+    last = {key: max(q for q, *_ in v) for key, v in closing.items()}
+    cut = [[key for key in sorted(closing) if key[0] <= k < last[key]] for k in range(n)]
+    def nonzero_imag(x) -> bool:
+        return bool(np.iscomplexobj(x) and np.any(np.imag(x) != 0.0))
+
+    complex_needed = any(nonzero_imag(x) for x in onsite_at)
+    complex_needed = complex_needed or any(nonzero_imag(lop) or nonzero_imag(rop) or nonzero_imag(coef)
+                                           for _, _, lop, rop, coef, _ in pair_channels)
+    dtype = np.complex128 if complex_needed else np.float64
+    if not complex_needed:
+        onsite_at = [np.asarray(x.real, dtype=float) for x in onsite_at]
+        pair_channels = [(p, q, lop, rop, float(np.real(coef)), ferm)
+                         for p, q, lop, rop, coef, ferm in pair_channels]
+        closing = {}
+        left_op, fermionic = {}, {}
+        for p, q, lop, rop, coef, ferm in pair_channels:
+            key = (p, _op_key(lop, ferm))
+            closing.setdefault(key, []).append((q, coef, rop))
+            left_op[key], fermionic[key] = lop, ferm
+        last = {key: max(q for q, *_ in v) for key, v in closing.items()}
+        cut = [[key for key in sorted(closing) if key[0] <= k < last[key]] for k in range(n)]
+    W = []
+    for k in range(n):
+        lch = cut[k - 1] if k > 0 else []
+        rch = cut[k]
+        li = {key: 2 + a for a, key in enumerate(lch)}
+        ri = {key: 2 + a for a, key in enumerate(rch)}
+        w = np.zeros((2 + len(lch), 2 + len(rch), 4, 4), dtype=dtype)
+        w[0, 0] = ops["I"]
+        w[1, 1] = ops["I"]
+        w[0, 1] = onsite_at[k]
+        for key in rch:
+            if key[0] == k:
+                w[0, ri[key]] = left_op[key]
+        for key in lch:
+            if key in ri:
+                w[li[key], ri[key]] = ops["F"] if fermionic[key] else ops["I"]
+            for q, c, rop in closing[key]:
+                if q == k:
+                    w[li[key], 1] += c * rop
+        W.append(w)
+    W[0] = W[0][:1]
+    W[-1] = W[-1][:, :2]
+    return MPO(W, 0, 1, f"{inst['instance_id']}: impurity MPO, {len(pair_channels)} directed/even pair terms, "
+                        f"max D {max(w.shape[1] for w in W)}")
+
+
 def build_mpo(inst: dict, order, overrides: dict | None = None) -> MPO:
     """Finite-state-machine MPO of the instance's Hamiltonian along the chain order[k]. Channels at a
     cut are (left site, operator) pairs with a partner beyond the cut; D = 2 + channels."""
+    if inst["model"] == "Impurity":
+        if overrides:
+            raise ValueError("Impurity MPO overrides are not implemented")
+        return build_impurity_mpo(inst, order)
     basis, onsite, pairs = hamiltonian_terms(inst, overrides)
     ops = local_ops(basis)
     d = BASES[basis]
@@ -327,14 +512,15 @@ def build_mpo(inst: dict, order, overrides: dict | None = None) -> MPO:
 def charge_mpo(basis: str, n: int, targets: dict) -> MPO:
     """MPO of sum_c (Q_c - target_c)^2 for the conserved charges (N_up, N_dn; or total S^z)."""
     ops = local_ops(basis)
-    names = tuple(k for k in ("n_up", "n_dn", "nn") if k in targets) if basis == "electron" else ("Sz",)
+    names = tuple(k for k in ("n_total", "n_up", "n_dn", "nn") if k in targets) if basis == "electron" else ("Sz",)
     d = BASES[basis]
     W = []
     for k in range(n):
         w = np.zeros((2 + len(names), 2 + len(names), d, d))
         w[0, 0] = w[1, 1] = ops["I"]
         for a, name in enumerate(names):
-            b = ops[name] - targets[name] / n * ops["I"]
+            mat = ops["n"] if name == "n_total" else ops[name]
+            b = mat - targets[name] / n * ops["I"]
             w[0, 2 + a] = b
             w[2 + a, 2 + a] = ops["I"]
             w[2 + a, 1] = 2.0 * b
@@ -352,6 +538,11 @@ def sector_targets(inst: dict) -> dict:
     if inst["model"] == "tJ":       # (v1.9) also no double occupancy: <(sum_i n_i,up n_i,dn)^2> = 0
         p = inst["params"]
         return {"n_up": int(p["N_up"]), "n_dn": int(p["N_dn"]), "nn": 0.0}
+    if inst["model"] == "Impurity":
+        from . import impurity as IM
+        par = IM.read(IM.file_for(inst))
+        nd, nu = IM.sector(inst)
+        return {"n_total": nd + nu} if par["soc"] else {"n_up": nu, "n_dn": nd}
     if basis_for(inst) == "electron":
         hp = I.hubbard_params(inst)
         return {"n_up": hp["n_up"], "n_dn": hp["n_dn"]}
