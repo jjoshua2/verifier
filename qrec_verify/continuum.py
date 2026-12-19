@@ -21,7 +21,8 @@ wave functions do. The verifier builds everything else itself:
   (both v1.11: a jump or a kink of psi on a surface hides kinetic energy from the local energy, so
   without them a state could score below its true energy); compression (v1.13: the samples carry the
   weight of |psi|^2, which a state that hides it where the sampler never goes fails); the Laplacian against
-  finite differences of psi on 256 samples (v1.14: a state can define its own derivatives) and a bound on the
+  finite differences of psi on 256 samples (v1.14: a state can define its own derivatives; v1.14.1: each sample
+  within 1e-3 relative, the means within 0.1 of the error bar) and a bound on the
   slope of psi along the continuity paths (v1.14: a smooth but narrow step); on the Hamiltonian:
   the Madelung term against the hf.mjs formula at another splitting parameter.
 
@@ -744,9 +745,11 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                   thin=cfg["thin"], block=cfg["block"], min_samples=budget, max_seconds=max_hours * 3600,
                   method=method, target_acc=cfg["target_acc"], log=log, moves=moves)
     from .molecule import KINETIC_PATHS_SAMPLES, kinetic_estimators_gate, kinetic_paths, paths_methods
+    card = Me.scorecard(inst, ser, state_id=state_id or Me.state_hash(variables), sampler_desc=desc)
     gates = ([hamiltonian_gate(cell, ser["ewald"]),
               kinetic_paths(lambda m: local_energy_parts_fn(model, variables, cell, ser["ewald"], m),
-                            spread_pick(ser["compression_samples"], KINETIC_PATHS_SAMPLES), paths_methods(model, method)),
+                            spread_pick(ser["compression_samples"], KINETIC_PATHS_SAMPLES), paths_methods(model, method),
+                            sigma=card["sigma_total"]),
               kinetic_estimators_gate(ser["t_lap"], ser["t_grad"]),
               *continuity_gates(ser["logpsi"], ser["gate_samples"], cell.n, cell.dim, heg_path_vector(cell),
                                 length=spacing(cell), seed=seed, what=" along a cell diagonal"),
@@ -755,7 +758,6 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                "detail": f"log|psi| of {ser['repeat_check']['n']} samples asked again = the sampler's value "
                          f"(tol {ser['repeat_check']['tol']:g})"}]
              + state_gates(ser["logpsi"], cell, ser["gate_samples"], seed=seed))
-    card = Me.scorecard(inst, ser, state_id=state_id or Me.state_hash(variables), sampler_desc=desc)
     card["state_hash"] = Me.state_hash(variables)
     card["physics_gates"] = gates
     card["stop"] = ser["stop"]
@@ -769,5 +771,5 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         card["status"] = "fail"
     card["qualified"] = bool(card["status"] != "fail" and card["stop"] == "budget")
     card["__METRIC__"] = card["energy_per_site"]
-    card["scorer"] = "qrec_verify.continuum v1.14"
+    card["scorer"] = "qrec_verify.continuum v1.14.1"
     return card

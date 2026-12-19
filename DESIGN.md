@@ -254,6 +254,23 @@ Two more ways for a continuous-space state to score below its true energy, each 
 | derivatives the state defines: log psi through a `jax.custom_jvp` whose tangent is zero (or anything else). The values are right, so the sampler and every value-based gate see the true state; automatic differentiation sees what the state says. An exported state (v1.12) carries the rule: for the plane-wave determinant at HEG3D sc_14 rs 1, reverse over reverse gives a kinetic energy of 0 and finite differences 1.1209 hartree per electron | the first measurement's Laplacian is automatic differentiation; `kinetic_estimators` compares two estimators that both use it (both 0), so every gate passes and the state scores its potential energy, about 1 hartree per electron below Hartree-Fock; the hydrogen gate `kinetic_paths` compared two automatic-differentiation Laplacians on 8 samples | `kinetic_paths` on every continuous-space measurement: the measurement's Laplacian against finite differences of psi itself (`fdpsi`, values only), relative 1e-5 per sample, on 256 samples spread over the chains and the measurement (`molecule.paths_methods`); a second measurement, which takes `fdpsi`, checks it against the automatic-differentiation one |
 | a smooth step in psi much narrower than the electron spacing: it holds a kinetic energy of order (height)^2 / width that the sampler seldom lands on | `continuity` passes it (the change left after 30 halvings is small for any smooth psi) | `gradient`: on the same paths and brackets, the slope of psi / max\|psi\| at the last halving where the bracket is at least 1e-6 of the electron spacing wide (narrower, rounding of psi dominates), times the spacing (1 bohr for hydrogen), must stay below 1e3. A factor of each electron stepping from 0.5 to 1.5 over 2e-5 of the cell fails; the same step at width 0.05 of the cell, plane-wave determinants and Slater-Jastrow states pass |
 
+## v1.14.1 (2026-12-19): kinetic_paths, two rules
+
+v1.14 asked 1e-5 relative on each of the 256 samples. On the 45 electron-gas entries of Open Problems PRs #2 and #7
+(2026-12-17) three real states failed at 1.7e-5 to 2.4e-5 (HEG2D square_26 rs 1, HEG3D sc_14 rs 3 and rs 4): finite
+differences of psi lose digits on samples near a node. The means of the two Laplacians differed by at most 1.4e-4 of
+the measurement's error bar on all 45. The rule on each sample is relative to max(1, |T|), so at low density, where
+the total kinetic energy is far below 1 hartree, it also let a shift of 1e-5 hartree on every sample through (0.3
+error bars per electron at HEG3D sc_14 rs 90). Now two rules:
+
+- each sample within 1e-3 relative (40 times the largest seen on a real state);
+- the two means within 0.1 of the measurement's error bar on the total energy, plus 1e-6 of max(1, |T|) for states
+  with an error bar of 0.
+
+`test_v1141_`: tangents scaled by 0.996 at HEG3D sc_14 rs 30, on samples of |psi|^2, pass the rule on each sample
+(largest 6.2e-4) and fail the rule on the mean against a full measurement's error bar (gap 1.35e-5, limit 5.5e-6);
+the determinant with its own derivatives passes both (2.9e-9, 1.4e-11).
+
 ## Open: ways not closed yet
 
 - **Weight the compression maps do not reach** (v1.13 sees only what its maps reach). Continuous space: a cluster
