@@ -65,7 +65,7 @@ from qrec_verify import score as SC            # noqa: E402
 from qrec_verify import external as EX         # noqa: E402
 from qrec_verify import continuum as CT       # noqa: E402
 
-VERSION = "op-verify 1 (qrec_verify v1.14.1)"
+VERSION = "op-verify 1 (qrec_verify v1.14.2)"
 AGREE_SIGMAS = 2.5
 RECORD_SIGMAS = 2.0
 DETERMINISTIC_RTOL = 1e-11      # two exact evaluations of one state (sigma 0) must agree to this
@@ -386,7 +386,8 @@ def main(argv=None):
     if inst["model"] in I.HEG_MODELS or MOL.is_continuum_hydrogen(inst):
         ev = CT.evaluate if inst["model"] in I.HEG_MODELS else MOL.evaluate    # (v1.10) hydrogen, basis none
         card = ev(inst, model, variables, seed=a.seed, max_hours=a.max_hours,
-                  min_samples=a.min_samples, state_id=str(pathlib.Path(a.params or a.state)), second=a.second)
+                  min_samples=a.min_samples, state_id=str(pathlib.Path(a.params or a.state)), second=a.second,
+                  chunk=a.chunk_size or 64)    # (v1.14.2) --chunk-size bounds the local-energy batches here too
         card["seed"] = a.seed
         card["verifier"] = VERSION
         card["state_spec"] = a.state

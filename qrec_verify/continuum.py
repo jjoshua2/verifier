@@ -724,7 +724,7 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
 
 def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0,
              min_samples: int | None = None, method: str | None = None, state_id: str = "",
-             log: Callable = print, second: bool = False, **overrides) -> dict:
+             log: Callable = print, second: bool = False, chunk: int = 64, **overrides) -> dict:
     """Score one electron-gas state: the scorecard of measure.scorecard plus the physics gates. second (v1.12): the
     second measurement, with one-electron moves and the other Laplacian (molecule.kinetic_methods)."""
     from . import measure as Me
@@ -743,13 +743,13 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     log(f"[heg] {inst['instance_id']}: {desc}; budget {budget} samples; cap {max_hours} h; seed {seed}")
     ser = collect(model, variables, cell, seed=seed, n_chains=cfg["n_chains"], n_burn=cfg["n_burn"],
                   thin=cfg["thin"], block=cfg["block"], min_samples=budget, max_seconds=max_hours * 3600,
-                  method=method, target_acc=cfg["target_acc"], log=log, moves=moves)
+                  method=method, target_acc=cfg["target_acc"], log=log, moves=moves, chunk=chunk)
     from .molecule import KINETIC_PATHS_SAMPLES, kinetic_estimators_gate, kinetic_paths, paths_methods
     card = Me.scorecard(inst, ser, state_id=state_id or Me.state_hash(variables), sampler_desc=desc)
     gates = ([hamiltonian_gate(cell, ser["ewald"]),
               kinetic_paths(lambda m: local_energy_parts_fn(model, variables, cell, ser["ewald"], m),
                             spread_pick(ser["compression_samples"], KINETIC_PATHS_SAMPLES), paths_methods(model, method),
-                            sigma=card["sigma_total"]),
+                            chunk=min(chunk, 64), sigma=card["sigma_total"]),
               kinetic_estimators_gate(ser["t_lap"], ser["t_grad"]),
               *continuity_gates(ser["logpsi"], ser["gate_samples"], cell.n, cell.dim, heg_path_vector(cell),
                                 length=spacing(cell), seed=seed, what=" along a cell diagonal"),
@@ -771,5 +771,5 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         card["status"] = "fail"
     card["qualified"] = bool(card["status"] != "fail" and card["stop"] == "budget")
     card["__METRIC__"] = card["energy_per_site"]
-    card["scorer"] = "qrec_verify.continuum v1.14.1"
+    card["scorer"] = "qrec_verify.continuum v1.14.2"
     return card

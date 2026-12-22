@@ -412,8 +412,8 @@ def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int
 
 
 def kinetic_paths_gate(model, variables, mol: Molecule, x: np.ndarray, methods: tuple = ("fwdlap", "hessian"),
-                       sigma: float = 0.0) -> dict:
-    return kinetic_paths(lambda m: local_energy_fn(model, variables, mol, m), x, methods, sigma=sigma)
+                       sigma: float = 0.0, chunk: int = 64) -> dict:
+    return kinetic_paths(lambda m: local_energy_fn(model, variables, mol, m), x, methods, chunk=chunk, sigma=sigma)
 
 
 def kinetic_estimators_gate(t_lap: np.ndarray, t_grad: np.ndarray) -> dict:
@@ -537,7 +537,7 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
 
 def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0, min_samples: int | None = None,
              method: str | None = None, state_id: str = "", log: Callable = print, second: bool = False,
-             **overrides) -> dict:
+             chunk: int = 64, **overrides) -> dict:
     """Score one hydrogen state in continuous space: the scorecard of measure.scorecard plus the physics gates.
     second (v1.12): the second measurement, with one-electron moves and the other Laplacian (kinetic_methods)."""
     from . import measure as Me
@@ -557,7 +557,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     log(f"[hydrogen] {inst['instance_id']}: {desc}; budget {budget} samples; cap {max_hours} h; seed {seed}")
     ser = collect(model, variables, mol, seed=seed, n_chains=cfg["n_chains"], n_burn=cfg["n_burn"],
                   thin=cfg["thin"], block=cfg["block"], min_samples=budget, max_seconds=max_hours * 3600,
-                  method=method, cfg=cfg, log=log, moves=moves)
+                  method=method, cfg=cfg, log=log, moves=moves, chunk=chunk)
     gx = ser["gate_samples"]
     from .continuum import compression_gate, continuity_gates, spread_pick
     reach = float(np.max(np.linalg.norm(mol.atoms - mol.atoms.mean(axis=0), axis=1)))
@@ -568,7 +568,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     card = Me.scorecard(inst, ser, state_id=state_id or Me.state_hash(variables), sampler_desc=desc)
     gates = ([coulomb_gate(mol, gx),
               kinetic_paths_gate(model, variables, mol, spread_pick(ser["compression_samples"], KINETIC_PATHS_SAMPLES),
-                                 paths_methods(model, method), sigma=card["sigma_total"]),
+                                 paths_methods(model, method), sigma=card["sigma_total"], chunk=min(chunk, 64)),
               kinetic_estimators_gate(ser["t_lap"], ser["t_grad"]),
               *continuity_gates(ser["logpsi"], gx, mol.n, 3, through, length=1.0, seed=seed,
                                 what=" through the molecule"),
@@ -593,7 +593,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         card["status"] = "warn"
     card["qualified"] = bool(card["status"] != "fail" and card["stop"] == "budget")
     card["__METRIC__"] = card["energy_per_site"]
-    card["scorer"] = "qrec_verify.molecule v1.14.1"
+    card["scorer"] = "qrec_verify.molecule v1.14.2"
     return card
 
 

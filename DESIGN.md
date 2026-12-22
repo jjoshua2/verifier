@@ -271,6 +271,13 @@ error bars per electron at HEG3D sc_14 rs 90). Now two rules:
 (largest 6.2e-4) and fail the rule on the mean against a full measurement's error bar (gap 1.35e-5, limit 5.5e-6);
 the determinant with its own derivatives passes both (2.9e-9, 1.4e-11).
 
+## v1.14.2 (2026-12-22): --chunk-size in continuous space
+
+`op_verify.py score --chunk-size` now also sets how many configurations the electron-gas and hydrogen scorers
+evaluate at once (local energies; the kinetic_paths gate takes at most 64). It was fixed at 64 there, which a state
+whose own derivative is large per configuration cannot fit on one card (Open Problems #152, HEG2D square_90: 165 GB
+for 64 configurations on a 96 GB H100). Energies do not depend on it.
+
 ## Open: ways not closed yet
 
 - **Weight the compression maps do not reach** (v1.13 sees only what its maps reach). Continuous space: a cluster
