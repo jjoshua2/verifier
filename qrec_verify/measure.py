@@ -86,6 +86,8 @@ def collect(system, model, variables, sampler, *, n_steps: int, n_burn: int, see
         moved = np.any(seq[:, 1:] != seq[:, :-1], axis=-1)
         a_blocks.append(moved.mean(axis=1))
         prev_last = samples[:, -1]
+        from . import progress   # (v1.14.3) for the maintainer's watchdog
+        progress.report((b + 1) * n_chains * block, n_blocks * n_chains * block, time.perf_counter() - t0)
         acc_global = getattr(vs.sampler_state, "acceptance", None)
         if acc_global is not None:
             try:

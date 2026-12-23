@@ -435,6 +435,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             continue
         n_now = nc * block * b
         wall = time.perf_counter() - t0
+        from . import progress   # (v1.14.3) for the maintainer's watchdog
+        progress.report(n_now, min_samples, wall)
         if not np.all(np.isfinite(e)):
             stop = "non_finite_local_energy"
             break

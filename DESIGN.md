@@ -278,6 +278,13 @@ evaluate at once (local energies; the kinetic_paths gate takes at most 64). It w
 whose own derivative is large per configuration cannot fit on one card (Open Problems #152, HEG2D square_90: 165 GB
 for 64 configurations on a 96 GB H100). Energies do not depend on it.
 
+## v1.14.3 (2026-12-23): progress file
+
+`op_verify.py score --progress FILE`: every sampler (lattice, electron gas, hydrogen) rewrites FILE after each block
+with "<samples> <budget> <seconds>". open-problems maintainer/remeasure.sh reads it to stop a measurement that records no
+sample in 2 h, or whose rate projects more than 48 h for the budget (Open Problems #109: 24 h of XLA compilation, no
+sample). The measurement does not depend on it.
+
 ## Open: ways not closed yet
 
 - **Weight the compression maps do not reach** (v1.13 sees only what its maps reach). Continuous space: a cluster

@@ -707,6 +707,8 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
             log(f"[heg] repeat check: log|psi| of a sample changed by {rep_worst:.2e}")
             stop = "state_not_repeatable"
             break
+        from . import progress
+        progress.report(sum(b.shape[1] for b in e_blocks) * n_chains, min_samples, time.perf_counter() - t0)
         if time.perf_counter() - t0 > max_seconds:
             stop = "time"
             break
@@ -771,5 +773,5 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         card["status"] = "fail"
     card["qualified"] = bool(card["status"] != "fail" and card["stop"] == "budget")
     card["__METRIC__"] = card["energy_per_site"]
-    card["scorer"] = "qrec_verify.continuum v1.14.2"
+    card["scorer"] = "qrec_verify.continuum v1.14.3"
     return card

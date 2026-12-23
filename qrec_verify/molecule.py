@@ -523,6 +523,8 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
         if not np.all(np.isfinite(e_b[-1])):
             stop = "non_finite_local_energy"
             break
+        from . import progress
+        progress.report(sum(b.shape[1] for b in e_b) * n_chains, min_samples, time.perf_counter() - t0)
         if time.perf_counter() - t0 > max_seconds:
             stop = "time"
             break
@@ -593,7 +595,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         card["status"] = "warn"
     card["qualified"] = bool(card["status"] != "fail" and card["stop"] == "budget")
     card["__METRIC__"] = card["energy_per_site"]
-    card["scorer"] = "qrec_verify.molecule v1.14.2"
+    card["scorer"] = "qrec_verify.molecule v1.14.3"
     return card
 
 

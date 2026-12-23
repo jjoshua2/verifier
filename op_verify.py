@@ -65,7 +65,7 @@ from qrec_verify import score as SC            # noqa: E402
 from qrec_verify import external as EX         # noqa: E402
 from qrec_verify import continuum as CT       # noqa: E402
 
-VERSION = "op-verify 1 (qrec_verify v1.14.2)"
+VERSION = "op-verify 1 (qrec_verify v1.14.3)"
 AGREE_SIGMAS = 2.5
 RECORD_SIGMAS = 2.0
 DETERMINISTIC_RTOL = 1e-11      # two exact evaluations of one state (sigma 0) must agree to this
@@ -198,6 +198,8 @@ def main(argv=None):
         p.add_argument("--kernel", default=None, help="file.py:factory(model, instance) -> fn(variables, x) -> e_loc")
         p.add_argument("--max-hours", type=float, default=SC.MAX_HOURS_DEFAULT)
         p.add_argument("--chunk-size", type=int, default=None)
+        p.add_argument("--progress", default=None,
+                       help="(v1.14.3) file the samplers rewrite after each block: '<samples> <budget> <seconds>'")
         p.add_argument("--min-samples", type=int, default=None)
         p.add_argument("--sigma-target", type=float, default=None)
         if name == "score":
@@ -381,6 +383,8 @@ def main(argv=None):
         return 0 if ok else 1
 
     # score
+    from qrec_verify import progress
+    progress.start(getattr(a, "progress", None))
     st = load(inst)
     model, variables = st.model, st.variables
     if inst["model"] in I.HEG_MODELS or MOL.is_continuum_hydrogen(inst):
