@@ -383,7 +383,9 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
     done = 0
     while done < n_burn:
         step = min(BURN_CHUNK, n_burn - done)
-        vs.sample(chain_length=1, n_discard_per_chain=step - 1)
+        # drawn and dropped, not n_discard_per_chain: NetKet before 3.23.0 ignores that argument of MCState.sample when
+        # the state was built with 0 (netket/netket#2292), and the burn-in was then one sweep per chunk
+        vs.sample(chain_length=step, n_discard_per_chain=0)
         done += step
         wall = time.perf_counter() - t0
         log(f"[score] burn-in {done}/{n_burn} sweeps per chain, {wall / 60:.1f} min")

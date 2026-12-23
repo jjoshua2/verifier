@@ -66,8 +66,10 @@ def collect(system, model, variables, sampler, *, n_steps: int, n_burn: int, see
     e_blocks, l_blocks, a_blocks, acc_trace = [], [], [], []
     prev_last = None
     t0 = time.perf_counter()
+    if n_burn:                                    # drawn and dropped: see score.collect_adaptive's burn-in
+        vs.sample(chain_length=n_burn, n_discard_per_chain=0)
     for b in range(n_blocks):
-        samples = vs.sample(chain_length=block, n_discard_per_chain=(n_burn if b == 0 else 0))
+        samples = vs.sample(chain_length=block, n_discard_per_chain=0)
         samples = np.asarray(samples).reshape(n_chains, block, -1)
         flat = samples.reshape(n_chains * block, -1)
         if local_energy is None:

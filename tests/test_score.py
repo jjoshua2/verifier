@@ -147,6 +147,27 @@ def test_evaluate_with_kernel():
           f"stop {card['stop']}, qualified {card['qualified']}")
 
 
+def test_burn_in_runs():
+    """The burn-in sweeps are run: the sampler asks for log psi once per proposal, n_sites proposals per sweep. NetKet
+    before 3.23.0 ignored n_discard_per_chain in MCState.sample for a state built with 0, and the 256 burn-in sweeps
+    of a fermion score were 1."""
+    from qrec_verify import external as EX, measure as Me
+    system, _ = small_hubbard()
+    kern = lambda v, xs: np.zeros(len(xs))                  # local energies are not the point here
+    for name in ("score.collect_adaptive", "measure.collect"):
+        host = EX.HostLogPsi(lambda x: np.zeros(len(x), np.complex128), system.hilbert.size)
+        model = EX._host_module()(host)
+        sampler, n_burn, block = SC.fermion_sampler(system, 16), 40, 2
+        if name.startswith("score"):
+            SC.collect_adaptive(system, model, {"params": {}}, sampler, seed=1, n_burn=n_burn, block=block, min_samples=16,
+                                sigma_target_total=None, max_seconds=600, kernel=kern, log=lambda *a: None)
+        else:
+            Me.collect(system, model, {"params": {}}, sampler, n_steps=4 * block, n_burn=n_burn, seed=1, block=block, local_energy=kern)
+        want = (n_burn + 4 * block) * system.n_sites
+        assert host.n_calls >= want, (name, host.n_calls, want)
+        print(f"  {name}: {host.n_calls} calls of log psi for {n_burn} + {4 * block} sweeps ({want} proposals)")
+
+
 def test_v111_kernel_cheating_between_checks_caught():
     """A kernel right on the first and last 32 samples of a batch (all that v1.10 checked, in calls of its own) and
     0.5 low in between: the v1.11 checks take the values out of the measured batch at random positions."""
@@ -335,7 +356,7 @@ def test_combine_rules():
 TESTS = [test_site_exchange_conserves, test_rules, test_neel_and_fermi_sea, test_kernel_check,
          test_zero_variance_and_fullsum_gate, test_fermion_sampler_vs_fullsum, test_spin_pt_vs_fullsum,
          test_evaluate_with_kernel, test_combine_rules, test_v111_kernel_cheating_between_checks_caught,
-         test_v111_state_that_drifts_caught]
+         test_v111_state_that_drifts_caught, test_burn_in_runs]
 
 if __name__ == "__main__":
     failed = 0
