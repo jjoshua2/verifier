@@ -305,9 +305,9 @@ numbers do not change. What is new, and why:
 Checked (`tests/test_quantum_dot.py`): the closed-form two-electron states at omega = 1 (E = 3) and 1/6 (E = 2/3) have
 the same local energy at every sample, in both measurements; the radial solver gives those energies and QMBL's exact row
 at omega = 0.5; the determinant of oscillator orbitals scores its energy, a finite sum that no Monte Carlo enters
-(`determinant_energy`), for closed and open shells and equal spins from omega = 0.0156 to 100; a Pade-Jastrow state with
-two parameters scores the published energies of that form (six electrons: 20.1909(5) at omega = 1 against 20.1902(4),
-3.5693(1) at 0.1 against 3.5690(3); twenty at 0.28: 62.052(3) against 62.0543(8)). States that are symmetric, jump, have
+(`determinant_energy`), for closed and open shells and equal spins from omega = 0.0156 to 100, and for 90 electrons (2362.8(1.6) against 2361.08, a short run); a Pade-Jastrow state with
+two parameters scores the published energies of that form (six electrons: 20.1898(6) at omega = 1 against 20.1902(4),
+3.5693(1) at 0.1 against 3.5690(3); twenty at 0.28: 62.054(2) against 62.0543(8)). States that are symmetric, jump, have
 a kink, declare false derivatives, do not decay or hide weight at larger radius fail.
 
 A state without the opposite-spin cusp has E_loc ~ 1 / r12 and in two dimensions a logarithmically divergent variance:
