@@ -5,7 +5,7 @@ scorer (v1.7, 2026-10-09; v1.9, 2026-11-11, adds the lattices and models below; 
 models, hydrogen in continuous space and in large Gaussian bases; v1.11, 2026-12-09, checks that close ways to score
 below a state's true energy; v1.12, 2026-12-11, the submitted code in an isolated child process and the second
 measurement; v1.13, 2026-12-16, a gate that the samples carry the weight of |psi|^2 in continuous space; v1.14, 2026-12-17, the
-Laplacian against finite differences of psi in every continuous-space measurement and a bound on the slope of psi; v1.14.1, 2026-12-19, that check on the mean against the error bar); `DESIGN.md` lists its gates
+Laplacian against finite differences of psi in every continuous-space measurement and a bound on the slope of psi; v1.14.1, 2026-12-19, that check on the mean against the error bar; v1.15 two-dimensional quantum dots); `DESIGN.md` lists its gates
 and what came from where. `op_verify.py` is the command line: it
 reads the instance from a QMBL instance file and turns two measurements into one entry.
 The tests in `tests/` need NetKet: `python tests/test_stats.py`, `python tests/test_physics.py`,
@@ -108,6 +108,26 @@ proton). Only open chains and sheets exist in QMBL; a periodic cell is refused w
 
     python op_verify.py neel-check --instance-file F    (the RHF determinant in cc-pVDZ against pyscf's RHF energy)
     python op_verify.py score      --instance-file F --state jax:state.py:build --params p.npz --seed 1 --out score_1.json
+
+## A quantum-dot state (v1.15)
+
+`QDot2D` instances are scored in continuous space (`qrec_verify/quantum_dot.py`), with the electron gas's state
+interface: a flax module or a JAX function of `x`, float64 of shape `(n_conf, N * 2)`, Cartesian electron coordinates
+in effective bohr with the centre of the trap at the origin, the N_up spin-up electrons first, returning log psi or
+`(sign, log|psi|)`. Energies are totals in effective hartree, and `energy_per_site` is the total too: QMBL's per-site
+divisor for this model is 1 (RULES.md 16.2, `scripts/units.mjs`).
+
+The gates are hydrogen's, in units of the trap's length omega^-1/2 and energy omega, plus `floor`: an energy below a
+proven lower bound fails (the exact energy for two electrons). Give psi the electron-electron cusp (1 + r12 for
+opposite spins): without it the variance of the local energy diverges in two dimensions and the `tails` gate warns.
+`tests/data/quantum_dot_slater_jastrow.py` is a complete two-parameter state.
+
+    python op_verify.py neel-check --instance-file F    (the oscillator determinant against its closed-form energy)
+    python op_verify.py score      --instance-file F --state jax:state.py:build --params p.npz --seed 1 --out score_1.json
+    python op_verify.py score      --instance-file F --state jax:state.py:build --params p.npz --seed 2 --out score_2.json --second
+
+The budget is 2^20 samples up to 30 electrons and 2^18 above. Measured on one CPU core: 6 electrons, 2^18 samples in
+about a minute; 90 electrons, 0.18 s per sample, so a GPU for the largest dots.
 
 ## Lattices and models (v1.9)
 
@@ -233,6 +253,7 @@ By model and lattice (v1.10; `DESIGN.md` has the checks behind each):
   scores status "fail" until the sampler mixes log|psi| faster.
 - Anderson impurity models: VarBench's single-band and three-band models, with spin-orbit coupling since v1.10.
 - The electron gas (since v1.8): 2D and 3D cells.
+- Quantum dots (`QDot2D`, v1.15): electrons in a two-dimensional harmonic trap, any N_up, N_dn and omega.
 
 Not covered: periodic hydrogen cells in continuous space; states other than Slater determinants above 128 orbitals,
 Gaussian bases above 850 orbitals or with a nearly singular overlap; MPS files for hydrogen and impurity

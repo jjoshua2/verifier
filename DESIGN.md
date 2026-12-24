@@ -285,6 +285,34 @@ with "<samples> <budget> <seconds>". open-problems maintainer/remeasure.sh reads
 sample in 2 h, or whose rate projects more than 48 h for the budget (Open Problems #109: 24 h of XLA compilation, no
 sample). The measurement does not depend on it.
 
+## v1.15: two-dimensional quantum dots
+
+QMBL's track 5 (`QDot2D`, RULES.md 16) in `quantum_dot.py`: H = sum_i (-lap_i / 2 + omega^2 r_i^2 / 2) + sum_{i<j}
+1 / r_ij in the plane, a state of the electron positions, the total energy in effective hartree (per-site divisor 1, as
+QMBL's units.mjs). The sampler, the Laplacians and the gates are hydrogen's: `molecule.collect` now takes the system's
+dimension, local energy and start, and `state_gates` is split into `antisymmetry_gate` and `decay_gate`; hydrogen's
+numbers do not change. What is new, and why:
+
+| part | reason |
+|---|---|
+| lengths in omega^-1/2, energies in omega (first step, finite-difference step, decay distances, the unit of `kinetic_paths` and `gradient`) | omega runs from 0.01 to 100; at omega = 0.01 six electrons have a kinetic energy of 0.027, and 1e-3 of max(1 hartree, T) would let 4 % of it through on each sample |
+| start: Gaussians of the dot's expected size (`rms_radius`); 8 N all-electron moves per sample and 100 N in the burn-in (at least 50 and 4000; second measurement: 8 N one-electron moves and 1000 N) | a two-parameter state of 90 electrons settles after about 45 N moves at omega = 0.1 and 1, and log\|psi\| keeps 0.2 of its correlation after 5 N and 0.1 after 10 N. With N moves per sample R-hat on log\|psi\| fails for correct states in short chains, as it does for long hydrogen chains |
+| `compression` also stretches the dot (1/0.98, 1/0.9, 1/0.7, 2) | a trap leaves room for weight at larger radius; the test state gains e^120 where all electrons are far out, scores the energy without it, passes every other gate and fails only on these maps |
+| finite-difference step 1e-4 omega^-1/2, at most 0.002 of the closest pair's distance r | at the cusp the differences err by h^2 / (24 r^3), and in two dimensions pairs come close with probability ~ r^2: with a fixed step the exact two-electron state failed `kinetic_paths` once in 15 runs |
+| `floor`: the energy may not lie below a proven bound | two electrons: the exact energy from the radial equation. N > 2: H = sum over pairs of [h_i + h_j + (N-1) / r_ij] / (N-1), each at least the exact two-electron energy at that pair's symmetry (m = 0 or 1) and coupling N-1; or the non-interacting energy, if larger. It lies 9 to 41 % below the best energies, so it catches gross errors only |
+| `kinetic_estimators` fails on one side only | the mean of 1/2 \|grad log psi\|^2 has an infinite variance at the nodes (density ~ d^2, value ~ d^-2: tail index 3/2), so finite samples give it too low with too small an error bar. Over 14 runs of correct six-electron Slater-Jastrow states two had z above 3 (3.4, 4.4), both on the harmless side. A kink that hides kinetic energy shows on the other side. Hydrogen and the electron gas keep the two-sided rule |
+
+Checked (`tests/test_quantum_dot.py`): the closed-form two-electron states at omega = 1 (E = 3) and 1/6 (E = 2/3) have
+the same local energy at every sample, in both measurements; the radial solver gives those energies and QMBL's exact row
+at omega = 0.5; the determinant of oscillator orbitals scores its energy, a finite sum that no Monte Carlo enters
+(`determinant_energy`), for closed and open shells and equal spins from omega = 0.0156 to 100; a Pade-Jastrow state with
+two parameters scores the published energies of that form (six electrons: 20.1909(5) at omega = 1 against 20.1902(4),
+3.5693(1) at 0.1 against 3.5690(3); twenty at 0.28: 62.052(3) against 62.0543(8)). States that are symmetric, jump, have
+a kink, declare false derivatives, do not decay or hide weight at larger radius fail.
+
+A state without the opposite-spin cusp has E_loc ~ 1 / r12 and in two dimensions a logarithmically divergent variance:
+`tails` warns, it does not fail.
+
 ## Open: ways not closed yet
 
 - **Weight the compression maps do not reach** (v1.13 sees only what its maps reach). Continuous space: a cluster
