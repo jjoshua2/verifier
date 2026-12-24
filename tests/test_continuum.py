@@ -630,3 +630,46 @@ def test_v114_gradient_passes_slater_and_jastrow():
             gates = CT.continuity_gates(jax.jit(CT.logpsi_fn(model, v)), x, cell.n, cell.dim,
                                         CT.heg_path_vector(cell), length=CT.spacing(cell))
             assert all(g["pass"] for g in gates), (spec, gates)
+
+
+# Issue #5: exact uniform independence proposals on the periodic cell.
+def test_uniform_refresh_obeys_metropolis_ratio_and_wrap():
+    cell = CT.make_cell(2, "square", 1, 1, 2.0)
+    A = jnp.asarray(cell.A)
+    x = jnp.zeros((4, 4), dtype=jnp.float64)
+    key = jax.random.PRNGKey(983)
+    k1, k2 = jax.random.split(key)
+    proposal = (jax.random.uniform(k1, (4, 2, 2), dtype=x.dtype) @ A).reshape(x.shape)
+    logu = jnp.log(jax.random.uniform(k2, (4,)))
+    la = jnp.zeros(4)
+    # Include a finite downhill proposal accepted by chance, a rejected
+    # downhill proposal, an uphill proposal, and an invalid candidate.
+    lb = jnp.array([logu[0] / 2 + 0.01, logu[1] / 2 - 0.01, 0.5, jnp.nan])
+    logabs = lambda y: lb
+    xx, ll, accepted = CT._uniform_refresh(key, x, la, A, cell.n, cell.dim, logabs)
+    np.testing.assert_array_equal(accepted, [True, False, True, False])
+    np.testing.assert_array_equal(xx, jnp.where(accepted[:, None], proposal, x))
+    np.testing.assert_array_equal(ll, jnp.where(accepted, lb, la))
+    frac = np.asarray(xx).reshape(4, 2, 2) @ np.linalg.inv(cell.A)
+    assert np.all((frac >= 0) & (frac < 1))
+
+
+def test_uniform_refresh_only_between_burnin_blocks():
+    # A constant log amplitude has zero kinetic energy and every redraw is
+    # accepted; use two electrons of opposite spin for this kernel check.
+    class Constant:
+        def apply(self, variables, x):
+            return jnp.zeros(x.shape[0], dtype=jnp.complex128)
+
+    cell = CT.make_cell(2, "square", 1, 1, 2.0)
+    kw = dict(seed=7, n_chains=4, n_burn=150, thin=2, block=4,
+              min_samples=16, max_seconds=60, method="revrev", log=_quiet)
+    for moves in ("all", "one"):
+        base = CT.collect(Constant(), {}, cell, moves=moves, **kw)
+        explicit_off = CT.collect(Constant(), {}, cell, moves=moves, refresh_burnin=False, **kw)
+        on = CT.collect(Constant(), {}, cell, moves=moves, refresh_burnin=True, **kw)
+        np.testing.assert_array_equal(base["e_loc"], explicit_off["e_loc"])
+        assert base["burnin_refresh_attempted"] == 0
+        assert on["burnin_refresh_attempted"] == on["burnin_refresh_accepted"] == 8
+        assert on["step"] == base["step"]  # redraw acceptance did not tune the Gaussian proposal
+        assert on["repeat_check"]["pass"]

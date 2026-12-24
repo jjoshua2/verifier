@@ -205,6 +205,8 @@ def main(argv=None):
         if name == "score":
             p.add_argument("--second", action="store_true",
                            help="the second measurement: another sampler and another local-energy code (DESIGN.md)")
+            p.add_argument("--heg-burnin-refresh", action="store_true",
+                           help="(opt-in HEG only) exact whole-cell Metropolis redraw between Gaussian burn-in blocks")
         if name == "ed-gate":
             p.add_argument("--small", required=True)
             p.add_argument("--rtol", type=float, default=1e-3)
@@ -383,6 +385,8 @@ def main(argv=None):
         return 0 if ok else 1
 
     # score
+    if a.heg_burnin_refresh and inst["model"] not in I.HEG_MODELS:
+        ap.error("--heg-burnin-refresh is only supported for HEG2D and HEG3D")
     from qrec_verify import progress
     progress.start(getattr(a, "progress", None))
     st = load(inst)
@@ -391,7 +395,8 @@ def main(argv=None):
         ev = CT.evaluate if inst["model"] in I.HEG_MODELS else MOL.evaluate    # (v1.10) hydrogen, basis none
         card = ev(inst, model, variables, seed=a.seed, max_hours=a.max_hours,
                   min_samples=a.min_samples, state_id=str(pathlib.Path(a.params or a.state)), second=a.second,
-                  chunk=a.chunk_size or 64)    # (v1.14.2) --chunk-size bounds the local-energy batches here too
+                  chunk=a.chunk_size or 64,    # (v1.14.2) --chunk-size bounds the local-energy batches here too
+                  **({"refresh_burnin": True} if a.heg_burnin_refresh else {}))
         card["seed"] = a.seed
         card["verifier"] = VERSION
         card["state_spec"] = a.state

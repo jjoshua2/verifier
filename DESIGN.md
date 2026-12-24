@@ -43,6 +43,10 @@ A state is a flax module or a JAX function (`--state jax:...`) of the electron p
 - Sampler: all-electron Gaussian Metropolis moves from uniform random positions, the step tuned to 50 %
   acceptance during burn-in only (then fixed); at least N moves between recorded samples and 20 N moves
   of burn-in. Mobility is the fraction of recorded samples that moved.
+  Experimental opt-in `score --heg-burnin-refresh` (issue #5): propose a whole configuration uniformly
+  in the periodic cell between 50-move burn-in blocks, accept with the exact squared-amplitude ratio
+  (uniform density cancels), and log attempts/acceptances separately. Gaussian step tuning and production
+  sampling are unchanged; the default scoring protocol is unchanged. No forced chain replacement.
 - Gates beyond the statistics: `madelung` (the verifier's xi against the hf.mjs formula at another
   splitting, 1e-10), `antisymmetry` (log psi + i pi after swapping two same-spin electrons) and `twist`
   (log psi + i k_s . A_k after moving one electron by a cell vector), 1e-6 on samples of the chains.
