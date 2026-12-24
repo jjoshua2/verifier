@@ -553,6 +553,48 @@ def test_v114_kinetic_paths_no_false_alarm():
         assert g["pass"], (methods, g)
 
 
+def _damped_derivatives(cell, eps):
+    """The plane-wave determinant whose log psi passes through a jax.custom_jvp that scales every tangent by 1 - eps:
+    right values, and automatic differentiation lowers the kinetic energy of every sample by about eps of it."""
+    import flax.linen as nn
+
+    @jax.custom_jvp
+    def damp(v):
+        return v
+
+    @damp.defjvp
+    def _(primals, tangents):
+        return primals[0], (1 - eps) * tangents[0]
+
+    class Damped(nn.Module):
+        @nn.compact
+        def __call__(self, x):
+            return damp(CT.slater_model(cell)(x))
+    return Damped()
+
+
+def test_v1141_small_shift_at_low_density_fails_the_mean():
+    """v1.14.1: at rs 30 the kinetic energy of 14 electrons is about 0.04 hartree, so tangents scaled by 0.996 stay
+    within the 1e-3 asked of each sample (relative to max(1, |T|)) but move the mean by more than 0.1 of the error bar
+    of a full Open Problems measurement (HEG3D sc_14 rs 30: 3.2e-6 per electron, 2026-12-17). The rule on the mean
+    fails it; the determinant with its own derivatives passes both rules."""
+    spec = dict(SC14, instance_id="HEG3D/sc_14_P_7_7_30", params=dict(SC14["params"], rs=30))
+    cell = CT.cell_from_instance(spec)
+    sigma = 3.2e-6 * cell.n
+    ew = CT.Ewald.build(cell.A)
+    ref = CT.slater_model(cell)                 # samples of |psi|^2 (both states have its values), as a measurement
+    vr = ref.init(jax.random.PRNGKey(0), np.zeros((1, cell.n * cell.dim)))
+    ser = CT.collect(ref, vr, cell, seed=14, n_chains=64, n_burn=20 * cell.n, thin=cell.n, block=16,
+                     min_samples=64 * 16 * 4, max_seconds=600, method="revrev", log=_quiet)
+    x = CT.spread_pick(ser["compression_samples"], 256)
+    for mod, ok in ((CT.slater_model(cell), True), (_damped_derivatives(cell, 0.004), False)):
+        v = mod.init(jax.random.PRNGKey(0), np.zeros((1, cell.n * cell.dim)))
+        g = MOL.kinetic_paths(lambda m: CT.local_energy_parts_fn(mod, v, cell, ew, m), x, ("revrev", "fdpsi"),
+                              sigma=sigma)
+        assert g["value"] <= MOL.KINETIC_PATHS_RTOL_FD, g
+        assert g["pass"] is ok, g
+
+
 def _stepped(cell, eps):
     """psi = prod_i (1 + 0.5 tanh(sin(2 pi u_i) / eps)), u_i electron i's first fractional coordinate: symmetric,
     periodic and smooth, with steps about eps / (2 pi) of the cell wide."""

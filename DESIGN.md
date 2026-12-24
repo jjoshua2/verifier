@@ -254,6 +254,65 @@ Two more ways for a continuous-space state to score below its true energy, each 
 | derivatives the state defines: log psi through a `jax.custom_jvp` whose tangent is zero (or anything else). The values are right, so the sampler and every value-based gate see the true state; automatic differentiation sees what the state says. An exported state (v1.12) carries the rule: for the plane-wave determinant at HEG3D sc_14 rs 1, reverse over reverse gives a kinetic energy of 0 and finite differences 1.1209 hartree per electron | the first measurement's Laplacian is automatic differentiation; `kinetic_estimators` compares two estimators that both use it (both 0), so every gate passes and the state scores its potential energy, about 1 hartree per electron below Hartree-Fock; the hydrogen gate `kinetic_paths` compared two automatic-differentiation Laplacians on 8 samples | `kinetic_paths` on every continuous-space measurement: the measurement's Laplacian against finite differences of psi itself (`fdpsi`, values only), relative 1e-5 per sample, on 256 samples spread over the chains and the measurement (`molecule.paths_methods`); a second measurement, which takes `fdpsi`, checks it against the automatic-differentiation one |
 | a smooth step in psi much narrower than the electron spacing: it holds a kinetic energy of order (height)^2 / width that the sampler seldom lands on | `continuity` passes it (the change left after 30 halvings is small for any smooth psi) | `gradient`: on the same paths and brackets, the slope of psi / max\|psi\| at the last halving where the bracket is at least 1e-6 of the electron spacing wide (narrower, rounding of psi dominates), times the spacing (1 bohr for hydrogen), must stay below 1e3. A factor of each electron stepping from 0.5 to 1.5 over 2e-5 of the cell fails; the same step at width 0.05 of the cell, plane-wave determinants and Slater-Jastrow states pass |
 
+## v1.14.1 (2026-12-19): kinetic_paths, two rules
+
+v1.14 asked 1e-5 relative on each of the 256 samples. On the 45 electron-gas entries of Open Problems PRs #2 and #7
+(2026-12-17) three real states failed at 1.7e-5 to 2.4e-5 (HEG2D square_26 rs 1, HEG3D sc_14 rs 3 and rs 4): finite
+differences of psi lose digits on samples near a node. The means of the two Laplacians differed by at most 1.4e-4 of
+the measurement's error bar on all 45. The rule on each sample is relative to max(1, |T|), so at low density, where
+the total kinetic energy is far below 1 hartree, it also let a shift of 1e-5 hartree on every sample through (0.3
+error bars per electron at HEG3D sc_14 rs 90). Now two rules:
+
+- each sample within 1e-3 relative (40 times the largest seen on a real state);
+- the two means within 0.1 of the measurement's error bar on the total energy, plus 1e-6 of max(1, |T|) for states
+  with an error bar of 0.
+
+`test_v1141_`: tangents scaled by 0.996 at HEG3D sc_14 rs 30, on samples of |psi|^2, pass the rule on each sample
+(largest 6.2e-4) and fail the rule on the mean against a full measurement's error bar (gap 1.35e-5, limit 5.5e-6);
+the determinant with its own derivatives passes both (2.9e-9, 1.4e-11).
+
+## v1.14.2 (2026-12-22): --chunk-size in continuous space
+
+`op_verify.py score --chunk-size` now also sets how many configurations the electron-gas and hydrogen scorers
+evaluate at once (local energies; the kinetic_paths gate takes at most 64). It was fixed at 64 there, which a state
+whose own derivative is large per configuration cannot fit on one card (Open Problems #152, HEG2D square_90: 165 GB
+for 64 configurations on a 96 GB H100). Energies do not depend on it.
+
+## v1.14.3 (2026-12-23): progress file
+
+`op_verify.py score --progress FILE`: every sampler (lattice, electron gas, hydrogen) rewrites FILE after each block
+with "<samples> <budget> <seconds>". open-problems maintainer/remeasure.sh reads it to stop a measurement that records no
+sample in 2 h, or whose rate projects more than 48 h for the budget (Open Problems #109: 24 h of XLA compilation, no
+sample). The measurement does not depend on it.
+
+## v1.15: two-dimensional quantum dots
+
+QMBL's track 5 (`QDot2D`, RULES.md 16) in `quantum_dot.py`: H = sum_i (-lap_i / 2 + omega^2 r_i^2 / 2) + sum_{i<j}
+1 / r_ij in the plane, a state of the electron positions, the total energy in effective hartree (per-site divisor 1, as
+QMBL's units.mjs). The sampler, the Laplacians and the gates are hydrogen's: `molecule.collect` now takes the system's
+dimension, local energy and start, and `state_gates` is split into `antisymmetry_gate` and `decay_gate`; hydrogen's
+numbers do not change. What is new, and why:
+
+| part | reason |
+|---|---|
+| lengths in omega^-1/2, energies in omega (first step, finite-difference step, decay distances, the unit of `kinetic_paths` and `gradient`) | omega runs from 0.01 to 100; at omega = 0.01 six electrons have a kinetic energy of 0.027, and 1e-3 of max(1 hartree, T) would let 4 % of it through on each sample |
+| start: Gaussians of the dot's expected size (`rms_radius`); 8 N all-electron moves per sample and 100 N in the burn-in (at least 50 and 4000; second measurement: 8 N one-electron moves and 1000 N) | a two-parameter state of 90 electrons settles after about 45 N moves at omega = 0.1 and 1, and log\|psi\| keeps 0.2 of its correlation after 5 N and 0.1 after 10 N. With N moves per sample R-hat on log\|psi\| fails for correct states in short chains, as it does for long hydrogen chains |
+| `compression` also stretches the dot (1/0.98, 1/0.9, 1/0.7, 2) | a trap leaves room for weight at larger radius; the test state gains e^120 where all electrons are far out, scores the energy without it, passes every other gate and fails only on these maps |
+| finite-difference step 1e-4 omega^-1/2, at most 0.002 of the closest pair's distance r | at the cusp the differences err by h^2 / (24 r^3), and in two dimensions pairs come close with probability ~ r^2: with a fixed step the exact two-electron state failed `kinetic_paths` once in 15 runs |
+| `floor`: the energy may not lie below a proven bound | two electrons: the exact energy from the radial equation. N > 2: H = sum over pairs of [h_i + h_j + (N-1) / r_ij] / (N-1), each at least the exact two-electron energy at that pair's symmetry (m = 0 or 1) and coupling N-1; or the non-interacting energy, if larger. It lies 9 to 41 % below the best energies, so it catches gross errors only |
+| `kinetic_estimators` fails on one side only | the mean of 1/2 \|grad log psi\|^2 has an infinite variance at the nodes (density ~ d^2, value ~ d^-2: tail index 3/2), so finite samples give it too low with too small an error bar. Over 14 runs of correct six-electron Slater-Jastrow states two had z above 3 (3.4, 4.4), both on the harmless side. A kink that hides kinetic energy shows on the other side. Hydrogen and the electron gas keep the two-sided rule |
+
+Checked (`tests/test_quantum_dot.py`): the closed-form two-electron states at omega = 1 (E = 3) and 1/6 (E = 2/3) have
+the same local energy at every sample, in both measurements; the radial solver gives those energies and QMBL's exact row
+at omega = 0.5; the determinant of oscillator orbitals scores its energy, a finite sum that no Monte Carlo enters
+(`determinant_energy`), for closed and open shells and equal spins from omega = 0.0156 to 100, and for 90 electrons (2362.8(1.6) against 2361.08, a short run); a Pade-Jastrow state with
+two parameters scores the published energies of that form (six electrons: 20.1898(6) at omega = 1 against 20.1902(4),
+3.5693(1) at 0.1 against 3.5690(3); twenty at 0.28: 62.054(2) against 62.0543(8)). States that are symmetric, jump, have
+a kink, declare false derivatives, do not decay or hide weight at larger radius fail.
+
+A state without the opposite-spin cusp has E_loc ~ 1 / r12 and in two dimensions a logarithmically divergent variance:
+`tails` warns, it does not fail.
+
 ## Open: ways not closed yet
 
 - **Weight the compression maps do not reach** (v1.13 sees only what its maps reach). Continuous space: a cluster
