@@ -42,7 +42,9 @@ A state is a flax module or a JAX function (`--state jax:...`) of the electron p
   Y. Chen, Apache-2.0, unchanged at 84c2dc7); `jax.hessian` is the cross-check in the tests.
 - Sampler: all-electron Gaussian Metropolis moves from uniform random positions, the step tuned to 50 %
   acceptance during burn-in only (then fixed); at least N moves between recorded samples and 20 N moves
-  of burn-in. Mobility is the fraction of recorded samples that moved.
+  of burn-in, and at least four times the moves a random walk of that step needs to cover the electron spacing
+  (up to ten times the minimum).
+  Mobility is the fraction of recorded samples that moved.
 - Gates beyond the statistics: `madelung` (the verifier's xi against the hf.mjs formula at another
   splitting, 1e-10), `antisymmetry` (log psi + i pi after swapping two same-spin electrons) and `twist`
   (log psi + i k_s . A_k after moving one electron by a cell vector), 1e-6 on samples of the chains.

@@ -176,6 +176,29 @@ def test_hf_state_scores_hf_energy():
     assert abs(r["hf_per_electron"] - HFMJS[0][1][0]) < 1e-12
 
 
+def test_burn_in_covers_the_electron_spacing():
+    """At low density the burn-in goes on until four random-walk times of the electron spacing have passed."""
+    cell = cell_of(HFMJS[0][0])
+    a = CT.spacing(cell)
+    # a step of half the spacing: the walk is short and the minimum holds; a step of 1.5 %: the walk sets it
+    assert CT.burn_moves(cell, a / 2, 2000, 4.0) == 2000
+    assert CT.burn_moves(cell, 0.015 * a, 2000, 4.0) == math.ceil(4.0 / 0.015 ** 2 / cell.dim)
+    assert CT.burn_moves(cell, 0.015 * a, 2000, 0.0) == 2000
+    assert CT.burn_moves(cell, 0.0, 2000, 4.0) == 20000            # a state that accepts nothing
+
+    model, variables = CT.slater_model(cell), {}
+    short = CT.collect(model, variables, cell, seed=3, n_chains=8, n_burn=100, thin=1, block=4, min_samples=32,
+                       max_seconds=600, log=_silent)
+    long = CT.collect(model, variables, cell, seed=3, n_chains=8, n_burn=100, thin=1, block=4, min_samples=32,
+                      max_seconds=600, log=_silent, burn_paths=200.0)
+    assert short["n_burn"] == 100
+    assert 1000 >= long["n_burn"] >= CT.burn_moves(cell, long["step"], 100, 200.0) > 100
+
+
+def _silent(*a, **k):
+    pass
+
+
 def test_jax_adapter_sign_logabs_state(tmp_path):
     """A JAX function returning (sign, log|psi|), as fvmc's wave functions do, through --state jax:."""
     from qrec_verify import external as EX
