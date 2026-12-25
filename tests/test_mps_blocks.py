@@ -41,6 +41,27 @@ def scramble(ts, rng):
     return out
 
 
+def first_plan(ts, mpo, basis):
+    return B.Plan(lambda k: ts[k], len(ts), mpo.W, basis)
+
+
+def check_sampler(name, ts, plan):
+    """The same samples and amplitudes as the dense code: samples by their frequencies, amplitudes one by one."""
+    s, (rc, _) = B.Sampler(plan), MPS.right_canonical(ts)
+    idx = s.sample(4000, np.random.default_rng(1))
+    a, b = s.amplitudes(idx), MPS.amplitudes(rc, idx)
+    phase = b[0] / a[0]
+    assert abs(abs(phase) - 1) < 1e-10 and np.max(np.abs(a * phase - b)) < 1e-11, name
+    other = np.random.default_rng(2).integers(0, plan.d, idx.shape)              # mostly outside the sector
+    assert np.max(np.abs(s.amplitudes(other) * phase - MPS.amplitudes(rc, other))) < 1e-11, name
+    p = np.abs(b) ** 2
+    codes, n = np.unique(idx, axis=0, return_counts=True)
+    q = np.abs(s.amplitudes(codes)) ** 2 * len(idx)
+    big = q > 10
+    chi2, dof = np.sum((n[big] - q[big]) ** 2 / q[big]), max(int(big.sum()), 1)
+    assert chi2 < dof + 6 * np.sqrt(2 * dof) and p.min() > 0, (name, chi2, dof)
+
+
 def compare(name, ts, mpo, basis):
     worst = 0.0
     for layers in (1, 2):
@@ -51,8 +72,10 @@ def compare(name, ts, mpo, basis):
         dev = max(abs(ref["value"] - got["value"]) / scale, abs(ref["imag"] - got["imag"]) / scale,
                   abs(ref["log_norm"] - got["log_norm"]))
         worst = max(worst, dev)
+    if first_plan(ts, mpo, basis).names and not first_plan(ts, mpo, basis).rotated:
+        check_sampler(name, ts, first_plan(ts, mpo, basis))
     dense = MPS.cost_estimate([1] + [t.shape[2] for t in ts], mpo.bond_dims, ts[0].shape[1])["tflop_energy"]
-    first = B.Plan(lambda k: ts[k], len(ts), mpo.W, basis)
+    first = first_plan(ts, mpo, basis)
     print(f"{name:52s} charges {str(first.names):20s} deviation {worst:.1e}  operations / {dense / first.cost()['tflop']:.1f}")
     assert worst < 1e-10, name
     return first.names

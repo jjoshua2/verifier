@@ -553,7 +553,7 @@ class NetKetMap:
 
 
 def sampling_check(inst: dict, mps: MPSFile, e_exact: float, n_samples: int, seed: int,
-                   system=None, chunk: int = 64, log=None) -> dict:
+                   system=None, chunk: int = 64, log=None, plan=None) -> dict:
     """Perfect samples from the MPS, local energies with the verifier's NetKet Hamiltonian and the
     MPS amplitudes in NetKet's basis; their mean must agree with the exact energy."""
     import jax
@@ -561,13 +561,17 @@ def sampling_check(inst: dict, mps: MPSFile, e_exact: float, n_samples: int, see
     from . import hamiltonians as Hm
     t0 = time.perf_counter()
     system = system or Hm.build(inst)
-    tensors = mps.tensors()
-    rc, _ = right_canonical(tensors)
-    del tensors
     rng = np.random.default_rng(seed)
-    idx = perfect_samples(rc, n_samples, rng)
+    if plan is not None and plan.names and not plan.rotated:
+        by_blocks = B.Sampler(plan)
+        idx, psi = by_blocks.sample(n_samples, rng), by_blocks.amplitudes
+    else:
+        rc, _ = right_canonical(mps.tensors())
+        idx, psi = perfect_samples(rc, n_samples, rng), lambda i: amplitudes(rc, i)
     nmap = NetKetMap(system, mps.order, mps.basis)
-    x = nmap.to_netket(idx, dtype=np.asarray(system.hilbert.random_state(jax.random.PRNGKey(0), 1)).dtype)
+    # only the dtype is needed: drawing a real one can loop for ever on a large t-J lattice (rejection sampling)
+    shape = jax.eval_shape(lambda key: system.hilbert.random_state(key, 1), jax.random.PRNGKey(0))
+    x = nmap.to_netket(idx, dtype=shape.dtype)
     e_loc = np.empty(n_samples, dtype=complex)
     H = system.hamiltonian
     import netket as nk
@@ -579,8 +583,8 @@ def sampling_check(inst: dict, mps: MPSFile, e_exact: float, n_samples: int, see
         m, c, _ = xp.shape
         i0, s0 = nmap.to_chain(xb)
         i1, s1 = nmap.to_chain(xp.reshape(m * c, -1))
-        psi0 = amplitudes(rc, i0) * s0
-        psi1 = (amplitudes(rc, i1) * s1).reshape(m, c)
+        psi0 = psi(i0) * s0
+        psi1 = (psi(i1) * s1).reshape(m, c)
         e_loc[a:a + chunk] = np.sum(mels * psi1, axis=1) / psi0
     e = np.real(e_loc)
     mean, sd = float(e.mean()), float(e.std(ddof=1))
@@ -675,14 +679,15 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
                 "different Hamiltonian, gives this"))
 
     # sampling cross-check with NetKet's Hamiltonian
-    gb_s = 2 * cost["gb_mps"] + 1e-9 * 16 * n_samples * mps.chi_max * 64
+    blocks = bool(plan.names) and not plan.rotated
+    gb_s = (2 * plan.stored_gb() if blocks else 2 * cost["gb_mps"]) + 1e-9 * 16 * n_samples * mps.chi_max * 64
     if n_samples <= 0:
         gate("sampling", "warn", "skipped (n_samples = 0)")
     elif gb_s > lim["max_gb_sampling"]:
         gate("sampling", "warn", f"skipped: needs about {gb_s:.3g} GB > {lim['max_gb_sampling']} GB")
     else:
         try:
-            s = sampling_check(inst, mps, E, n_samples, seed, log=log)
+            s = sampling_check(inst, mps, E, n_samples, seed, log=log, plan=plan)
             card["sampling"] = s
             ok = abs(s["z"]) <= SAMPLING_Z and s["imag_max"] <= 1e-6 * max(1.0, abs(E))
             gate("sampling", "pass" if ok else "fail",

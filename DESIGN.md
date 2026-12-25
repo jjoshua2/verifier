@@ -337,6 +337,11 @@ with different seeds and equal energies (relative 1e-11). `tests/test_mps.py` ch
 NetKet's sparse Hamiltonian on random states in the sector (1e-10) and DMRG states from TeNPy and
 ITensors.jl against QMBL's exact energies.
 
+States that conserve particle number or S^z are contracted by blocks (`qrec_verify/mps_blocks.py`). The
+charges are read from the exact zeros of the tensors and of the verifier's own MPO, never from a label in the
+file, so only products with an exact zero are left out. A state without charges takes the dense route. The size
+gate judges the route that is taken. `tests/test_mps_blocks.py` compares both routes.
+
 ## Decision
 
 - One state is measured twice with independent sampler seeds, each with a fixed sample budget. The

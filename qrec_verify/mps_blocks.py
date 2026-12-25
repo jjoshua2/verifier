@@ -165,8 +165,10 @@ class Plan:
                                 step += block
             peak = max(peak, held + step + 2.0 * self.d * max(size[k].values()) * self.Dr[k] * max(size[k + 1].values()))
             env, held = new, step
-        stored = sum(b.size for cut in self.blocks for b in cut.values())
-        return {"tflop": flops / 1e12, "gb": (peak + stored) * item / 1e9}
+        return {"tflop": flops / 1e12, "gb": peak * item / 1e9 + self.stored_gb()}
+
+    def stored_gb(self) -> float:
+        return sum(b.nbytes for cut in self.blocks for b in cut.values()) / 1e9
 
     def routes(self, k):
         """(out, right channel charge) pairs that some MPO entry reaches."""
@@ -264,3 +266,73 @@ def contract(plan: Plan, log=None) -> dict:
     e = val / norm
     return {"value": float(np.real(e)), "imag": float(np.imag(e)), "log_norm": float(math.log(abs(norm)) + logscale + (plan.n * math.log(2) if plan.rotated else 0.0)),
             "wall_s": time.perf_counter() - t0}
+
+
+# ------------------------------------------------------------------ amplitudes and sampling
+
+class Sampler:
+    """Perfect samples and amplitudes of a state from its blocks (`mps.right_canonical`, `perfect_samples` and
+    `amplitudes` do the same with dense tensors). Not for a rotated plan, whose local states are not the file's."""
+
+    def __init__(self, plan: Plan):
+        if plan.rotated:
+            raise ValueError("the blocks hold rotated spins")
+        self.plan, self.B = plan, [None] * plan.n
+        carry = {q: np.eye(len(ix)) for q, ix in plan.sectors[plan.n].items()}
+        for k in range(plan.n - 1, -1, -1):
+            site, new = {}, {}
+            for q, ix in plan.sectors[k].items():
+                parts = {s: plan.blocks[k][q, s] @ carry[plan.add(q, plan.local[s])] for s in range(plan.d)
+                         if (q, s) in plan.blocks[k] and plan.add(q, plan.local[s]) in carry}
+                if not parts:
+                    continue
+                u, r = np.linalg.qr(np.concatenate(list(parts.values()), axis=1).conj().T)
+                new[q], u = r.conj().T, u.conj().T
+                at = 0
+                for s, part in parts.items():
+                    site[q, s] = u[:, at:at + part.shape[1]]
+                    at += part.shape[1]
+            scale = math.sqrt(sum(float(np.sum(np.abs(x) ** 2)) for x in new.values()))
+            carry, self.B[k] = {q: x / scale for q, x in new.items()}, site
+        (c,) = carry.values()                        # one state at the left end: a phase
+        self.B[0] = {key: c[0, 0] * x for key, x in self.B[0].items()}
+
+    def sample(self, n: int, rng: np.random.Generator) -> np.ndarray:
+        """n independent configurations from |psi|^2 as local indices in chain order."""
+        out, groups = np.empty((n, self.plan.n), dtype=np.int64), {self._start(): (np.arange(n), np.ones((n, 1)))}
+        for k, site in enumerate(self.B):
+            draw, new = rng.random(n), {}
+            for q, (who, v) in groups.items():
+                w = {s: v @ site[q, s] for s in range(self.plan.d) if (q, s) in site}
+                p = np.stack([np.sum(np.abs(x) ** 2, axis=1) for x in w.values()], axis=1)
+                c = np.cumsum(p / p.sum(axis=1, keepdims=True), axis=1)
+                pick = np.minimum((draw[who][:, None] > c).sum(axis=1), len(w) - 1)
+                for j, (s, x) in enumerate(w.items()):
+                    m = pick == j
+                    if m.any():
+                        out[who[m], k] = s
+                        x = x[m]
+                        new.setdefault(self.plan.add(q, self.plan.local[s]), []).append(
+                            (who[m], x / np.linalg.norm(x, axis=1, keepdims=True)))
+            groups = {q: tuple(np.concatenate(y) for y in zip(*parts)) for q, parts in new.items()}
+        return out
+
+    def amplitudes(self, idx: np.ndarray) -> np.ndarray:
+        """psi of configurations (n, N) of local indices in chain order; 0 where a charge does not fit."""
+        idx = np.asarray(idx)
+        groups = {self._start(): (np.arange(len(idx)), np.ones((len(idx), 1)))}
+        for k, site in enumerate(self.B):
+            new: dict = {}
+            for q, (who, v) in groups.items():
+                for s in range(self.plan.d):
+                    m = idx[who, k] == s
+                    if (q, s) in site and m.any():
+                        new.setdefault(self.plan.add(q, self.plan.local[s]), []).append((who[m], v[m] @ site[q, s]))
+            groups = {q: tuple(np.concatenate(y) for y in zip(*parts)) for q, parts in new.items()}
+        out = np.zeros(len(idx), dtype=np.complex128 if self.plan.complex else np.float64)
+        for who, v in groups.values():
+            out[who] = v[:, 0]
+        return out
+
+    def _start(self):
+        return next(iter(self.plan.sectors[0]))
