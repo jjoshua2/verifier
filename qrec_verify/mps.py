@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import instance as I
+from . import instance as I, mps_blocks as B
 from .hamiltonians import square_bonds
 
 FORMAT = "qmbl-mps"
@@ -622,17 +622,23 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
     d = BASES[mps.basis]
     item = 16 if mps.dtype == "complex128" else 8
     cost = cost_estimate(mps.bond_dims, mpo.bond_dims, d, item)
+    plan = B.Plan(mps.tensor, mps.n_sites, mpo.W, mps.basis, need_charge=True)
+    if plan.names:
+        small = plan.cost()
+        cost.update(tflop_dense=cost["tflop_energy"], gb_dense=cost["gb_energy"], charges=plan.names,
+                    tflop_energy=small["tflop"], gb_energy=small["gb"])
     card["cost"] = cost
     card["mpo"] = mpo.description
     log(f"[mps] {inst['instance_id']}: {mpo.description}; chi_max {mps.chi_max}; <H> needs "
-        f"{cost['tflop_energy']:.3g} Tflop, {cost['gb_energy']:.3g} GB; file {cost['gb_mps']:.3g} GB")
+        f"{cost['tflop_energy']:.3g} Tflop, {cost['gb_energy']:.3g} GB; file {cost['gb_mps']:.3g} GB"
+        + (f"; blocks of {', '.join(plan.names)} (dense: {cost['tflop_dense']:.3g} Tflop)" if plan.names else ""))
     if cost["gb_energy"] > lim["max_gb"] or cost["tflop_energy"] > lim["max_tflop"]:
         gate("size", "fail", f"<H> needs {cost['gb_energy']:.3g} GB and {cost['tflop_energy']:.3g} Tflop; "
              f"limits {lim['max_gb']} GB, {lim['max_tflop']} Tflop (raise them with --max-gb / --max-tflop)")
         return _finish(card, gates, None, div, t0, inst)
     gate("size", "pass", f"{cost['gb_energy']:.3g} GB, {cost['tflop_energy']:.3g} Tflop")
 
-    r = contract(mps, mpo, log=log)
+    r = B.contract(plan, log=log) if plan.names else contract(mps, mpo, log=log)
     E = r["value"]
     card["contraction_wall_s"] = r["wall_s"]
     card["log_norm"] = r["log_norm"]
@@ -646,7 +652,8 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
         card["sector_deviation"] = None
         gate("sector", "pass", "the Hamiltonian conserves no charge the instance fixes (transverse-field Ising)")
     else:
-        q = contract(mps, charge_mpo(mps.basis, mps.n_sites, sector_targets(inst)))
+        charge = charge_mpo(mps.basis, mps.n_sites, sector_targets(inst))
+        q = B.contract(B.Plan(mps.tensor, mps.n_sites, charge.W, mps.basis)) if plan.names else contract(mps, charge)
         card["sector_deviation"] = q["value"]
         what = "<(N_up - n_up)^2> + <(N_dn - n_dn)^2>" if mps.basis == "electron" else "<(S^z_total)^2>"
         if "nn" in sector_targets(inst):
@@ -684,10 +691,12 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
         except ImportError as exc:
             gate("sampling", "warn", f"skipped: {exc}")
 
+    del plan
     want = variance == "yes" or (variance == "auto" and cost["gb_variance"] <= lim["max_gb_variance"]
                                  and cost["tflop_variance"] <= lim["max_tflop"])
     if want:
-        h2 = contract(mps, mpo, layers=2, log=log)
+        h2 = B.contract(B.Plan(mps.tensor, mps.n_sites, mpo.W, mps.basis, layers=2), log=log) \
+            if "charges" in cost else contract(mps, mpo, layers=2, log=log)
         var = h2["value"] - E * E
         card["variance_total"] = var
         card["variance_wall_s"] = h2["wall_s"]
