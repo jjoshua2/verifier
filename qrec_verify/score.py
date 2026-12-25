@@ -282,7 +282,10 @@ def make_kernel(spec: str | None, model, inst: dict):
 def own_local_energy_fn(system, model, chunk: int | None = None) -> Callable:
     """(v1.12) The second measurement's local energy: sum_x' H(x, x') psi(x') / psi(x) over the connected elements
     of the verifier's operator (get_conn_padded), log psi by one compiled call per `chunk` configurations (the last
-    chunk padded, so there is one compilation). Code of its own: neither NetKet's estimator nor a state's kernel."""
+    chunk padded, so there is one compilation). Code of its own: neither NetKet's estimator nor a state's kernel.
+
+    f.zero_mean collects, per call, sum_x' H(x, x') psi(x')/psi(x) (ln|psi(x')| - ln|psi(x)|). H is Hermitian, so its
+    mean over |psi|^2 is zero, for every state. It uses the ratios of the energy and costs nothing more."""
     import jax
     import jax.numpy as jnp
     chunk = int(chunk or OWN_CHUNK)
@@ -303,14 +306,21 @@ def own_local_energy_fn(system, model, chunk: int | None = None) -> Callable:
     def f(variables, x):
         x = np.asarray(x)
         res = np.empty(len(x), dtype=np.complex128)
+        ctl = np.empty(len(x))
         for s in range(0, len(x), per):
             xs = x[s:s + per]
             xp, mels = system.hamiltonian.get_conn_padded(xs)
             xp, mels = np.asarray(xp), np.asarray(mels)
             l0 = logpsi(variables, xs.astype(xp.dtype))
             lp = logpsi(variables, xp.reshape(-1, xp.shape[-1])).reshape(xp.shape[:-1])
-            res[s:s + per] = (mels * np.exp(lp - l0[:, None])).sum(axis=-1)
+            dl = lp - l0[:, None]
+            terms = mels * np.exp(dl)
+            res[s:s + per] = terms.sum(axis=-1)
+            step = np.where(terms == 0, 0.0, np.real(dl))            # psi(x') = 0: the product is 0, not 0 x inf
+            ctl[s:s + per] = np.real(terms * step).sum(axis=-1)
+        f.zero_mean.append(ctl)
         return res
+    f.zero_mean = []
     return f
 
 
@@ -369,7 +379,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
     vs = nk.vqs.MCState(sampler, model=model, variables=variables, sampler_seed=seed,
                         n_samples=sampler.n_chains * block, n_discard_per_chain=0, chunk_size=chunk_size)
     nc = sampler.n_chains
-    e_b, l_b, a_b = [], [], []
+    e_b, l_b, a_b, z_b = [], [], [], []
     prev_last = None
     checks = []
     rng = np.random.default_rng([int(seed), 0x51EC])     # which samples are checked; never shown to the state
@@ -401,6 +411,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             e = np.asarray(getattr(le, "data", le)).reshape(nc, block)
         else:
             e = np.asarray(kernel(vs.variables, flat)).reshape(nc, block)
+            if own:
+                z_b.append(kernel.zero_mean.pop().reshape(nc, block))
         idx = rng.choice(len(flat), size=min(KERNEL_CHECK["n" if b == 0 else "n_block"], len(flat)), replace=False)
         c = kernel_check(system, model, vs.variables, kernel, flat[idx], ek=e.reshape(-1)[idx])
         c["when"] = f"block {b}"
@@ -460,6 +472,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
     e_all = np.concatenate(e_b, axis=1)
     return {"e_loc": np.real(e_all) if not np.iscomplexobj(e_all) or np.max(np.abs(np.imag(e_all))) < 1e-8
             else e_all,
+            "zero_mean": np.concatenate(z_b, axis=1) if z_b else None,
             "logabs": np.concatenate(l_b, axis=1), "acc": np.stack(a_b, axis=1),
             "imag_max": float(np.max(np.abs(np.imag(e_all)))) if np.iscomplexobj(e_all) else 0.0,
             "wall_s": time.perf_counter() - t0, "n_blocks": b, "block": block, "n_burn": n_burn,

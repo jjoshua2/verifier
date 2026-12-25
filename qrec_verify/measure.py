@@ -110,7 +110,8 @@ def scorecard(inst: dict, series: dict, *, sigma_target_per_site: float | None =
     """Diagnose the series and compare with the instance's record and references."""
     div = I.per_site_divisor(inst)
     diag = S.diagnose(series["e_loc"], series.get("logabs"), series.get("acc"),
-                      per_site_divisor=div, sigma_target_per_site=sigma_target_per_site)
+                      per_site_divisor=div, sigma_target_per_site=sigma_target_per_site,
+                      zero_mean=series.get("zero_mean"))
     d = diag.to_dict()
     E, sig = diag.mean, diag.sigma
     # "record" on the card is the energy we chase: the state-of-the-art variational energy

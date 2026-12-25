@@ -320,6 +320,8 @@ class Thresholds:
     sigma_ratio_warn: float = 1.5
     alpha_fail: float = 2.0
     alpha_warn: float = 3.0
+    zero_mean_warn: float = 3.0
+    zero_mean_fail: float = 5.0
 
 
 @dataclass
@@ -361,7 +363,7 @@ def _grade(value: float, pass_ok: bool, warn_ok: bool) -> str:
 
 
 def diagnose(e_loc, logabs=None, acc=None, *, per_site_divisor: float = 1.0,
-             sigma_target_per_site: float | None = None,
+             sigma_target_per_site: float | None = None, zero_mean=None,
              th: Thresholds = Thresholds()) -> Diagnosis:
     """All diagnostics and gates for one measurement (series after burn-in)."""
     x = as_chains(e_loc)
@@ -454,6 +456,14 @@ def diagnose(e_loc, logabs=None, acc=None, *, per_site_divisor: float = 1.0,
               "warn" if w > th.mode_weight else "pass")
         gates.append(Gate("modes", st, f"high-log|psi| chains {mo['high_chain_fraction']:.3f} at "
                           f"+{dl:.2f}, weight {w:.3g}"))
+
+    if zero_mean is not None and np.ptp(zero_mean) > 0:
+        c = as_chains(zero_mean)
+        z = float(c.mean() / sigma_estimates(c)["sigma"])
+        vals["zero_mean_z"] = z
+        gates.append(Gate("zero_mean", _grade(z, abs(z) < th.zero_mean_warn, abs(z) < th.zero_mean_fail),
+                          f"sum H psi'/psi (ln|psi'| - ln|psi|), zero by hermiticity if the samples follow |psi|^2: "
+                          f"{c.mean() / per_site_divisor:+.2e} per site, z {z:+.2f}"))
 
     if sigma_target_per_site is not None:
         sp = s["sigma"] / per_site_divisor
