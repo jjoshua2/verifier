@@ -28,8 +28,9 @@ Gates on every score (physics_gates on the card):
     (gto.mole.energy_nuc with the protons at +1 and the electrons at -1; an independent code), and the nuclear
     repulsion against pyscf's Mole.energy_nuc; numpy pair sums if pyscf is not installed (requirements-chem.txt);
   - kinetic_paths: the measurement's Laplacian against finite differences of psi on 256 samples spread over the
-    measurement (relative 1e-5; v1.14: a state can define its own derivatives; up to v1.13 the forward Laplacian
-    against jax.hessian on 8 samples);
+    measurement (v1.14: a state can define its own derivatives; up to v1.13 the forward Laplacian against
+    jax.hessian on 8 samples): each sample within 1e-3 relative and the means within 0.1 of the error bar
+    (v1.14.1; v1.14 asked 1e-5 on each sample, which finite differences near a node of psi miss);
   - kinetic_estimators: the mean of -1/2 (lap log psi + (grad log psi)^2) against the mean of 1/2 |grad log psi|^2
     (integration by parts; z < 3 passes, z >= 5 fails), on every sample;
   - antisymmetry: log psi after swapping two electrons of the same spin = log psi + i pi;
@@ -368,8 +369,10 @@ def state_gates(lp: Callable, mol: Molecule, x: np.ndarray, seed: int = 0, tol: 
     return gates
 
 
-KINETIC_PATHS_RTOL_FD = 1e-5        # (v1.12) when one side is the finite-difference Laplacian
+KINETIC_PATHS_RTOL_FD = 1e-3        # (v1.14.1; 1e-5 from v1.12) when one side is the finite-difference Laplacian
 KINETIC_PATHS_SAMPLES = 256         # (v1.14) samples of the kinetic_paths gate, spread over the measurement
+KINETIC_PATHS_MEAN = 0.1            # (v1.14.1) the two means may differ by this fraction of the measurement's error bar
+KINETIC_PATHS_MEAN_FLOOR = 1e-6     # (v1.14.1) plus this, relative to max(1, |mean|): an error bar of 0 (exact states)
 _METHOD_NAMES = {"fwdlap": "forward Laplacian", "hessian": "jax.hessian", "revrev": "reverse-over-reverse Hessian trace",
                  "fdpsi": "finite differences of psi"}
 
@@ -381,8 +384,14 @@ def paths_methods(model, method: str) -> tuple[str, str]:
     return (method, kinetic_methods(model)[0]) if method == "fdpsi" else (method, "fdpsi")
 
 
-def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int = 64) -> dict:
-    """T_lap of methods[0] and methods[1] on the samples x; parts_for(method) is the batched (E_loc, T_lap, T_grad)."""
+def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int = 64,
+                  sigma: float = 0.0) -> dict:
+    """T_lap of methods[0] and methods[1] on the samples x; parts_for(method) is the batched (E_loc, T_lap, T_grad).
+    Two rules (v1.14.1): each sample within rtol (relative to max(1, |T_lap|)), and the two means within
+    KINETIC_PATHS_MEAN of sigma, the measurement's error bar on the total energy. Finite differences of psi lose
+    digits on samples near a node of psi (up to 2.4e-5 on Open Problems states, 2026-12-17), so the rule on each
+    sample is loose; the rule on the mean catches a small shift on every sample, which at low density is many error
+    bars below a total kinetic energy under 1 hartree."""
     import jax
     import jax.numpy as jnp
     fa, fb = (jax.jit(parts_for(m)) for m in methods)
@@ -392,13 +401,19 @@ def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int
     rel = np.abs(a - b) / np.maximum(1.0, np.abs(b))
     worst = float(np.max(rel)) if np.all(np.isfinite(rel)) else float("inf")
     tol = KINETIC_PATHS_RTOL_FD if "fdpsi" in methods else KINETIC_PATHS_RTOL
-    return {"name": "kinetic_paths", "value": worst, "pass": bool(worst <= tol),
-            "detail": f"{_METHOD_NAMES[methods[0]]} vs {_METHOD_NAMES[methods[1]]} on {len(x)} samples (rtol {tol:g}); "
-                      f"mean {float(np.mean(np.real(a))):.8f} vs {float(np.mean(np.real(b))):.8f}"}
+    ma, mb = float(np.mean(np.real(a))), float(np.mean(np.real(b)))
+    gap = abs(ma - mb) if np.isfinite(ma - mb) else float("inf")
+    limit = KINETIC_PATHS_MEAN * sigma + KINETIC_PATHS_MEAN_FLOOR * max(1.0, abs(mb))
+    return {"name": "kinetic_paths", "value": worst, "pass": bool(worst <= tol and gap <= limit),
+            "mean_gap": gap, "mean_limit": limit,
+            "detail": f"{_METHOD_NAMES[methods[0]]} vs {_METHOD_NAMES[methods[1]]} on {len(x)} samples: each within "
+                      f"rtol {tol:g} (largest {worst:.2e}); mean {ma:.8f} vs {mb:.8f}, gap {gap:.2e} "
+                      f"(limit {limit:.2e}: {KINETIC_PATHS_MEAN:g} of the error bar {sigma:.2e})"}
 
 
-def kinetic_paths_gate(model, variables, mol: Molecule, x: np.ndarray, methods: tuple = ("fwdlap", "hessian")) -> dict:
-    return kinetic_paths(lambda m: local_energy_fn(model, variables, mol, m), x, methods)
+def kinetic_paths_gate(model, variables, mol: Molecule, x: np.ndarray, methods: tuple = ("fwdlap", "hessian"),
+                       sigma: float = 0.0, chunk: int = 64) -> dict:
+    return kinetic_paths(lambda m: local_energy_fn(model, variables, mol, m), x, methods, chunk=chunk, sigma=sigma)
 
 
 def kinetic_estimators_gate(t_lap: np.ndarray, t_grad: np.ndarray) -> dict:
@@ -508,6 +523,8 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
         if not np.all(np.isfinite(e_b[-1])):
             stop = "non_finite_local_energy"
             break
+        from . import progress
+        progress.report(sum(b.shape[1] for b in e_b) * n_chains, min_samples, time.perf_counter() - t0)
         if time.perf_counter() - t0 > max_seconds:
             stop = "time"
             break
@@ -522,7 +539,7 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
 
 def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0, min_samples: int | None = None,
              method: str | None = None, state_id: str = "", log: Callable = print, second: bool = False,
-             **overrides) -> dict:
+             chunk: int = 64, **overrides) -> dict:
     """Score one hydrogen state in continuous space: the scorecard of measure.scorecard plus the physics gates.
     second (v1.12): the second measurement, with one-electron moves and the other Laplacian (kinetic_methods)."""
     from . import measure as Me
@@ -542,7 +559,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     log(f"[hydrogen] {inst['instance_id']}: {desc}; budget {budget} samples; cap {max_hours} h; seed {seed}")
     ser = collect(model, variables, mol, seed=seed, n_chains=cfg["n_chains"], n_burn=cfg["n_burn"],
                   thin=cfg["thin"], block=cfg["block"], min_samples=budget, max_seconds=max_hours * 3600,
-                  method=method, cfg=cfg, log=log, moves=moves)
+                  method=method, cfg=cfg, log=log, moves=moves, chunk=chunk)
     gx = ser["gate_samples"]
     from .continuum import compression_gate, continuity_gates, spread_pick
     reach = float(np.max(np.linalg.norm(mol.atoms - mol.atoms.mean(axis=0), axis=1)))
@@ -550,16 +567,16 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     def through(rng):                    # a random direction, long enough to cross the molecule from any electron
         u = rng.standard_normal(3)
         return 2 * (reach + 3.0) * u / np.linalg.norm(u)
+    card = Me.scorecard(inst, ser, state_id=state_id or Me.state_hash(variables), sampler_desc=desc)
     gates = ([coulomb_gate(mol, gx),
               kinetic_paths_gate(model, variables, mol, spread_pick(ser["compression_samples"], KINETIC_PATHS_SAMPLES),
-                                 paths_methods(model, method)),
+                                 paths_methods(model, method), sigma=card["sigma_total"], chunk=min(chunk, 64)),
               kinetic_estimators_gate(ser["t_lap"], ser["t_grad"]),
               *continuity_gates(ser["logpsi"], gx, mol.n, 3, through, length=1.0, seed=seed,
                                 what=" through the molecule"),
               compression_gate(ser["logpsi"], ser["compression_samples"], mol.n, 3, centre=mol.atoms.mean(axis=0),
                                seed=seed, what=" (towards the centre of the nuclei)")]
              + state_gates(ser["logpsi"], mol, gx, seed=seed))
-    card = Me.scorecard(inst, ser, state_id=state_id or Me.state_hash(variables), sampler_desc=desc)
     card["state_hash"] = Me.state_hash(variables)
     card["physics_gates"] = gates
     card["stop"] = ser["stop"]
@@ -578,7 +595,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         card["status"] = "warn"
     card["qualified"] = bool(card["status"] != "fail" and card["stop"] == "budget")
     card["__METRIC__"] = card["energy_per_site"]
-    card["scorer"] = "qrec_verify.molecule v1.14"
+    card["scorer"] = "qrec_verify.molecule v1.14.3"
     return card
 
 

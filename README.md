@@ -5,7 +5,7 @@ scorer (v1.7, 2026-10-09; v1.9, 2026-11-11, adds the lattices and models below; 
 models, hydrogen in continuous space and in large Gaussian bases; v1.11, 2026-12-09, checks that close ways to score
 below a state's true energy; v1.12, 2026-12-11, the submitted code in an isolated child process and the second
 measurement; v1.13, 2026-12-16, a gate that the samples carry the weight of |psi|^2 in continuous space; v1.14, 2026-12-17, the
-Laplacian against finite differences of psi in every continuous-space measurement and a bound on the slope of psi); `DESIGN.md` lists its gates
+Laplacian against finite differences of psi in every continuous-space measurement and a bound on the slope of psi; v1.14.1, 2026-12-19, that check on the mean against the error bar); `DESIGN.md` lists its gates
 and what came from where. `op_verify.py` is the command line: it
 reads the instance from a QMBL instance file and turns two measurements into one entry.
 The tests in `tests/` need NetKet: `python tests/test_stats.py`, `python tests/test_physics.py`,
@@ -211,6 +211,12 @@ Above `--max-gb` (default 48) / `--max-tflop` (default 2000) the verifier refuse
 convention. It cannot catch a wrong Hamiltonian in your own code, because your stated energy comes
 from it: in TeNPy 1.1, `add_coupling_term` adds no Jordan-Wigner string, so a hand-built fermion
 model must put it in itself (e.g. `"Cdu JW"` on the first site).
+
+## Certified lower bounds
+
+`op_verify.py lower-check --instance-file F --certificate C.json` checks a proof that a number lies below the ground-state
+energy, in exact arithmetic, from a certificate that is data only (`LOWER_BOUNDS.md`). It is separate from every score:
+its result is no entry and changes no target or record. Tests: `python -m pytest tests/test_lower.py`.
 
 ## Coverage
 
