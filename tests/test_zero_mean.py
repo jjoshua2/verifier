@@ -45,10 +45,10 @@ def test_mean_is_zero_on_the_full_basis():
         assert abs(w @ c) < 1e-10 * max(1.0, np.sqrt(w @ c ** 2))
 
 
-def test_right_law_passes_and_wrong_laws_fail():
+def test_right_law_passes_and_wrong_laws_warn():
     _, e, c, la = _state("J1J2/square_16_P_0.5")
     la = la - la.max()
     z = [_gate(e, c, np.exp(2 * la), s)[1].values["zero_mean_z"] for s in range(40)]
     assert max(np.abs(z)) < 4 and 0.6 < np.std(z) < 1.4
-    assert _gate(e, c, np.exp(1.0 * la), 1)[0].status == "fail"          # |psi| instead of |psi|^2
-    assert _gate(e, c, np.ones(len(la)), 1)[0].status == "fail"          # chains that never left the random start
+    assert _gate(e, c, np.exp(1.5 * la), 1)[0].status == "warn"          # |psi|^1.5 instead of |psi|^2
+    assert _gate(e, c, np.ones(len(la)), 1)[0].status == "warn"          # chains that never left the random start

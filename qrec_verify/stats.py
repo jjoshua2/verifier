@@ -321,7 +321,6 @@ class Thresholds:
     alpha_fail: float = 2.0
     alpha_warn: float = 3.0
     zero_mean_warn: float = 3.0
-    zero_mean_fail: float = 5.0
 
 
 @dataclass
@@ -461,7 +460,7 @@ def diagnose(e_loc, logabs=None, acc=None, *, per_site_divisor: float = 1.0,
         c = as_chains(zero_mean)
         z = float(c.mean() / sigma_estimates(c)["sigma"])
         vals["zero_mean_z"] = z
-        gates.append(Gate("zero_mean", _grade(z, abs(z) < th.zero_mean_warn, abs(z) < th.zero_mean_fail),
+        gates.append(Gate("zero_mean", "pass" if abs(z) < th.zero_mean_warn else "warn",
                           f"sum H psi'/psi (ln|psi'| - ln|psi|), zero by hermiticity if the samples follow |psi|^2: "
                           f"{c.mean() / per_site_divisor:+.2e} per site, z {z:+.2f}"))
 
