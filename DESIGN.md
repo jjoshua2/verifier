@@ -285,6 +285,13 @@ with "<samples> <budget> <seconds>". open-problems maintainer/remeasure.sh reads
 sample in 2 h, or whose rate projects more than 48 h for the budget (Open Problems #109: 24 h of XLA compilation, no
 sample). The measurement does not depend on it.
 
+## lower-check 1 (2026-12-25): certified lower bounds
+
+`op_verify.py lower-check` (`qrec_verify/lower/`, `LOWER_BOUNDS.md`) is a path of its own: a declarative certificate, a
+registry of checkers kept in this repository, exact arithmetic, one JSON result. The first checker, `lattice-cluster`,
+proves cluster bounds for the Heisenberg-type models and Hubbard on the verifier's own bond lists. It has its own version
+string; the scorer's version, `score`, `mps-score`, `combine` and their outputs are unchanged.
+
 ## Open: ways not closed yet
 
 - **Weight the compression maps do not reach** (v1.13 sees only what its maps reach). Continuous space: a cluster

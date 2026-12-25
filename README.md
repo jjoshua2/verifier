@@ -212,6 +212,12 @@ convention. It cannot catch a wrong Hamiltonian in your own code, because your s
 from it: in TeNPy 1.1, `add_coupling_term` adds no Jordan-Wigner string, so a hand-built fermion
 model must put it in itself (e.g. `"Cdu JW"` on the first site).
 
+## Certified lower bounds
+
+`op_verify.py lower-check --instance-file F --certificate C.json` checks a proof that a number lies below the ground-state
+energy, in exact arithmetic, from a certificate that is data only (`LOWER_BOUNDS.md`). It is separate from every score:
+its result is no entry and changes no target or record. Tests: `python -m pytest tests/test_lower.py`.
+
 ## Coverage
 
 By model and lattice (v1.10; `DESIGN.md` has the checks behind each):

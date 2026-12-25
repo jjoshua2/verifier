@@ -26,10 +26,15 @@ own samples.
     python op_verify.py score       --instance-file F --state ... --params ... --seed S --out score_S.json [--second]
     python op_verify.py combine     --instance-file F score_A.json score_B.json [--out entry.json]
     python op_verify.py mps-score   --instance-file F --mps state.h5 --seed S --out score_S.json
+    python op_verify.py lower-check --instance-file F --certificate C.json [--out result.json]
+    python op_verify.py lower-bind  --instance-file F [--proof-type lattice-cluster]
 
 An MPS can instead be submitted as an HDF5 file (MPS_FORMAT.md); `mps-score` evaluates it exactly by
 contraction (sigma 0) and writes a scorecard of the same shape, so `combine` and the entry rule are the
 same; its two measurements differ only in the seed of the sampling cross-check.
+
+`lower-check` is separate from all of this: it checks a proof that E_lower <= E0 (LOWER_BOUNDS.md), exactly, and its
+result is no entry, no target and no record. `lower-bind` prints the problem block such a certificate must carry.
 
 Since v1.12 the submitted code runs in a child process (qrec_verify/isolate.py): a flax or JAX state comes back as a
 compiled function (jax.export), any other state serves log psi over a pipe; the child cannot change the verifier,
@@ -178,6 +183,26 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
     return out
 
 
+def lower(a) -> int:
+    """lower-check and lower-bind: 0 verified, 1 refused (the result says why)."""
+    from qrec_verify import lower as LB
+    raw = pathlib.Path(a.instance_file).read_bytes()
+    if a.cmd == "lower-bind":
+        try:
+            print(LB.to_json(LB.binding(raw, a.proof_type)))
+        except LB.Rejected as exc:
+            print(f"[lower-bind] {exc.code}: {exc.reason}", file=sys.stderr)
+            return 1
+        return 0
+    r = LB.verify(raw, pathlib.Path(a.certificate).read_bytes())
+    txt = LB.to_json(r)
+    if a.out:
+        pathlib.Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(a.out).write_text(txt)
+    print(txt)
+    return 0 if r["verified"] else 1
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -219,11 +244,21 @@ def main(argv=None):
     p.add_argument("--max-gb", type=float, default=None, help="memory limit of the contraction")
     p.add_argument("--max-tflop", type=float, default=None, help="operation limit of the contraction")
     p.add_argument("--variance", choices=("auto", "yes", "no"), default="auto")
+    p = sub.add_parser("lower-check", help="check a certified lower bound on the ground-state energy (LOWER_BOUNDS.md)")
+    p.add_argument("--instance-file", required=True)
+    p.add_argument("--certificate", required=True)
+    p.add_argument("--out", default=None)
+    p = sub.add_parser("lower-bind", help="print the problem block of a lower-bound certificate for an instance")
+    p.add_argument("--instance-file", required=True)
+    p.add_argument("--proof-type", default="lattice-cluster")
     p = sub.add_parser("combine")
     p.add_argument("--instance-file", required=True)
     p.add_argument("scores", nargs=2)
     p.add_argument("--out", default=None)
     a = ap.parse_args(argv)
+
+    if a.cmd in ("lower-check", "lower-bind"):      # reads the instance itself, with exact decimals
+        return lower(a)
 
     inst = load_instance(a.instance_file)
     div = I.per_site_divisor(inst)
