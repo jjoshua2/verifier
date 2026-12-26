@@ -90,6 +90,20 @@ def square_bonds(lx: int, ly: int, axes: tuple[str, str] = ("P", "P")):
     return nn, nnn
 
 
+def square_cluster(inst: dict) -> tuple[int, list, list]:
+    """(n, nn, nnn) of a square or rectangular instance: square_bonds for lx x ly, and for QMBL's 'square' with n not a
+    perfect square the square-shaped torus with edge vectors (a, b) and (-b, a), n = a^2 + b^2, periodic only (RULES.md
+    2.1; the cluster, site order and checks of tj.py)."""
+    from . import instance as I
+    n = int(inst["n_sites"])
+    if inst["lattice"] == "square" and round(n ** 0.5) ** 2 != n:
+        from . import tj
+        cl = tj.cluster(inst)
+        return n, cl["nn"], cl["nnn"]
+    lx, ly = I.lattice_dims(inst)
+    return (lx * ly, *square_bonds(lx, ly, I.boundary_axes(inst)))
+
+
 TRI_NN = ((1, 0), (0, 1), (-1, 1))            # a1, a2, a2 - a1
 TRI_NNN = ((1, 1), (-1, 2), (-2, 1))          # a1 + a2, 2 a2 - a1, a2 - 2 a1
 
@@ -377,12 +391,12 @@ def orbital_table(hi, n_sites: int) -> dict:
 
 
 def hubbard(lx: int, ly: int, n_up: int, n_dn: int, U: float, t1: float = 1.0, t2: float = 0.0,
-            axes=("P", "P"), V1: float = 0.0, V2: float = 0.0, jax_operator: bool = True):
+            axes=("P", "P"), V1: float = 0.0, V2: float = 0.0, jax_operator: bool = True, cluster=None):
+    """cluster: (n, nn, nnn) of square_cluster, in place of the lx x ly lattice."""
     import netket as nk
-    n = lx * ly
+    n, nn, nnn = cluster or (lx * ly, *square_bonds(lx, ly, axes))
     hi = nk.hilbert.SpinOrbitalFermions(n_orbitals=n, s=0.5, n_fermions_per_spin=(n_dn, n_up))
     orb = orbital_table(hi, n)
-    nn, nnn = square_bonds(lx, ly, axes)
     terms, weights = [], []
     for bonds, t in ((nn, t1), (nnn, t2)):
         if t == 0:
@@ -490,6 +504,13 @@ def build(inst: dict, **overrides) -> System:
         hi, H, g = spin_model(sl["n"], sl["nn"], sl["nnn"], sl["J2"], sl["J1"])
         meta = dict(sl["meta"], J1=sl["J1"], J2=sl["J2"], units="Pauli total", bonds=(sl["nn"], sl["nnn"]))
         return System(inst["instance_id"], hi, H, g, sl["n"], *sl["dims"], meta)
+    if model == "Hubbard" and inst["lattice"] == "square" and round(int(inst["n_sites"]) ** 0.5) ** 2 != inst["n_sites"]:
+        hp = I.hubbard_params(inst)                 # tilted square torus, sites in the order of tj.tilted_square
+        hp.update(overrides)
+        cl = square_cluster(inst)
+        hi, H, g = hubbard(cl[0], 1, hp["n_up"], hp["n_dn"], hp["U"], hp["t1"], hp["t2"], ("P", "P"), hp["V1"],
+                           hp["V2"], cluster=cl)
+        return System(inst["instance_id"], hi, H, g, cl[0], cl[0], 1, dict(hp, axes=("P", "P"), units="total"))
     lx, ly = I.lattice_dims(inst)
     axes = I.boundary_axes(inst)
     if model in ("J1J2", "Heisenberg"):

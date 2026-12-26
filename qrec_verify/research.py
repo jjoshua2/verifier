@@ -11,7 +11,7 @@ import subprocess
 
 from . import continuum as CT, instance as I, molecule as MOL, score as SC
 
-VERSION = "research-stable 1 (based on QMBL v1.14.3)"
+VERSION = "research-stable 2 (based on QMBL v1.14.3)"
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -73,7 +73,8 @@ def provenance(inst, args):
     return dict(meta, framework=kind, entry_point=name, state_file_sha256=file_digest(path),
                 checkpoint_sha256=file_digest(args.params) if args.params else None,
                 kernel_sha256=file_digest(args.kernel.rsplit(":", 1)[0]) if args.kernel else None,
-                refresh=args.heg_burnin_refresh, spin_burn=getattr(args, "spin_burn", None))
+                refresh=args.heg_burnin_refresh, spin_burn=getattr(args, "spin_burn", None),
+                spin_chains=getattr(args, "spin_chains", None))
 
 
 def budget(inst):
@@ -102,9 +103,21 @@ def burn_floor(inst, variant):
     return (SC.SPIN if SC.is_spin(inst) else SC.FERMION)["n_burn"]
 
 
+def standard_chains(inst, variant):
+    if inst["model"] in I.HEG_MODELS:
+        return (CT.HEG["n_chains"],)
+    if MOL.is_continuum_hydrogen(inst):
+        return tuple(MOL.CHAINS.values())
+    if variant == "second":
+        return (SC.SECOND["spin_chains" if SC.is_spin(inst) else "fermion_chains"],)
+    return ((SC.SPIN if SC.is_spin(inst) else SC.FERMION)["n_chains"],)
+
+
 def stamp(inst, card, meta):
     full = full_budget(inst, card) and (card.get("kind") == "mps" or
-            card.get("n_burn", 0) >= burn_floor(inst, card.get("variant")))
+            (card.get("n_burn", 0) >= burn_floor(inst, card.get("variant")) and
+             card.get("n_chains") in standard_chains(inst, card.get("variant")) and
+             meta.get("spin_chains") is None))
     card.update(verifier=VERSION, research=meta, full_budget=full,
                 evidence="research" if full else "screen")
 
@@ -139,6 +152,8 @@ def audit(inst, a, b):
         else:
             require(bool(meta.get("state_file_sha256")), "state source missing")
             require(c.get("variant") in ("first", "second"), "unknown sampler")
+            require(c.get("n_chains") in standard_chains(inst, c.get("variant")) and meta.get("spin_chains") is None,
+                    "diagnostic or nonstandard chain count")
             require(type(c.get("n_burn")) is int and c["n_burn"] >= burn_floor(inst, c.get("variant")),
                     "missing or short burn-in")
             require(all(type(c.get(k)) is int and c[k] > 0 for k in ("n_chains", "n_steps"))

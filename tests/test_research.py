@@ -140,3 +140,47 @@ def test_mps_complex_local_energy(tmp_path):
     assert c["sampling"]["imag_max"] > 1
     assert c["qualified"], c["gates"]
     assert c["cost"]["charges"] == ["Sz"]
+
+
+@pytest.mark.parametrize("ulps,ok", [(0, True), (5, True), (16, True), (17, False), (10000, False)])
+def test_exact_diagonalization_roundoff(ulps, ok):
+    import math
+    # Actual reference row from PR 67. Both samplers returned 5 ulps less.
+    ref = -17.018164470280535
+    inst = dict(instance_id="TFIsing/chain_8_P_2", model="TFIsing", lattice="chain", n_sites=8,
+                params={"h": 2.0}, boundary="P", rows=[dict(energy=ref, method="ED", bound_type="exact")])
+    e = (ref - ulps * math.ulp(ref)) / 8
+    def measure(i, sigma=0.0):
+        return card(inst, dict(seed=i, variant="second" if i else "first", state_hash="h",
+                               qualified=True, status="pass", energy_per_site=e, sigma_per_site=sigma))
+    result = OV.combine(inst, measure(0), measure(1))
+    assert result["verified"] is ok and not result["new_record"]
+    assert result["energy_per_site"] == e and result["exact_check"]["rule"] == "16 ulp"
+    if ulps:
+        assert not OV.combine(inst, measure(0, 1e-18), measure(1, 1e-18))["verified"]
+
+
+def test_reject_shorter_ensemble_at_full_draw_count():
+    inst = dict(HUB, model="J1J2", n_sites=16, params={"J2": 0.5})
+    a, b = [card(inst, dict(seed=i, variant=variant, energy_per_site=-0.6, sigma_per_site=0.01,
+                            qualified=True, state_hash="h", status="pass"))
+            for i, variant in enumerate(("first", "second"))]
+    b.update(n_chains=16, n_steps=4096)
+    assert not OV.combine(inst, a, b)["verified"]
+    R.stamp(inst, b, b["research"])
+    assert b["evidence"] == "screen"
+    b.update(n_chains=1024, n_steps=64)
+    b["research"]["spin_chains"] = 1024
+    R.stamp(inst, b, b["research"])
+    assert b["evidence"] == "screen"
+
+
+def test_tilted_hubbard_geometry_and_rejections():
+    from qrec_verify.hamiltonians import square_cluster
+    n, nn, nnn = square_cluster(dict(HUB, lattice="square", n_sites=288, boundary="P"))
+    for bonds in (nn, nnn):
+        assert len({tuple(sorted((i, j))) for i, j, s in bonds if i != j and s == 1}) == 2 * n
+        assert np.all(np.bincount([k for i, j, _ in bonds for k in (i, j)], minlength=n) == 4)
+    for n, b in ((288, "O"), (288, "A"), (65, "P"), (11, "P")):
+        with pytest.raises(ValueError):
+            square_cluster(dict(HUB, lattice="square", n_sites=n, boundary=b))

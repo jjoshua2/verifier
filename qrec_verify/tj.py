@@ -176,10 +176,10 @@ def cluster(inst: dict) -> dict:
                 raise ValueError(f"tJ square: boundary {b!r}")
             return rect_cluster(L, L, (b, b))
         if b != "P":
-            raise ValueError("tJ: a square-shaped cluster that is not L x L must be periodic")
+            raise ValueError("a square-shaped cluster that is not L x L must be periodic")
         shapes = [(a, c) for a in range(1, n) for c in range(0, a + 1) if a * a + c * c == n]
         if len(shapes) != 1:
-            raise ValueError(f"tJ square {n}: {len(shapes)} square shapes (RULES.md 2.1 needs exactly one)")
+            raise ValueError(f"square {n}: {len(shapes)} square shapes (RULES.md 2.1 needs exactly one)")
         a, c = shapes[0]
         return tilted_square(a, c)
     m = re.fullmatch(r"ladder-(\d+)x(\d+)", lat)

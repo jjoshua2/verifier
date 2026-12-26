@@ -131,7 +131,7 @@ Every lattice state sees `x` as above: `int8` of shape `(n_conf, n_dof)`. What a
 | Heisenberg, J1-J2 | `honeycomb-LxM` | NetKet's `Honeycomb(extent=[L, M])` | N | +-1 |
 | ShastrySutherland | square L x L, `P` or `O` | `x * L + y` | N | +-1 |
 | TFIsing | square, rectangular, chain | `x * ly + y` | N | +-1, no S^z constraint |
-| Hubbard | square, rectangular | `x * ly + y` | 2N | occupations, NetKet's orbital order |
+| Hubbard | square (L x L, or the tilted square torus, sites as in `qrec_verify/tj.py`), rectangular | `x * ly + y` | 2N | occupations, NetKet's orbital order |
 | tJ | square (L x L, or the tilted square torus), `rectangular-WxL`, `ladder-WxL`, `honeycomb-flake24` | `qrec_verify/tj.py` | 2N | occupations as Hubbard, never two on a site |
 | Hchain, Hsheet (Gaussian basis) | open chain, square sheet | Loewdin orbitals in pyscf's AO order (below) | 2 n_orb | occupations as Hubbard |
 | Impurity | VarBench's models | per block: the impurity orbitals, then the bath orbitals (`qrec_verify/impurity.py`) | 2 n_orb | occupations as Hubbard; with spin-orbit coupling only the total N is fixed (v1.10) |
@@ -232,7 +232,8 @@ By model and lattice (v1.10; `DESIGN.md` has the checks behind each):
   cells) and shuriken.
 - Shastry-Sutherland: square L x L, torus or open.
 - Transverse-field Ising: chain, square, rectangular.
-- Hubbard with t, t', U, V1, V2: square and rectangular (periodic, antiperiodic or open axes).
+- Hubbard with t, t', U, V1, V2: square and rectangular (periodic, antiperiodic or open axes) and the tilted square tori
+  (periodic; not in the MPS route).
 - t-J (with the n n / 4 term): square (L x L and the tilted tori), rectangular, ladders (periodic or antiperiodic),
   the 24-site honeycomb flake.
 - Hydrogen chains and sheets in a Gaussian basis (STO-nG, cc-pVXZ, aug-cc-pVXZ): any state up to 128 orbitals;

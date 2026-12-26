@@ -199,7 +199,7 @@ def default_sampler(system, inst: dict):
     return fermion_sampler(system)
 
 
-def second_sampler(system, inst: dict):
+def second_sampler(system, inst: dict, *, spin_chains=None):
     """(v1.12) The second measurement's sampler, sharing no rule with default_sampler: for spins plain Metropolis
     (no parallel tempering) with exchanges on the J1 and J2 bonds only (single flips for the transverse-field Ising
     model), SECOND["spin_chains"] chains; for fermions hops up to graph distance SECOND["hop_d_max"] and site
@@ -207,9 +207,9 @@ def second_sampler(system, inst: dict):
     import netket as nk
     if isinstance(system.hilbert, nk.hilbert.Spin):
         if system.meta.get("model") == "TFIsing":
-            return nk.sampler.MetropolisLocal(system.hilbert, n_chains=SECOND["spin_chains"], sweep_size=system.n_sites)
+            return nk.sampler.MetropolisLocal(system.hilbert, n_chains=spin_chains or SECOND["spin_chains"], sweep_size=system.n_sites)
         return nk.sampler.MetropolisExchange(system.hilbert, graph=j1j2_exchange_graph(system), d_max=1,
-                                             n_chains=SECOND["spin_chains"], sweep_size=system.n_sites)
+                                             n_chains=spin_chains or SECOND["spin_chains"], sweep_size=system.n_sites)
     if system.meta.get("model") == "tJ":
         from . import tj
         return tj.sampler(system, SECOND["fermion_chains"], SECOND["p_exchange"])
@@ -219,7 +219,7 @@ def second_sampler(system, inst: dict):
         return fermion_sampler(system, SECOND["fermion_chains"], SECOND["p_exchange"])
 
 
-def sampler_description(inst: dict, second: bool, sampler=None) -> str:
+def sampler_description(inst: dict, second: bool, sampler=None, *, spin_chains=None) -> str:
     if not second:
         spin = is_spin(inst)
         cfg = SPIN if spin else FERMION
@@ -229,7 +229,7 @@ def sampler_description(inst: dict, second: bool, sampler=None) -> str:
                 f"hop {1 - FERMION['p_exchange']:.2f} + site exchange {FERMION['p_exchange']:.2f}, {cfg['n_chains']} chains")
     if is_spin(inst):
         return (f"second sampler: Metropolis {'single flips' if inst['model'] == 'TFIsing' else 'exchange on the J1 and J2 bonds'}"
-                f", {SECOND['spin_chains']} chains, no tempering")
+                f", {spin_chains or SECOND['spin_chains']} chains, no tempering")
     return (f"second sampler: {'bond' if inst['model'] == 'tJ' else 'hop (graph distance <= ' + str(SECOND['hop_d_max']) + ')'}"
             f" {1 - SECOND['p_exchange']:.2f} + site exchange {SECOND['p_exchange']:.2f}, {SECOND['fermion_chains']} chains")
 
@@ -396,8 +396,14 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         step = min(BURN_CHUNK, n_burn - done)
         # drawn and dropped, not n_discard_per_chain: NetKet before 3.23.0 ignores that argument of MCState.sample when
         # the state was built with 0 (netket/netket#2292), and the burn-in was then one sweep per chunk
-        vs.sample(chain_length=step, n_discard_per_chain=0)
-        done += step
+        discarded = vs.sample(chain_length=step, n_discard_per_chain=0)
+        # Count the returned draws, including a partial final chunk. Synchronize
+        # before timing so an accelerator cannot queue the whole burn past its cap.
+        if discarded.shape[:2] != (nc, step):
+            raise RuntimeError(f"burn-in returned {discarded.shape}, expected {(nc, step)} chains and sweeps")
+        jax.block_until_ready(discarded)
+        done += discarded.shape[1]
+        del discarded
         wall = time.perf_counter() - t0
         log(f"[score] burn-in {done}/{n_burn} sweeps per chain, {wall / 60:.1f} min")
         _progress({"score_burn_in_sweeps": done, "score_wall_min": wall / 60})
@@ -488,7 +494,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
 def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_HOURS_DEFAULT,
              kernel: Callable | None = None, chunk_size: int | None = None, state_id: str = "",
              min_samples: int | None = None, sigma_target: float | None = None,
-             system=None, log: Callable = print, second: bool = False, spin_burn: int | None = None) -> dict:
+             system=None, log: Callable = print, second: bool = False, spin_burn: int | None = None,
+             spin_chains: int | None = None) -> dict:
     """Score one state on one instance. Returns the scorecard (dict, JSON-ready).
 
     Since v1.3 (2026-10-08: lowest energy wins, one run per experiment) a score is a FIXED
@@ -507,8 +514,10 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     div = I.per_site_divisor(inst)
     tgt = sigma_target
     budget = min_samples or cfg["min_samples"]
-    sampler = second_sampler(system, inst) if second else default_sampler(system, inst)
-    desc = sampler_description(inst, second)
+    if spin_chains is not None and (not spin or not second or spin_chains < 2):
+        raise ValueError("custom chain count is only for a second spin sampler with at least two chains")
+    sampler = second_sampler(system, inst, spin_chains=spin_chains) if second else default_sampler(system, inst)
+    desc = sampler_description(inst, second, spin_chains=spin_chains)
     own = False
     if second:
         # (v1.12) the other local-energy code: the verifier's own estimator, the submitted kernel unused (it was
@@ -944,12 +953,9 @@ def fermi_sea_reference(inst: dict) -> dict:
     E_kin(FS) + U N_up N_dn / N (= einf when there are no V terms). The lowest single-particle
     levels of the verifier's own hopping matrix; a degenerate open shell is listed. With V terms
     the determinant's <n_i n_j> carries exchange holes, so no closed value is given here."""
-    lx, ly = I.lattice_dims(inst)
-    axes = I.boundary_axes(inst)
     hp = I.hubbard_params(inst)
-    n = lx * ly
+    n, nn, nnn = Hm.square_cluster(inst)
     h = np.zeros((n, n))
-    nn, nnn = Hm.square_bonds(lx, ly, axes)
     for bonds, t in ((nn, hp["t1"]), (nnn, hp["t2"])):
         for i, j, s in bonds:
             h[i, j] += -t * s

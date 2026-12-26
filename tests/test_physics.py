@@ -1173,6 +1173,50 @@ def nk_hubbard_ed():
     print(f"  Hubbard 4x4 (4,4) U=8: ED {e0:.12f} vs QMBL {ref}")
 
 
+def nk_hubbard_tilted():
+    """Hubbard on the square-shaped torus with edge vectors (a, b), (-b, a): ground states of 10 sites, (a, b) = (3, 1),
+    against plane-wave levels (U = 0) and an exact diagonalisation written out here (U = 8); levels and bond counts of
+    the 288 sites, (12, 12), of QMBL's square_288_P_120_U rows."""
+    import itertools
+    from qrec_verify import hamiltonians as Hm, score as S
+
+    def levels(a, b, t2=0.0):
+        n = a * a + b * b                           # k (a, b) and k (-b, a) are multiples of 2 pi
+        ks = {((m * a - q * b) % n, (m * b + q * a) % n) for m in range(n) for q in range(n)}
+        assert len(ks) == n, len(ks)
+        kx, ky = 2 * np.pi * np.array(sorted(ks)).T / n
+        return np.sort(-2 * (np.cos(kx) + np.cos(ky)) - 4 * t2 * np.cos(kx) * np.cos(ky))
+
+    def ed(n, nn, nel, U):
+        dets = list(itertools.combinations(range(n), nel))
+        ix = {d: k for k, d in enumerate(dets)}
+        K = np.zeros((len(dets),) * 2)
+        for d in dets:
+            for i, j, _ in nn:
+                for p, q in ((i, j), (j, i)):
+                    if p in d and q not in d:       # c+_q c_p
+                        e = tuple(sorted(set(d) - {p} | {q}))
+                        K[ix[e], ix[d]] -= (-1) ** sum(min(p, q) < r < max(p, q) for r in d)
+        occ = np.array([[r in d for r in range(n)] for d in dets], dtype=float)
+        one = np.eye(len(dets))
+        return np.linalg.eigvalsh(np.kron(K, one) + np.kron(one, K) + U * np.diag((occ @ occ.T).ravel()))[0]
+
+    inst = {"instance_id": "test/square_10", "model": "Hubbard", "lattice": "square", "n_sites": 10, "boundary": "P",
+            "params": {"Nf": 3, "U": 0, "t2": -0.25}}
+    e0, ref = ground_energy(Hm.build(inst).hamiltonian), 2 * levels(3, 1, -0.25)[:3].sum()
+    assert abs(e0 - ref) < 1e-9, (e0, ref)
+    inst["params"] = {"Nf": 2, "U": 8}
+    e1, ref1 = ground_energy(Hm.build(inst).hamiltonian), ed(10, Hm.square_cluster(inst)[1], 2, 8.0)
+    assert abs(e1 - ref1) < 1e-9, (e1, ref1)
+    big = {"instance_id": "Hubbard/square_288_P_120_6", "model": "Hubbard", "lattice": "square", "n_sites": 288,
+           "boundary": "P", "params": {"Nf": 120, "U": 6}}
+    n, nn, nnn = Hm.square_cluster(big)
+    r = S.fermi_sea_reference(big)
+    ref2 = 2 * levels(12, 12)[:120].sum()
+    assert (n, len(nn), len(nnn)) == (288, 576, 576) and abs(r["E_kin_FS"] - ref2) < 1e-9, (len(nn), r, ref2)
+    print(f"  Hubbard 10-site tilted torus: U=0 {e0:.12f}, U=8 {e1:.12f} as the references; 288 sites E_kin {ref2:.9f}")
+
+
 def nk_free_fermions_tprime_pa():
     from qrec_verify import hamiltonians as Hm
     for axes in (("P", "A"), ("A", "P"), ("P", "P")):
@@ -1301,7 +1345,8 @@ NETKET_TESTS = [nk_chem_large, nk_impurity, nk_impurity_small_tenpy, nk_impurity
                 nk_frustrated_netket_order, nk_frustrated_ed, nk_frustrated_known_state, nk_frustrated_mc_vs_fullsum,
                 nk_triangular_netket_order, nk_triangular_ed, nk_triangular_stripe, nk_triangular_mc_vs_fullsum,
                 nk_grid_order, nk_j1j2_ed, nk_free_fermions_tprime_pa, nk_einf_trace,
-                nk_zero_variance, nk_mc_vs_fullsum_spin, nk_mc_vs_fullsum_fermion, nk_conserving_operator_matches, nk_hubbard_ed]
+                nk_zero_variance, nk_mc_vs_fullsum_spin, nk_mc_vs_fullsum_fermion, nk_conserving_operator_matches, nk_hubbard_ed,
+                nk_hubbard_tilted]
 
 
 BIG_EXACT = ["Heisenberg/pyrochlore-2x2x2_32_P"]     # exact rows checked with tests/ed_sz.py (--big)

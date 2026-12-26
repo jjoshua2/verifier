@@ -8,6 +8,15 @@ import pytest
 import run_pair
 
 
+def test_upstream_warning_is_specific_to_sampled_lattices():
+    f = run_pair.upstream_caveat
+    assert "burn-in" in f(dict(model="Hubbard"), None, "3.22.4")
+    assert f(dict(model="TFIsing"), None, "3.23.0") is None
+    assert f(dict(model="Hchain", params=dict(basis="none")), None, "3.22.4") is None
+    assert f(dict(model="HEG2D"), None, "3.22.4") is None
+    assert f(dict(model="Heisenberg"), "state.h5", "3.22.4") is None
+
+
 def fixture(d):
     (d / "instance.json").write_text(json.dumps(dict(
         instance_id="Hubbard/square_9_P_1_4", model="Hubbard", lattice="square", n_sites=9,

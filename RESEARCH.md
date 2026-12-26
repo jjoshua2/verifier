@@ -37,6 +37,28 @@ For an inexpensive screen, use `op_verify.py score` with a small `--min-samples`
 budget and still be labelled `screen`. The research combiner refuses short cards even in pairs.
 Use the full runner on a frozen checkpoint with fresh seeds after choosing a winner.
 
+## Interpreting a repeat measurement (research-stable 2)
+
+For an expensive spin state, `score --second --spin-chains 16` keeps the default 4,096
+warm-up sweeps on each of 16 chains unless you also override `--spin-burn`. It can expose
+drift after a short historical warm-up. Fewer starts can miss sectors, so the verifier
+marks this as a screen even with 65,536 draws. Pair requires the standard chain counts.
+The lattice scorer checks the number of sweeps it actually receives before counting them.
+The separate upstream rehearsal records a warning on the affected NetKet pin.
+
+An exact reference and two zero-error estimates may differ by a few floating-point steps.
+In this case the lower-energy sanity check allows 16 units in the last place of the
+reference total. It preserves the estimates and reports the gap and allowance in
+`exact_check`. With any nonzero combined uncertainty the original three-sigma test applies.
+This allowance cannot turn an exact solution into a record.
+
+For the 288-site periodic Hubbard entries, the sampled scorer includes
+[the tilted cluster patch](https://github.com/jjoshua2/open-problems/blob/11b6957fb0d763915cf98353b22322cf51a18628/research/hubbard-tilted/verifier-tilted-hubbard.patch).
+Site order follows `tj.tilted_square(12, 12)`. It is a periodic square torus with
+edges (12, 12) and (−12, 12). Do not reshape it into a rectangular lattice.
+Run `nk_hubbard_tilted` in `tests/test_physics.py` to check the bond counts, free
+levels and small-cell interacting spectrum. The MPS route is unchanged.
+
 ## Compare a fast evaluator with the packaged state
 
 ```bash

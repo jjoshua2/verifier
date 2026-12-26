@@ -15,6 +15,15 @@ from qrec_verify import research as R
 HERE = Path(__file__).resolve().parent
 
 
+def upstream_caveat(inst, mps, netket):
+    if mps or inst["model"] in R.I.HEG_MODELS or R.MOL.is_continuum_hydrogen(inst):
+        return None
+    if netket == "3.22.4":
+        return ("The pinned upstream sampler can skip lattice burn-in with NetKet 3.22.4. "
+                "A pass here only reproduces upstream. Check the same state with research-stable.")
+    return None
+
+
 def main(argv=None, *, scorer=HERE, upstream=False):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--instance-file", required=True)
@@ -74,6 +83,11 @@ def main(argv=None, *, scorer=HERE, upstream=False):
                 instance_file=a.instance_file, reference_file=a.configs,
                 reference_sha256=R.file_digest(a.configs) if a.configs else None,
                 mode="local upstream" if upstream else "research", max_hours=a.max_hours)
+    if upstream:
+        caveat = upstream_caveat(inst, a.mps, meta["dependencies"]["netket"])
+        if caveat:
+            plan["sampling_warning"] = caveat
+            print(caveat, file=sys.stderr)
     (a.dir / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
 
     def run(label, cmd, args):
@@ -134,6 +148,10 @@ def main(argv=None, *, scorer=HERE, upstream=False):
                    sigma_per_site=result.get("sigma_per_site"), agreement_sigmas=result.get("agreement_sigmas"),
                    warnings=[[g["name"] for g in c.get("gates", []) + c.get("physics_gates", [])
                               if g.get("status") == "warn"] for c in cards])
+    if "sampling_warning" in plan:
+        summary["sampling_warning"] = plan["sampling_warning"]
+    if "exact_check" in result:
+        summary["exact_check"] = result["exact_check"]
     text = json.dumps(summary, indent=2)
     (a.dir / "summary.json").write_text(text + "\n")
     print(text)

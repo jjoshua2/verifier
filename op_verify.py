@@ -182,8 +182,16 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
                                for r in inst["rows"] if r.get("bound_type") in ("projected", "extrapolated")
                                and not r.get("defect") and out["energy_total"] < r["energy"]]
     ex = I.exact_record(inst)
-    if ex is not None and out["energy_total"] < ex["energy"] - 3 * math.hypot(out["sigma_total"], ex.get("sigma") or 0.0):
-        problems.append("below the exact energy: a bug, not a result")
+    if ex is not None:
+        ref = float(ex["energy"])
+        se = math.hypot(out["sigma_total"], ex.get("sigma") or 0.0)
+        # Two diagonalizations of the same 256x256 matrix can differ by a
+        # handful of floating-point steps. Keep the raw energy and gap.
+        margin = 3 * se if se else 16 * math.ulp(ref)
+        out["exact_check"] = dict(reference_total=ref, difference_total=out["energy_total"] - ref,
+                                  allowance_total=margin, rule="3 sigma" if se else "16 ulp")
+        if out["energy_total"] < ref - margin:
+            problems.append("below the exact energy: a bug, not a result")
     out["problems"] = problems
     out["verified"] = not problems
     out["claim_ready"] = not problems and (not out["below_estimates"] or out["second_sampler"])
@@ -243,6 +251,8 @@ def main(argv=None):
             p.add_argument("--second", action="store_true",
                            help="the second measurement: another sampler and another local-energy code (DESIGN.md)")
             p.add_argument("--spin-burn", type=int, help="spin sweeps for a screen (below 4096 cannot verify)")
+            p.add_argument("--spin-chains", type=int,
+                           help="diagnostic only: change chain count for --second on a spin lattice")
             p.add_argument("--heg-burnin-refresh", action="store_true",
                            help="(opt-in HEG only) exact whole-cell Metropolis redraw between Gaussian burn-in blocks")
         if name == "ed-gate":
@@ -472,6 +482,8 @@ def main(argv=None):
     # score
     if a.spin_burn is not None and (not SC.is_spin(inst) or a.spin_burn < 1):
         ap.error("--spin-burn requires a spin model and a positive number of sweeps")
+    if a.spin_chains is not None and (not SC.is_spin(inst) or not a.second or a.spin_chains < 2):
+        ap.error("--spin-chains requires --second on a spin model and at least two chains")
     if a.heg_burnin_refresh and inst["model"] not in I.HEG_MODELS:
         ap.error("--heg-burnin-refresh is only supported for HEG2D and HEG3D")
     from qrec_verify import progress
@@ -502,7 +514,7 @@ def main(argv=None):
     card = SC.evaluate(inst, model, variables, seed=a.seed, max_hours=a.max_hours, kernel=kernel,
                        chunk_size=a.chunk_size, state_id=str(pathlib.Path(a.params or a.state)),
                        min_samples=a.min_samples, sigma_target=a.sigma_target, second=a.second,
-                       spin_burn=a.spin_burn)
+                       spin_burn=a.spin_burn, spin_chains=a.spin_chains)
     card["seed"] = a.seed
     R.stamp(inst, card, meta)
     card["state_spec"] = a.state
@@ -515,7 +527,7 @@ def main(argv=None):
     if a.out:
         pathlib.Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         pathlib.Path(a.out).write_text(out)
-    print(f"[score] E/site {card['energy_per_site']:.8f} +- {card['sigma_per_site']:.2g}, status {card['status']}, "
+    print(f"[score] {card['evidence']} E/site {card['energy_per_site']:.8f} +- {card['sigma_per_site']:.2g}, status {card['status']}, "
           f"qualified {card['qualified']}, {card['n_samples']} samples, {card['wall_s'] / 3600:.2f} h", flush=True)
     return 0 if card["qualified"] else 3
 

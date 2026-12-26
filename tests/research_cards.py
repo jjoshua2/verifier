@@ -11,6 +11,7 @@ def card(inst, fields, *, mps=False):
         c.update(kind="mps", method="exact MPS contraction", deterministic=True)
     c.update(fields)
     if not mps:
-        c.update(n_burn=R.burn_floor(inst, c["variant"]), n_chains=64, n_steps=R.budget(inst)//64)
+        chains = R.standard_chains(inst, c["variant"])[0]
+        c.update(n_burn=R.burn_floor(inst, c["variant"]), n_chains=chains, n_steps=R.budget(inst)//chains)
     R.stamp(inst, c, meta)
     return c
