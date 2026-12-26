@@ -223,6 +223,16 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version=VERSION)
     sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("probe", help="quick diagnostic on fixed inputs, never a measurement")
+    p.add_argument("--instance-file", required=True)
+    mode = p.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--state")
+    mode.add_argument("--mps")
+    p.add_argument("--params")
+    p.add_argument("--kernel")
+    p.add_argument("--host-chunk", type=int)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--out")
     for name in ("info", "neel-check", "fermi-sea", "hf-check"):
         sub.add_parser(name).add_argument("--instance-file", required=True)
     for name in ("score", "ed-gate", "logpsi-check", "compare-evaluators"):
@@ -296,6 +306,19 @@ def main(argv=None):
         ap.error("--max-hours must be finite and positive")
     inst = load_instance(a.instance_file)
     div = I.per_site_divisor(inst)
+
+    if a.cmd == "probe":
+        from qrec_verify import probe
+        if a.mps and (a.params or a.kernel or a.host_chunk):
+            ap.error("probe --mps does not take state arguments")
+        if a.out:
+            pathlib.Path(a.out).resolve().parent.mkdir(parents=True, exist_ok=True)
+        result = probe.run(inst, a)
+        text = SC.to_json(result)
+        if a.out:
+            pathlib.Path(a.out).write_text(text + "\n")
+        print(text)
+        return 0 if result["pass"] else 1
 
     if a.cmd == "combine":
         cards = [json.loads(pathlib.Path(f).read_text()) for f in a.scores]

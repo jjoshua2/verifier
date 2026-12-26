@@ -24,6 +24,41 @@ def upstream_caveat(inst, mps, netket):
     return None
 
 
+def check_score(inst, card, seed, label, mps, meta, upstream):
+    """Check a completed run without conditioning on the energy or the target."""
+    if not isinstance(card, dict):
+        return ["expected a scorecard object"]
+    problems = []
+    if not (card.get("instance_id") == inst["instance_id"] and card.get("state_hash")
+            and type(card.get("seed")) is int and card.get("seed") == seed
+            and ((mps and card.get("kind") == "mps") or
+                 (not mps and card.get("kind") != "mps" and card.get("variant") == label))):
+        problems.append("score does not match the planned instance, seed or measurement type")
+    if not R.valid_estimate(card):
+        problems.append("invalid energy or uncertainty")
+    if not (card.get("qualified") is True and card.get("status") in ("pass", "warn")
+            and R.full_budget(inst, card)):
+        problems.append("incomplete or unqualified score")
+    if not upstream:
+        if card.get("research") != meta:
+            problems.append("score provenance differs from the plan")
+        problems.extend(R.audit_card(inst, card, label))
+    return problems
+
+
+def failed_checks(card):
+    names = []
+    for key in ("gates", "physics_gates", "kernel_checks"):
+        group = card.get(key)
+        if isinstance(group, list):
+            for g in group:
+                if isinstance(g, dict) and (g.get("status") == "fail" or g.get("pass") is False):
+                    names.append(g.get("name") or g.get("when") or key)
+    if isinstance(card.get("repeat_check"), dict) and card["repeat_check"].get("pass") is False:
+        names.append("repeat")
+    return names
+
+
 def main(argv=None, *, scorer=HERE, upstream=False):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--instance-file", required=True)
@@ -97,11 +132,16 @@ def main(argv=None, *, scorer=HERE, upstream=False):
             rc = subprocess.call(command, stdout=log, stderr=subprocess.STDOUT)
         return rc
 
-    def abort(label, code, reason):
+    def abort(label, code, reason, *, card=None):
         # A killed scorer may leave only a plan, a partial log and progress.
         # Preserve the attempt explicitly. Never manufacture a score or retry.
         summary = dict(mode=plan["mode"], passed=False, failed_stage=label, returncode=code,
-                       problems=[reason], log=label + ".log")
+                       problems=reason if isinstance(reason, list) else [reason], log=label + ".log")
+        if label == "first":
+            summary["second_skipped"] = True
+        if isinstance(card, dict):
+            summary.update(score=label + ".json", failed_checks=failed_checks(card),
+                           stop=card.get("stop"), n_samples=card.get("n_samples"))
         if "sampling_warning" in plan:
             summary["sampling_warning"] = plan["sampling_warning"]
         progress = a.dir / (label + ".progress")
@@ -130,6 +170,15 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         rc = run(label, a.cmd, args)
         if rc not in (0, 3) or not path.is_file():
             return abort(label, rc, f"{label} did not produce a usable score")
+        # Once the pair cannot pass, preserve the evidence and avoid spending
+        # the second budget. Never stop on a poor energy or a warning alone.
+        try:
+            card = json.loads(path.read_text())
+            issues = check_score(inst, card, seed, label, a.mps, meta, upstream)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError) as exc:
+            return abort(label, rc, f"unreadable {label} score: {exc}")
+        if rc or issues:
+            return abort(label, rc, issues or [f"scorer rejected the {label} measurement"], card=card)
         paths.append(path)
 
     entry = a.dir / "entry.json"
@@ -144,10 +193,7 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     # Also check the unmodified upstream result independently of its exit code.
     problems = list(result["problems"])
     for i, c in enumerate(cards):
-        if not (c.get("qualified") is True and c.get("instance_id") == inst["instance_id"]
-                and c.get("state_hash") and c.get("seed") == seeds[i] and R.full_budget(inst, c)
-                and (a.mps or c.get("variant") == ("first", "second")[i])):
-            problems.append(f"score {i+1} is incomplete or unqualified")
+        problems.extend(check_score(inst, c, seeds[i], ("first", "second")[i], a.mps, meta, upstream))
     if not result.get("claim_ready"):
         problems.append("claim_ready is false")
     if cards[0].get("verifier") != cards[1].get("verifier"):
@@ -155,20 +201,21 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     current = R.provenance(json.loads(Path(a.instance_file).read_text()), a)
     if any(v != current.get(k) for k, v in meta.items() if k != "verifier_commit"):
         problems.append("inputs or runtime changed")
-    if not upstream and any(c.get("research") != meta for c in cards):
-        problems.append("score provenance does not match the preselected inputs")
     if a.configs and plan["reference_sha256"] != R.file_digest(a.configs):
         problems.append("reference changed")
-    for card in [*cards, result]:
-        if not R.valid_estimate(card):
-            problems.append("invalid energy or uncertainty")
-            break
+    if not R.valid_estimate(result):
+        problems.append("invalid combined energy or uncertainty")
     summary = dict(mode=plan["mode"], passed=not rc and result["verified"] and not problems,
                    problems=problems, energy_per_site=result.get("energy_per_site"),
                    sigma_per_site=result.get("sigma_per_site"), agreement_sigmas=result.get("agreement_sigmas"),
                    warnings=[[g["name"] for g in c.get("gates", []) + c.get("physics_gates", [])
                               if g.get("status") == "warn"] for c in cards])
     summary["unreliable_sigma_seeds"] = [c.get("seed") for c in cards if R.unreliable_sigma(c)]
+    summary["burn_cap_seeds"] = [c["seed"] for c in cards if c.get("burn_cap_reached")]
+    summary["skipped_kernel_check_seeds"] = [
+        c["seed"] for c in cards if any(g.get("skipped") for g in c.get("kernel_checks", []))]
+    if a.mps:
+        summary["sampling_cross_check_draws"] = [c.get("n_samples") or 0 for c in cards]
     summary["nonfinite_fields_by_sampler"] = [c.get("nonfinite_fields", {}) for c in cards]
     if "sampling_warning" in plan:
         summary["sampling_warning"] = plan["sampling_warning"]

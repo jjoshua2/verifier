@@ -361,6 +361,31 @@ def _grade(value: float, pass_ok: bool, warn_ok: bool) -> str:
     return "pass" if pass_ok else "warn" if warn_ok else "fail"
 
 
+def _sampler_gates(logabs, acc, th, vals, gates):
+    """Mobility and mode coverage do not require a nonzero energy variance."""
+    if acc is not None:
+        ac = acceptance(acc)
+        vals.update(ac)
+        if ac["chains_frozen_last_quarter"] > 0 or ac["acceptance_mean"] <= th.acc_min:
+            st = "fail"
+        elif not (ac["acceptance_last_over_first"] >= th.acc_decay_warn):
+            st = "warn"
+        else:
+            st = "pass"
+        gates.append(Gate("acceptance", st, f"mean {ac['acceptance_mean']:.4f}, chain min "
+                          f"{ac['acceptance_chain_min']:.4f}, last/first {ac['acceptance_last_over_first']:.2f}, "
+                          f"frozen chains {ac['chains_frozen_last_quarter']}"))
+
+    if logabs is not None:
+        mo = modes(logabs)
+        vals.update(mo)
+        w, dl = mo["mode_weight"], mo["high_chain_delta_logabs"]
+        st = ("fail" if (w > th.mode_weight and dl >= th.mode_delta_fail) else
+              "warn" if w > th.mode_weight else "pass")
+        gates.append(Gate("modes", st, f"high-log|psi| chains {mo['high_chain_fraction']:.3f} at "
+                          f"+{dl:.2f}, weight {w:.3g}"))
+
+
 def diagnose(e_loc, logabs=None, acc=None, *, per_site_divisor: float = 1.0,
              sigma_target_per_site: float | None = None, zero_mean=None,
              th: Thresholds = Thresholds()) -> Diagnosis:
@@ -385,19 +410,26 @@ def diagnose(e_loc, logabs=None, acc=None, *, per_site_divisor: float = 1.0,
         gates.append(Gate("zero_mean", "pass" if ok else "warn",
                           f"Hermitian sampler control {mu / per_site_divisor:+.2e} per site, {detail}"))
 
+    gates.append(Gate("chains", "pass" if m >= th.min_chains_pass else
+                      "warn" if m >= th.min_chains_warn else "fail", f"M = {m}"))
+
     spread = float(np.ptp(x))
     if spread <= 1e-10 * max(1.0, abs(float(x.mean()))):
-        # Zero-variance state: the local energy is the same on every sample, so the state is an
-        # eigenstate on its support and the mean is exact; mixing statistics are undefined.
-        gates.append(Gate("eigenstate", "pass", f"local energy constant to {spread:.1e}"))
+        # A trapped sampler can also see a constant local energy. Only skip
+        # diagnostics that need energy fluctuations. Keep the legacy gate name.
+        gates.append(Gate("eigenstate", "pass", f"sampled local energy constant to {spread:.1e}"))
+        if logabs is not None and np.ptp(as_chains(logabs)) > 0:
+            rl = rhat(logabs)
+            vals.update({f"logabs_{k}": v for k, v in rl.items()})
+            rmax = rl["rhat"]
+            gates.append(Gate("rhat", _grade(rmax, rmax <= th.rhat_pass, rmax <= th.rhat_warn),
+                              f"max split R-hat (log|psi|) = {rmax:.4f}"))
+        _sampler_gates(logabs, acc, th, vals, gates)
         if sigma_target_per_site is not None:
             gates.append(Gate("precision", "pass", "sigma 0"))
         return Diagnosis(n_chains=m, n_steps=n, n_samples=m * n, mean=float(x.mean()), sigma=0.0,
                          variance=0.0, per_site_divisor=per_site_divisor,
                          values=dict(vals, local_energy_spread=spread), gates=gates)
-
-    gates.append(Gate("chains", "pass" if m >= th.min_chains_pass else
-                      "warn" if m >= th.min_chains_warn else "fail", f"M = {m}"))
 
     r = rhat(x)
     vals.update({f"e_{k}": v for k, v in r.items()})
@@ -439,6 +471,14 @@ def diagnose(e_loc, logabs=None, acc=None, *, per_site_divisor: float = 1.0,
     gates.append(Gate("thermalisation", st, f"Geweke z {gz:+.2f}, halves z {hz:+.2f}, "
                       f"MSER cut {ms['cut_fraction']:.1%} (z {ms['cut_z']:+.2f})"))
 
+    # Retain the most influential observation, without trimming or modifying
+    # the score. The fraction uses the same centered sum as the sample variance.
+    residual = x - x.mean()
+    largest = np.unravel_index(np.abs(residual).argmax(), x.shape)
+    squares = np.sum(np.square(residual))
+    vals.update(largest_draw_chain=int(largest[0]), largest_draw_step=int(largest[1]),
+                largest_draw_total=float(x[largest]),
+                largest_draw_variance_share=float(residual[largest] ** 2 / squares))
     t = tails(x)
     vals.update(t)
     a = t["alpha"]
@@ -447,27 +487,7 @@ def diagnose(e_loc, logabs=None, acc=None, *, per_site_divisor: float = 1.0,
                       f"Hill tail index {a:.2f} (sqrt-n {t['alpha_sqrt_n']:.2f}, 0.1% {t['alpha_0p1pct']:.2f})"
                       + (", possible heavy tails, sigma unreliable" if a < th.alpha_fail else "")))
 
-    if acc is not None:
-        ac = acceptance(acc)
-        vals.update(ac)
-        if ac["chains_frozen_last_quarter"] > 0 or ac["acceptance_mean"] <= th.acc_min:
-            st = "fail"
-        elif not (ac["acceptance_last_over_first"] >= th.acc_decay_warn):
-            st = "warn"
-        else:
-            st = "pass"
-        gates.append(Gate("acceptance", st, f"mean {ac['acceptance_mean']:.4f}, chain min "
-                          f"{ac['acceptance_chain_min']:.4f}, last/first {ac['acceptance_last_over_first']:.2f}, "
-                          f"frozen chains {ac['chains_frozen_last_quarter']}"))
-
-    if logabs is not None:
-        mo = modes(logabs)
-        vals.update(mo)
-        w, dl = mo["mode_weight"], mo["high_chain_delta_logabs"]
-        st = ("fail" if (w > th.mode_weight and dl >= th.mode_delta_fail) else
-              "warn" if w > th.mode_weight else "pass")
-        gates.append(Gate("modes", st, f"high-log|psi| chains {mo['high_chain_fraction']:.3f} at "
-                          f"+{dl:.2f}, weight {w:.3g}"))
+    _sampler_gates(logabs, acc, th, vals, gates)
 
     if sigma_target_per_site is not None:
         sp = s["sigma"] / per_site_divisor

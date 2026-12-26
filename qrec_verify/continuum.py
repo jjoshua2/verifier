@@ -386,7 +386,8 @@ def state_gates(lp: Callable, cell: Cell, x: np.ndarray, tol: float = 1e-6, seed
         y = x.reshape(len(x), n, dim).copy()
         y[:, [i, j]] = y[:, [j, i]]
         d = np.asarray(lp(y.reshape(len(x), -1))) - base
-        worst = max(worst, float(np.max(np.abs(np.real(d)))), float(np.max(np.abs(_wrap_angle(np.imag(d) - np.pi)))))
+        worst = float(np.max([worst, np.max(np.abs(np.real(d))),
+                              np.max(np.abs(_wrap_angle(np.imag(d) - np.pi)))]))
     gates.append({"name": "antisymmetry", "value": worst, "pass": bool(np.isfinite(worst) and worst <= tol),
                   "detail": f"log psi after swapping two electrons of the same spin = log psi + i pi ({len(swaps)} pairs)"})
     worst = 0.0
@@ -395,7 +396,8 @@ def state_gates(lp: Callable, cell: Cell, x: np.ndarray, tol: float = 1e-6, seed
         y[:, 0] += cell.A[k]
         d = np.asarray(lp(y.reshape(len(x), -1))) - base
         want = float(cell.ks @ cell.A[k])
-        worst = max(worst, float(np.max(np.abs(np.real(d)))), float(np.max(np.abs(_wrap_angle(np.imag(d) - want)))))
+        worst = float(np.max([worst, np.max(np.abs(np.real(d))),
+                              np.max(np.abs(_wrap_angle(np.imag(d) - want)))]))
     gates.append({"name": "twist", "value": worst, "pass": bool(worst <= tol),
                   "detail": "log psi after moving one electron by a cell vector A_k = log psi + i k_s . A_k"})
     return gates
@@ -742,7 +744,8 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         both = np.concatenate([new_x, rep_x])
         d = np.asarray(jnp.real(lp(jnp.asarray(both)))) - np.concatenate([new_l, rep_l])
         rep_n += len(d)
-        rep_worst = max(rep_worst, float(np.max(np.abs(d) / np.maximum(1.0, np.abs(np.concatenate([new_l, rep_l]))))))
+        scale = np.maximum(1.0, np.abs(np.concatenate([new_l, rep_l])))
+        rep_worst = float(np.maximum(rep_worst, np.max(np.abs(d) / scale)))
         rep_x = np.concatenate([rep_x, new_x])[-REPEAT_CHECK["keep"]:]
         rep_l = np.concatenate([rep_l, new_l])[-REPEAT_CHECK["keep"]:]
         if not rep_worst <= REPEAT_CHECK["tol"]:

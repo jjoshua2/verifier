@@ -74,7 +74,7 @@ def test_report_heavy_tails_without_overriding_the_gate():
     b.update(values={"alpha": 2.0})
     out = OV.combine(HUB, a, b)
     assert out["verified"] and out["unreliable_sigma_seeds"] == [a["seed"]]
-    b["gates"] = [{"name": "tails", "status": "warn", "detail": "sigma unreliable"}]
+    b["gates"].append({"name": "tails", "status": "warn", "detail": "sigma unreliable"})
     assert R.unreliable_sigma(b)
 
 
@@ -114,7 +114,7 @@ def test_repeated_sampler_cannot_make_a_research_claim(variant):
 @pytest.mark.parametrize("marker", [{"evaluator": "C++ kernel for log|psi|"},
                                    {"compression_kernel": {}}, {"kernel_check": {"samples": 32}}])
 def test_accelerated_heg_metadata_is_not_a_standard_pair(marker):
-    inst = dict(HUB, model="HEG2D", n_sites=21, lattice="square", params={"N_up": 21, "N_down": 0, "rs": 40})
+    inst = dict(HUB, model="HEG2D", n_sites=21, lattice="square", params={"N_up": 21, "N_dn": 0, "rs": 40})
     a, b = [card(inst, dict(seed=i, variant=v, energy_per_site=-.0245, sigma_per_site=1e-6,
                            qualified=True, state_hash="h", status="pass"))
             for i, v in enumerate(("first", "second"))]
@@ -287,3 +287,36 @@ def test_single_card_never_beats_exact(ulps, below):
     assert result["exact_check"] == a["exact_check"]
     assert a["z_vs_record"] is None and result["z_info"] is None
     json.dumps([a["exact_check"], result], allow_nan=False)
+
+
+def test_cannot_drop_or_contradict_full_run_evidence():
+    a, b = pair()
+    for field in ("gates", "repeat_check", "kernel_checks", "energy_total", "sigma_total"):
+        damaged = deepcopy(a)
+        del damaged[field]
+        assert not OV.combine(HUB, damaged, b)["verified"], field
+    for kw in (dict(gates=None), dict(kernel_checks=[None]), dict(repeat_check=[]),
+               dict(energy_total=10.), dict(sigma_total=.3)):
+        assert not OV.combine(HUB, dict(a, **kw), b)["verified"]
+
+
+def test_heg_adaptive_burn_and_move_evidence():
+    inst = dict(HUB, model="HEG2D", n_sites=21, params={"N_up": 21, "N_dn": 0, "rs": 40})
+    a, b = [card(inst, dict(seed=i, variant=v, energy_per_site=-.0245, sigma_per_site=1e-6,
+                           qualified=True, state_hash="h", status="pass"))
+            for i, v in enumerate(("first", "second"))]
+    assert OV.combine(inst, a, b)["verified"]
+    for kw in (dict(moves="all"), dict(step_bohr=0), dict(step_bohr=.0001), dict(physics_gates=[])):
+        assert not OV.combine(inst, a, dict(b, **kw))["verified"]
+    # A sufficiently long run reaching the cap still qualifies, with a warning in the pair summary.
+    b.update(step_bohr=.0001, n_burn=10*b["n_burn"], burn_cap_reached=True)
+    assert OV.combine(inst, a, b)["verified"]
+
+
+def test_influential_draw_is_located_without_trimming():
+    x = np.random.default_rng(3).standard_normal((32, 512))
+    x[9, 17] = 300.
+    d = stats.diagnose(x)
+    assert d.mean == x.mean() and d.values["largest_draw_total"] == 300.
+    assert (d.values["largest_draw_chain"], d.values["largest_draw_step"]) == (9, 17)
+    assert .8 < d.values["largest_draw_variance_share"] < .9

@@ -343,7 +343,8 @@ def state_gates(lp: Callable, mol: Molecule, x: np.ndarray, seed: int = 0, tol: 
         y = x.reshape(len(x), n, 3).copy()
         y[:, [i, j]] = y[:, [j, i]]
         d = np.asarray(lp(y.reshape(len(x), -1))) - base
-        worst = max(worst, float(np.max(np.abs(np.real(d)))), float(np.max(np.abs(_wrap_angle(np.imag(d) - np.pi)))))
+        worst = float(np.max([worst, np.max(np.abs(np.real(d))),
+                              np.max(np.abs(_wrap_angle(np.imag(d) - np.pi)))]))
     gates.append({"name": "antisymmetry", "value": worst, "pass": bool(np.isfinite(worst) and worst <= tol),
                   "detail": f"log psi after swapping two electrons of the same spin = log psi + i pi ({len(pairs)} pairs)"})
     centre = mol.atoms.mean(axis=0)

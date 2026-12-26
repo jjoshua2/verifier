@@ -1,0 +1,150 @@
+"""Low-cost screening on fixed inputs. Never create an energy estimate or scorecard."""
+from pathlib import Path
+import time
+
+import numpy as np
+
+from . import continuum as CT, external as EX, hamiltonians as Hm, instance as I
+from . import measure as Me, molecule as MOL, research as R, score as SC
+
+N = 8
+
+
+def _mps(inst, path, out):
+    from . import mps
+    state = mps.load(path, inst)
+    op = mps.build_mpo(inst, state.order)
+    # The dense estimate is only a planning aid. Charge blocks can cost much less.
+    cost = mps.cost_estimate(state.bond_dims, op.bond_dims, mps.BASES[state.basis],
+                             16 if state.dtype == "complex128" else 8)
+    out.update(route="mps", checkpoint_sha256=state.sha256, chi_max=state.chi_max, dense_cost=cost,
+               scope="file layout, site count, basis and MPO construction only")
+    out["checks"].append({"name": "format", "pass": True})
+
+
+def _basis(inst, spec, out):
+    from . import chem, chem_large
+    params = chem.params(inst)
+    mol, _ = chem_large.preflight(inst)
+    n = int(mol.nao)
+    if params["n_up"] != params["n_dn"]:
+        raise ValueError("the Gaussian scorer requires equal spin counts")
+    out.update(route="Gaussian hydrogen", n_orbitals=n, factorised=n > chem.MAX_ORBITALS)
+    kind, path = EX.parse_spec(spec)
+    if kind != "det":
+        if n > chem.MAX_ORBITALS:
+            raise ValueError("factorised integrals require the determinant route")
+        return False
+    # Avoid _load_det here. It constructs all integrals before the shape check.
+    phi = chem_large.load_det_state(path, inst)
+    for spin in ("dn", "up"):
+        a = phi["phi_" + spin]
+        cols = params["n_" + spin]
+        if a.shape != (n, cols) or not np.isfinite(a).all() or np.linalg.matrix_rank(a) != cols:
+            raise ValueError(f"expected finite, full-rank phi_{spin} of shape {(n, cols)}")
+    out.update(scope="basis, overlap and determinant matrices only, no integrals or sampling",
+               checkpoint_sha256=R.file_digest(path))
+    out["checks"].append({"name": "determinants", "pass": True})
+    return True
+
+
+def _inputs(inst, seed):
+    import jax
+    rng = np.random.default_rng(seed)
+    if inst["model"] in I.HEG_MODELS:
+        cell = CT.cell_from_instance(inst)
+        x = (rng.random((N, cell.n, cell.dim)) @ cell.A).reshape(N, -1)
+        return x, cell
+    if MOL.is_continuum_hydrogen(inst):
+        mol = MOL.molecule_of(inst)
+        return MOL.start_positions(rng, mol, N, MOL.MOLECULE["start_width"]), mol
+    key = jax.random.PRNGKey(seed)
+    if inst["model"] in ("Hchain", "Hsheet"):
+        from . import chem
+        p = chem.params(inst)
+        hi = chem.hilbert(chem.n_orbitals(inst), p["n_up"], p["n_dn"])
+        return np.asarray(hi.random_state(key, N)), None
+    system = Hm.build(inst)
+    if inst["model"] == "tJ":
+        from . import tj
+        x = tj.random_configurations(key, system.n_sites, system.meta["n_up"], system.meta["n_dn"], N)
+    else:
+        x = system.hilbert.random_state(key, N)
+    return np.asarray(x), system
+
+
+def _sampled(inst, st, seed, out):
+    import jax
+    x, system = _inputs(inst, seed)
+    lp = jax.jit(CT.logpsi_fn(st.model, st.variables))
+    first = np.asarray(lp(x))
+    if first.shape != (N,):
+        raise ValueError("expected one log amplitude per input")
+    # A node is allowed. An entirely nodal batch supplies no usable check.
+    valid = np.isfinite(first)
+    nodes = np.isneginf(first.real) & np.isfinite(first.imag)
+    out.update(n_inputs=N, n_finite=int(valid.sum()), state_hash=Me.state_hash(st.variables),
+               route=inst["model"], scope="fixed inputs, repeatability and the checks listed below")
+    if not (valid | nodes).all():
+        raise ValueError("invalid log amplitude or phase")
+    if not valid.any():
+        raise ValueError("no support on these inputs, inconclusive for sparse states")
+    # Reverse the batch and compare in the original order, including the node mask.
+    again = np.asarray(lp(x[::-1].copy()))[::-1]
+    same = (again.shape == first.shape and np.isfinite(again[valid]).all()
+            and np.isneginf(again.real[nodes]).all() and np.isfinite(again.imag[nodes]).all())
+    if same:
+        delta = again[valid] - first[valid]
+        tol = SC.REPEAT_CHECK["tol"]
+        same = (np.all(np.abs(delta.real) <= tol * np.maximum(1., np.abs(first[valid].real)))
+                and np.all(np.abs(np.angle(np.exp(1j * delta.imag))) <= tol))
+    out["checks"].append({"name": "repeat", "pass": bool(same)})
+    if not same:
+        return
+    x = x[valid]
+    if inst["model"] in I.HEG_MODELS:
+        out["checks"].extend(CT.state_gates(lp, system, x, seed=seed))
+    elif MOL.is_continuum_hydrogen(inst):
+        out["checks"].extend(MOL.state_gates(lp, system, x, seed=seed))
+    elif system is None:
+        out["scope"] = "basis, overlap and repeated amplitudes, no integrals or local energies"
+    else:
+        # Bound the number of outer rows. Neither this nor a small wavefunction
+        # chunk bounds all allocations inside a Hamiltonian or a model.
+        width = max(1, int(getattr(system.hamiltonian, "max_conn_size", 1) or 1))
+        xs = x[:max(1, (8 << 20) // (width * x.shape[1] * 8))]
+        if st.kernel is None:
+            e = SC.generic_local_energy(system, st.model, st.variables, xs)
+            check = {"name": "generic_local_energy_finite", "n": len(xs),
+                     "pass": bool(e.shape == (len(xs),) and np.isfinite(e).all())}
+        else:
+            check = SC.kernel_check(system, st.model, st.variables, st.kernel, xs)
+            check["name"] = "local_energy_agreement"
+        out["checks"].append(check)
+
+
+def run(inst, args):
+    start = time.perf_counter()
+    out = dict(instance_id=inst["instance_id"], instance_sha256=R.fingerprint(inst),
+               verifier=R.VERSION, diagnostic_only=True, qualified=False, seed=args.seed, checks=[])
+    try:
+        if args.mps:
+            _mps(inst, args.mps, out)
+        elif (inst["model"] in ("Hchain", "Hsheet") and not MOL.is_continuum_hydrogen(inst)
+              and _basis(inst, args.state, out)):
+            pass
+        else:
+            import jax
+            jax.config.update("jax_enable_x64", True)
+            ro = [str(Path(f).resolve().parent) for f in (args.instance_file, args.out) if f]
+            st = EX.load_state(args.state, args.params, inst, kernel=args.kernel, chunk=args.host_chunk, read_only=ro)
+            try:
+                _sampled(inst, st, args.seed, out)
+            finally:
+                st.close()
+    except (ValueError, TypeError, OSError, KeyError, FloatingPointError, RuntimeError, ImportError,
+            np.linalg.LinAlgError) as exc:
+        out["error"] = f"{type(exc).__name__}: {exc}"
+    out["pass"] = "error" not in out and bool(out["checks"]) and all(g["pass"] for g in out["checks"])
+    out["wall_s"] = time.perf_counter() - start
+    return out

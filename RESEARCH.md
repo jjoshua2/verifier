@@ -5,6 +5,77 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
+## Research-stable 2.3
+
+### Before paying for a measurement
+
+For a new architecture, changed checkpoint format or suspected implementation bug, try
+a fixed-input diagnostic. The optional command takes the same state or MPS specification
+as a measurement.
+
+```bash
+python op_verify.py probe --instance-file "$INSTANCE" --state jax:state.py:build \
+  --params params.npz --seed 123 --out probe.json
+python op_verify.py probe --instance-file "$INSTANCE" --mps state.h5 --out layout.json
+```
+
+The probe has no energy estimate. It writes `diagnostic_only: true` and `qualified: false`
+even on success. Inspect the named checks and scope. Use fresh measurement seeds.
+The probe uses the existing isolated state loader for executable models. Python startup,
+compilation and loading can still be slow. Skip this extra process when measuring a known
+implementation if the check would duplicate existing testing.
+
+| Route | What the probe does | What still needs a measurement |
+| --- | --- | --- |
+| Electron gas | Eight uniform inputs, reversed batch, same-spin swaps and boundary phases | Kinetic energy, continuity, compression, warm-up and mode coverage |
+| Continuous hydrogen | Eight starts near the nuclei, repeated amplitudes, exchange and far-field decay | Derivatives, energy, rare events and mixing |
+| Spins, Hubbard, t-J and impurities | Up to eight supported inputs from the instance sector, repeated amplitudes, finite generic local energies or a comparison to a supplied kernel | Full blocks and energy statistics under both samplers |
+| Gaussian hydrogen | Basis and overlap checks. For determinant files, check orbital shape, finiteness and rank without constructing the two-electron integrals. For other supported states, check repeated amplitudes | Full integrals, kernel and sampling |
+| MPS | HDF5 layout, site count, basis, operator construction and dense cost estimate | Actual symmetry blocks, sector, contraction and independent sampling |
+
+Legitimate nodes are allowed. An entirely nodal test batch is inconclusive. A failed probe
+is a reason to investigate, never an energy verdict. For fast implementations always use
+`compare-evaluators` on representative configurations and include local or kinetic energies.
+A successful probe cannot establish that the sampler visits the right configurations.
+
+### What changes during verification
+
+- A constant sampled energy keeps its zero reported uncertainty. The verifier still checks
+  chain count, mobility, mode coverage and the split R-hat of varying log amplitudes. A
+  state with only one supported configuration can fail the mobility check. Use a direct
+  calculation when possible. Constant observed energy alone cannot establish exactness.
+- Invalid swap, twist and repeat errors propagate to a failed check. The lattice reference
+  comparison requires finite, shape-matched vectors. For a fluctuating energy, the card's
+  `values` identify the zero-based `largest_draw_chain` and `largest_draw_step`, its total
+  local energy and its share of the centered sum of squares. No draws are removed.
+- The runner checks each score against the plan immediately. An unqualified or malformed
+  first score leaves the plan, logs, available card and failed summary with `second_skipped`.
+  A warning or an unfavorable energy alone never cancels the second run. A failed second
+  card also leaves a failed summary. The separate upstream runner uses the same stop on
+  unusable output. The upstream scoring code and combining rules remain unchanged.
+- Research combinations check units, gate evidence, per-block checks, repeat evidence,
+  continuum moves and the HEG adaptive burn requirement. Pair summaries list seeds at
+  the HEG cap and skipped kernel checks. For an MPS inspect `sampling_cross_check_draws`.
+  Zero means the cross-check did not run. Read the sampling warning on the card.
+- There are no changes to the sample budgets, burn-in schedule or energy estimators.
+  Complete existing runs at their starting revision. Never mix versions of cards.
+
+To run the new tests, use the full checkout.
+
+```bash
+python -m pytest -q tests/test_probe.py tests/test_pair.py tests/test_research.py tests/test_stats.py
+python tests/check_pair_matrix.py open-problems.json "$INDEX/data/progress.csv"
+```
+
+The matrix uses synthetic cards for the team's entered problem IDs. Each problem exercises
+the sampled route, regardless of how the actual entry was measured. These are tests of
+the combiner. They cannot determine whether a historical measurement was accurate.
+
+To compare a local copy of the QMBL catalog
+with the geometry, basis and fixture checks, run `python tests/check_catalog.py open-problems.json`.
+A discrepancy produces exit code 1. This checks setup only. The 50-site Hubbard square
+remains ambiguous under [issue 9](https://github.com/quantum-many-body-leaderboard/verifier/issues/9).
+
 ## Research-stable 2.2
 
 For sampled states both `run_pair.py` and a manual `combine` require one first and one

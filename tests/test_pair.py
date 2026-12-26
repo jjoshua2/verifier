@@ -87,3 +87,57 @@ def test_hubbard_pair(tmp_path):
     w = np.exp(-0.21)
     exact = (4*w*w - 16*w - 56) / (8 + w*w) / 9
     assert abs(summary["energy_per_site"] - exact) < 4 * summary["sigma_per_site"]
+
+
+@pytest.mark.parametrize("issue", ["failed", "short", "wrong_seed", "wrong_variant", "missing_gate", "wrong_total",
+                                  "truncated", "nonfinite", "wrong_source", "warning", "poor_energy", "clean"])
+def test_first_result_controls_work_only_on_invalidity(tmp_path, monkeypatch, issue):
+    from research_cards import card
+    args = fixture(tmp_path)
+    d = tmp_path / "pair"
+    inst = json.loads((tmp_path / "instance.json").read_text())
+    calls = []
+
+    def run(cmd, **kw):
+        if "logpsi-check" in cmd:
+            return 0
+        label = "second" if "--second" in cmd else "first"
+        calls.append(label)
+        if label == "second":
+            return -9  # reached the second run
+        c = card(inst, dict(seed=35, energy_per_site=1. if issue == "poor_energy" else -1.,
+                            sigma_per_site=.01, state_hash="x", status="pass", qualified=True))
+        c["research"] = json.loads((d / "plan.json").read_text())["provenance"]
+        if issue == "failed":
+            c.update(qualified=False, status="fail", stop="time_cap")
+            c["gates"][1]["status"] = "fail"
+        elif issue == "short":
+            c["n_burn"] = 1
+        elif issue == "wrong_seed":
+            c["seed"] += 1
+        elif issue == "wrong_variant":
+            c["variant"] = "second"
+        elif issue == "missing_gate":
+            c["kernel_checks"].pop()
+        elif issue == "wrong_total":
+            c["energy_total"] *= 2
+        elif issue == "nonfinite":
+            c["sigma_per_site"] = None
+        elif issue == "wrong_source":
+            c["research"]["state_file_sha256"] = "changed"
+        elif issue == "warning":
+            c.update(status="warn")
+            c["gates"][1]["status"] = "warn"
+        (d / "first.json").write_text("{" if issue == "truncated" else json.dumps(c))
+        return 3 if issue == "failed" else 0
+
+    monkeypatch.setattr(run_pair.subprocess, "call", run)
+    assert run_pair.main([*args, "--seeds", "35", "36"]) == 1
+    summary = json.loads((d / "summary.json").read_text())
+    assert not summary["passed"] and (d / "first.json").exists()
+    if issue in ("warning", "poor_energy", "clean"):
+        assert calls == ["first", "second"] and summary["failed_stage"] == "second"
+    else:
+        assert calls == ["first"] and summary["second_skipped"] and summary["failed_stage"] == "first"
+    if issue == "failed":
+        assert summary["failed_checks"] == ["acceptance"] and summary["stop"] == "time_cap"

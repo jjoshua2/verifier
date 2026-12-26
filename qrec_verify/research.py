@@ -12,7 +12,7 @@ import subprocess
 
 from . import continuum as CT, instance as I, molecule as MOL, score as SC
 
-VERSION = "research-stable 2.2 (based on QMBL v1.14.3)"
+VERSION = "research-stable 2.3 (based on QMBL v1.14.3)"
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -146,56 +146,124 @@ def valid_estimate(card):
 
 def unreliable_sigma(card):
     """Also handle older upstream cards without a machine-readable warning flag."""
-    alpha = (card.get("values") or {}).get("alpha")
+    values = card.get("values")
+    alpha = values.get("alpha") if isinstance(values, dict) else None
+    gates = card.get("gates")
     return ((finite_number(alpha) and alpha < 2) or
-            any(g.get("name") == "tails" and "sigma unreliable" in g.get("detail", "")
-                for g in card.get("gates", [])))
+            (isinstance(gates, list) and any(isinstance(g, dict) and g.get("name") == "tails"
+                and "sigma unreliable" in str(g.get("detail", "")) for g in gates)))
+
+
+def gate_evidence(inst, c):
+    """A truncated card cannot establish a full run just by keeping its verdict."""
+    mps = c.get("kind") == "mps"
+    gas = inst["model"] in I.HEG_MODELS
+    required = ({"format", "size", "real", "sector", "stated energy", "sampling"} if mps else
+                {"chains", "acceptance", "modes"})
+    gates = c.get("gates")
+    if not isinstance(gates, list) or not all(isinstance(g, dict) and isinstance(g.get("name"), str)
+                                              and g.get("status") in ("warn", "pass") for g in gates):
+        return "missing, malformed or failed checks in gates"
+    if not required.issubset(g["name"] for g in gates):
+        return "incomplete sampler or contraction gates"
+    if mps:
+        return None
+    if gas or MOL.is_continuum_hydrogen(inst):
+        required = {"kinetic_paths", "kinetic_estimators", "continuity", "gradient", "compression", "antisymmetry"}
+        required.update({"madelung", "twist", "repeat"} if gas else {"coulomb", "decay"})
+        checks = c.get("physics_gates")
+        if not isinstance(checks, list) or not all(isinstance(g, dict) and isinstance(g.get("name"), str)
+                                                   and g.get("pass") is True for g in checks):
+            return "missing, malformed or failed physics gates"
+        if not required.issubset(g["name"] for g in checks):
+            return "incomplete continuum physics gates"
+        if c.get("moves") != ("one" if c.get("variant") == "second" else "all"):
+            return "moves inconsistent with sampler"
+        if gas:
+            step = c.get("step_bohr")
+            if not finite_number(step) or step <= 0:
+                return "missing or invalid HEG step"
+            cell = CT.cell_from_instance(inst)
+            paths = CT.HEG["burn_paths"] * (cell.n if c.get("variant") == "second" else 1)
+            floor = burn_floor(inst, c.get("variant"))
+            if type(c.get("n_burn")) is not int or c["n_burn"] < CT.burn_moves(cell, step, floor, paths):
+                return "short adaptive HEG burn-in"
+        return None
+    checks = c.get("kernel_checks")
+    block = (SC.SPIN if SC.is_spin(inst) else SC.FERMION)["block"]
+    if (not isinstance(checks, list) or not checks or len(checks) * block != c.get("n_steps")
+            or not all(isinstance(g, dict) and g.get("pass") is True
+                       and g.get("when") == f"block {i}" for i, g in enumerate(checks))):
+        return "missing, incomplete or failed block checks"
+    repeat = c.get("repeat_check")
+    if not isinstance(repeat, dict) or repeat.get("pass") is not True or (
+            type(repeat.get("n")) is not int or repeat["n"] <= 0):
+        return "missing or failed repeat check"
+    return None
+
+
+def audit_card(inst, c, tag, *, digest=None):
+    """Check the evidence from a single research measurement independently."""
+    errors = []
+    digest = digest or source_digest()
+
+    def require(ok, message):
+        if not ok:
+            errors.append(f"{tag}: {message}")
+
+    meta = c.get("research")
+    meta = meta if isinstance(meta, dict) else {}
+    require(c.get("instance_id") == inst["instance_id"] and meta.get("instance_sha256") == fingerprint(inst),
+            "wrong or missing instance, settings or references")
+    require(c.get("verifier") == VERSION and meta.get("verifier_sha256") == digest,
+            "different or missing verifier version or source")
+    require(bool(meta.get("dependencies")), "missing dependency versions")
+    require(isinstance(c.get("state_hash"), str) and c.get("state_hash"), "missing state hash")
+    require(type(c.get("seed")) is int and 0 <= c["seed"] < 2**32, "missing or invalid seed")
+    require(c.get("qualified") is True and c.get("status") in ("pass", "warn"), "unqualified score")
+    require(c.get("full_budget") is True and c.get("evidence") == "research" and full_budget(inst, c),
+            "full budget not established")
+    if c.get("kind") == "mps":
+        require(c.get("state_hash") == meta.get("checkpoint_sha256"), "MPS checksum mismatch")
+    else:
+        require(bool(meta.get("state_file_sha256")), "state source missing")
+        require(c.get("variant") in ("first", "second"), "unknown sampler")
+        # Q-04's accelerated cards carry the original scorer's name. Prefer
+        # the stronger evidence in those cards over a version label.
+        if inst["model"] in I.HEG_MODELS:
+            require("C++ kernel" not in str(c.get("evaluator", "")) and
+                    "compression_kernel" not in c and "kernel_check" not in c,
+                    "accelerated HEG card, keep separate from standard pairs")
+        require(c.get("n_chains") in standard_chains(inst, c.get("variant")) and meta.get("spin_chains") is None,
+                "diagnostic or nonstandard chain count")
+        require(type(c.get("n_burn")) is int and c["n_burn"] >= burn_floor(inst, c.get("variant")),
+                "missing or short burn-in")
+        require(all(type(c.get(k)) is int and c[k] > 0 for k in ("n_chains", "n_steps"))
+                and c["n_chains"] * c["n_steps"] == c.get("n_samples"), "sample count mismatch")
+    problem = gate_evidence(inst, c)
+    if problem:
+        errors.append(f"{tag}: {problem}")
+    for key in ("gates", "physics_gates", "kernel_checks"):
+        group = c.get(key, [])
+        if not isinstance(group, list) or any(not isinstance(g, dict) or g.get("status") == "fail"
+                                              or g.get("pass") is False for g in group):
+            errors.append(f"{tag}: failed check in {key}")
+    if not isinstance(c.get("repeat_check", {}), dict) or c.get("repeat_check", {}).get("pass") is False:
+        errors.append(f"{tag}: failed repeat check")
+    require(valid_estimate(c), "invalid energy or uncertainty")
+    if valid_estimate(c):
+        divisor = I.per_site_divisor(inst) or 1.0
+        for field in ("energy", "sigma"):
+            total, per_site = field + "_total", field + "_per_site"
+            require(total in c and math.isclose(c[total] / divisor, c[per_site], rel_tol=1e-12),
+                    f"missing or inconsistent {field} total and per-site value")
+    return errors
 
 
 def audit(inst, a, b):
-    """Fail closed on incomplete, mixed, stale, or abbreviated runs before a research verdict."""
-    errors = []
+    """Check both cards before a research verdict."""
     digest = source_digest()
-    for tag, c in (("A", a), ("B", b)):
-        def require(ok, message):
-            if not ok:
-                errors.append(f"{tag}: {message}")
-
-        meta = c.get("research")
-        meta = meta if isinstance(meta, dict) else {}
-        require(c.get("instance_id") == inst["instance_id"] and meta.get("instance_sha256") == fingerprint(inst),
-                "wrong or missing instance, settings or references")
-        require(c.get("verifier") == VERSION and meta.get("verifier_sha256") == digest,
-                "different or missing verifier version or source")
-        require(bool(meta.get("dependencies")), "missing dependency versions")
-        require(isinstance(c.get("state_hash"), str) and c.get("state_hash"), "missing state hash")
-        require(type(c.get("seed")) is int and 0 <= c["seed"] < 2**32, "missing or invalid seed")
-        require(c.get("qualified") is True and c.get("status") in ("pass", "warn"), "unqualified score")
-        require(c.get("full_budget") is True and c.get("evidence") == "research" and full_budget(inst, c),
-                "full budget not established")
-        if c.get("kind") == "mps":
-            require(c.get("state_hash") == meta.get("checkpoint_sha256"), "MPS checksum mismatch")
-        else:
-            require(bool(meta.get("state_file_sha256")), "state source missing")
-            require(c.get("variant") in ("first", "second"), "unknown sampler")
-            # Q-04's accelerated cards carry the original scorer's name. Prefer
-            # the stronger evidence in those cards over a version label.
-            if inst["model"] in I.HEG_MODELS:
-                require("C++ kernel" not in str(c.get("evaluator", "")) and
-                        "compression_kernel" not in c and "kernel_check" not in c,
-                        "accelerated HEG card, keep separate from standard pairs")
-            require(c.get("n_chains") in standard_chains(inst, c.get("variant")) and meta.get("spin_chains") is None,
-                    "diagnostic or nonstandard chain count")
-            require(type(c.get("n_burn")) is int and c["n_burn"] >= burn_floor(inst, c.get("variant")),
-                    "missing or short burn-in")
-            require(all(type(c.get(k)) is int and c[k] > 0 for k in ("n_chains", "n_steps"))
-                    and c["n_chains"] * c["n_steps"] == c.get("n_samples"), "sample count mismatch")
-        require(valid_estimate(c), "invalid energy or uncertainty")
-        for key in ("gates", "physics_gates", "kernel_checks"):
-            if any(g.get("status") == "fail" or g.get("pass") is False for g in c.get(key, [])):
-                errors.append(f"{tag}: failed check in {key}")
-        if c.get("repeat_check", {}).get("pass") is False:
-            errors.append(f"{tag}: failed repeat check")
+    errors = audit_card(inst, a, "A", digest=digest) + audit_card(inst, b, "B", digest=digest)
     if a.get("kind") != b.get("kind"):
         errors.append("mixed measurement types")
     elif a.get("kind") != "mps" and (a.get("variant"), b.get("variant")) not in (

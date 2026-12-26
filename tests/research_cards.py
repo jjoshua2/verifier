@@ -10,8 +10,24 @@ def card(inst, fields, *, mps=False):
     if mps:
         c.update(kind="mps", method="exact MPS contraction", deterministic=True)
     c.update(fields)
+    for field in ("energy", "sigma"):
+        per_site = c.get(field + "_per_site")
+        if per_site is not None:
+            c.setdefault(field + "_total", per_site * (R.I.per_site_divisor(inst) or 1.0))
     if not mps:
         chains = R.standard_chains(inst, c["variant"])[0]
         c.update(n_burn=R.burn_floor(inst, c["variant"]), n_chains=chains, n_steps=R.budget(inst)//chains)
+    names = ("format", "size", "real", "sector", "stated energy", "sampling") if mps else ("chains", "acceptance", "modes")
+    c["gates"] = [dict(name=name, status="pass") for name in names]
+    if not mps:
+        if inst["model"] in R.I.HEG_MODELS or R.MOL.is_continuum_hydrogen(inst):
+            names = ["kinetic_paths", "kinetic_estimators", "continuity", "gradient", "compression", "antisymmetry"]
+            names += ["madelung", "twist", "repeat"] if inst["model"] in R.I.HEG_MODELS else ["coulomb", "decay"]
+            c["physics_gates"] = [{"name": name, "pass": True} for name in names]
+            c.update(moves="one" if c["variant"] == "second" else "all", step_bohr=100.)
+        else:
+            block = (R.SC.SPIN if R.SC.is_spin(inst) else R.SC.FERMION)["block"]
+            c["kernel_checks"] = [{"when": f"block {i}", "pass": True} for i in range(c["n_steps"] // block)]
+            c["repeat_check"] = {"pass": True, "n": 8}
     R.stamp(inst, c, meta)
     return c
