@@ -595,8 +595,18 @@ def hamiltonian_gate(cell: Cell, ewald: Ewald) -> dict:
 # ------------------------------------------------------------------ sampler and collection
 
 # thin and n_burn are minima: evaluate() raises them to N and 20 N all-electron moves, since an
-# electron needs of order N small moves to cross its own neighbourhood.
-HEG = dict(n_chains=128, n_burn=2000, thin=8, block=32, min_samples=65536, target_acc=0.5)
+# electron needs of order N small moves to cross its own neighbourhood. burn_paths: the burn-in goes on until
+# it is burn_paths times the moves a random walk of the tuned step needs to cover the electron spacing. At low
+# density the step is a small part of the spacing (1.5 % for 64 electrons in 3D at rs = 100: 1,600 moves).
+HEG = dict(n_chains=128, n_burn=2000, thin=8, block=32, min_samples=65536, target_acc=0.5, burn_paths=4.0)
+
+
+def burn_moves(cell: Cell, step: float, n_burn: int, burn_paths: float) -> int:
+    """Burn-in moves at this step: n_burn, or burn_paths times (spacing / step)^2 / dim if that is more, up to 10
+    n_burn. A random walk of Gaussian steps covers the electron spacing in (spacing / step)^2 / dim moves. The upper
+    limit ends the burn-in of a state that accepts nothing, whose step goes to zero."""
+    paths = burn_paths * (spacing(cell) / max(step, 1e-9 * spacing(cell))) ** 2 / cell.dim
+    return int(max(n_burn, min(10 * n_burn, np.ceil(paths))))
 
 
 def _wrap_positions(x, A, Ainv, n, dim):
@@ -611,9 +621,25 @@ def _displacement(key, shape, n, dim, moves):
     return d(key, shape, n, dim, moves)
 
 
+def _uniform_refresh(key, x, la, A, n, dim, logabs):
+    """Exact independence Metropolis proposal, uniform over the periodic cell.
+
+    The proposal density is constant in both directions, so only the ratio
+    of squared wavefunction magnitudes enters acceptance. Never force a reset.
+    """
+    import jax
+    import jax.numpy as jnp
+    k1, k2 = jax.random.split(key)
+    y = (jax.random.uniform(k1, (x.shape[0], n, dim), dtype=x.dtype) @ A).reshape(x.shape)
+    lb = logabs(y)
+    acc = jnp.isfinite(lb) & (jnp.log(jax.random.uniform(k2, la.shape)) < 2 * (lb - la))
+    return jnp.where(acc[:, None], y, x), jnp.where(acc, lb, la), acc
+
+
 def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: int, thin: int,
             block: int, min_samples: int, max_seconds: float, chunk: int = 64,
-            method: str = "fwdlap", target_acc: float = 0.5, log: Callable = print, moves: str = "all") -> dict:
+            method: str = "fwdlap", target_acc: float = 0.5, log: Callable = print, moves: str = "all",
+            burn_paths: float = 0.0, refresh_burnin: bool = False) -> dict:
     """Chains from uniform random positions; returns e_loc, logabs (n_chains, n_steps), the
     fraction of recorded samples that moved per chain and block, the step and the gate samples."""
     import jax
@@ -645,19 +671,35 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         return x, la, a.mean(0)
     run = jax.jit(run, static_argnums=4)
 
+    @jax.jit
+    def refresh(key, x, la):
+        return _uniform_refresh(key, x, la, A, n, dim, logabs)
+
     key = jax.random.PRNGKey(seed)
     key, k0 = jax.random.split(key)
     x = (jax.random.uniform(k0, (n_chains, n, dim)) @ A).reshape(n_chains, -1)
     la = logabs(x)
     step = (0.3 if moves == "all" else 1.0) * float(np.mean(np.linalg.norm(cell.A, axis=1))) / n ** (1.0 / dim)
     t0 = time.perf_counter()
-    done = 0
-    while done < n_burn:                          # step tuned during burn-in only
+    done = refresh_attempted = refresh_accepted = 0
+    while done < burn_moves(cell, step, n_burn, burn_paths):      # step tuned during burn-in only
+        if refresh_burnin and done:
+            # At least one Gaussian block follows every redraw; its acceptance
+            # is not included in the Gaussian step-size adaptation.
+            key, kr = jax.random.split(key)
+            x, la, ar = refresh(kr, x, la)
+            refresh_attempted += n_chains
+            refresh_accepted += int(ar.sum())
         key, k = jax.random.split(key)
         x, la, acc = run(k, x, la, step, 50)
         step *= float(np.exp(np.mean(np.asarray(acc)) - target_acc))
         done += 50
-    log(f"[heg] burn-in {n_burn} moves, step {step:.4g} bohr, {time.perf_counter() - t0:.1f} s")
+        if time.perf_counter() - t0 > max_seconds:
+            break  # as on lattices, retain a diagnostic block and mark the run unqualified
+    log(f"[heg] burn-in {done} moves, step {step:.4g} bohr, {time.perf_counter() - t0:.1f} s")
+
+    if refresh_burnin:
+        log(f"[heg] burn-in uniform proposals accepted {refresh_accepted}/{refresh_attempted}")
 
     def eval_e(xs):
         out = [tuple(np.asarray(a) for a in eloc(xs[i:i + chunk])) for i in range(0, len(xs), chunk)]
@@ -718,7 +760,8 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
                              "pass": bool(rep_worst <= REPEAT_CHECK["tol"])},
             "logabs": np.concatenate(l_blocks, 1), "acc": np.stack(m_blocks, 1),
             "imag_max": float(np.max(np.abs(np.imag(e)))), "wall_s": time.perf_counter() - t0,
-            "step": step, "stop": stop, "seed": seed, "n_burn": n_burn, "thin": thin, "block": block,
+            "step": step, "stop": stop, "seed": seed, "n_burn": done, "thin": thin, "block": block,
+            "burnin_refresh_attempted": refresh_attempted, "burnin_refresh_accepted": refresh_accepted,
             "gate_samples": prev[: min(16, n_chains)], "compression_samples": _spread(comp),
             "ewald": ewald, "logpsi": lp,
             "device": str(jax.devices()[0]), "jax": jax.__version__}
@@ -739,13 +782,18 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     moves = "one" if second else "all"
     if moves == "one":          # a one-electron move moves 1/N of the electrons: N times the burn-in moves
         cfg["n_burn"] *= cell.n
+        cfg["burn_paths"] *= cell.n
     budget = min_samples or cfg["min_samples"]
     desc = (f"{'all-electron' if moves == 'all' else 'one-electron'} Gaussian Metropolis, {cfg['n_chains']} chains, "
             f"{cfg['thin']} moves per sample, step tuned to acceptance {cfg['target_acc']} in burn-in")
+    refresh_burnin = bool(cfg.get("refresh_burnin", False))
+    if refresh_burnin:
+        desc += ", exact uniform redraw between burn-in blocks"
     log(f"[heg] {inst['instance_id']}: {desc}; budget {budget} samples; cap {max_hours} h; seed {seed}")
     ser = collect(model, variables, cell, seed=seed, n_chains=cfg["n_chains"], n_burn=cfg["n_burn"],
                   thin=cfg["thin"], block=cfg["block"], min_samples=budget, max_seconds=max_hours * 3600,
-                  method=method, target_acc=cfg["target_acc"], log=log, moves=moves, chunk=chunk)
+                  method=method, target_acc=cfg["target_acc"], log=log, moves=moves, chunk=chunk,
+                  burn_paths=cfg["burn_paths"], refresh_burnin=refresh_burnin)
     from .molecule import KINETIC_PATHS_SAMPLES, kinetic_estimators_gate, kinetic_paths, paths_methods
     card = Me.scorecard(inst, ser, state_id=state_id or Me.state_hash(variables), sampler_desc=desc)
     gates = ([hamiltonian_gate(cell, ser["ewald"]),
@@ -764,10 +812,15 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     card["physics_gates"] = gates
     card["stop"] = ser["stop"]
     card["step_bohr"] = ser["step"]
+    card["minimum_burn"] = cfg["n_burn"]
+    card["burn_cap_reached"] = ser["n_burn"] >= 10 * cfg["n_burn"]
     card["local_energy"] = (f"verifier Ewald (kappa {ser['ewald'].kappa:.6g}) + kinetic by {method} "
                             f"({_METHOD_NAMES.get(method, method)})")
     card["variant"] = "second" if second else "first"
     card["moves"] = moves
+    if refresh_burnin:
+        card["burnin_refresh"] = {"attempted": ser["burnin_refresh_attempted"],
+                                  "accepted": ser["burnin_refresh_accepted"]}
     card["budget_samples"] = budget
     if not all(g["pass"] for g in gates):
         card["status"] = "fail"

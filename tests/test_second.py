@@ -151,15 +151,16 @@ def test_hydrogen_atom_second_exact(tmp_path):
 
 def test_combine_records_the_second_measurement():
     import op_verify as OV
+    from research_cards import card as measured
     base = {"instance_id": "J1J2/square_100_P_0.5", "model": "J1J2", "lattice": "square", "n_sites": 100,
             "boundary": "P", "params": {"J2": 0.5},
             "rows": [{"energy": -0.4975 * 400, "sigma": 2e-6 * 400, "bound_type": "variational", "method": "v"},
                      {"energy": -0.4980 * 400, "sigma": None, "bound_type": "extrapolated", "method": "e"}]}
-    card = lambda seed, v: {"seed": seed, "energy_per_site": -0.4981, "sigma_per_site": 1e-6, "qualified": True,
-                            "status": "pass", "state_hash": "h", "variant": v}
+    card = lambda seed, v: measured(base, {"seed": seed, "energy_per_site": -0.4981, "sigma_per_site": 1e-6, "qualified": True,
+                            "status": "pass", "state_hash": "h", "variant": v})
     r = OV.combine(base, card(1, "first"), card(2, "first"))
     assert r["verified"] and r["below_estimates"] and not r["second_sampler"] and not r["claim_ready"]
     r = OV.combine(base, card(1, "first"), card(3, "second"))
     assert r["verified"] and r["second_sampler"] and r["claim_ready"] and r["variants"] == ["first", "second"]
     old = {k: v for k, v in card(1, None).items() if k != "variant"}          # a v1.11 card has no variant
-    assert OV.combine(base, old, card(3, "second"))["second_sampler"]
+    assert not OV.combine(base, old, card(3, "second"))["verified"]

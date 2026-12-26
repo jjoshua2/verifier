@@ -176,6 +176,29 @@ def test_hf_state_scores_hf_energy():
     assert abs(r["hf_per_electron"] - HFMJS[0][1][0]) < 1e-12
 
 
+def test_burn_in_covers_the_electron_spacing():
+    """At low density the burn-in goes on until four random-walk times of the electron spacing have passed."""
+    cell = cell_of(HFMJS[0][0])
+    a = CT.spacing(cell)
+    # a step of half the spacing: the walk is short and the minimum holds; a step of 1.5 %: the walk sets it
+    assert CT.burn_moves(cell, a / 2, 2000, 4.0) == 2000
+    assert CT.burn_moves(cell, 0.015 * a, 2000, 4.0) == math.ceil(4.0 / 0.015 ** 2 / cell.dim)
+    assert CT.burn_moves(cell, 0.015 * a, 2000, 0.0) == 2000
+    assert CT.burn_moves(cell, 0.0, 2000, 4.0) == 20000            # a state that accepts nothing
+
+    model, variables = CT.slater_model(cell), {}
+    short = CT.collect(model, variables, cell, seed=3, n_chains=8, n_burn=100, thin=1, block=4, min_samples=32,
+                       max_seconds=600, log=_silent)
+    long = CT.collect(model, variables, cell, seed=3, n_chains=8, n_burn=100, thin=1, block=4, min_samples=32,
+                      max_seconds=600, log=_silent, burn_paths=200.0)
+    assert short["n_burn"] == 100
+    assert 1000 >= long["n_burn"] >= CT.burn_moves(cell, long["step"], 100, 200.0) > 100
+
+
+def _silent(*a, **k):
+    pass
+
+
 def test_jax_adapter_sign_logabs_state(tmp_path):
     """A JAX function returning (sign, log|psi|), as fvmc's wave functions do, through --state jax:."""
     from qrec_verify import external as EX
@@ -630,3 +653,57 @@ def test_v114_gradient_passes_slater_and_jastrow():
             gates = CT.continuity_gates(jax.jit(CT.logpsi_fn(model, v)), x, cell.n, cell.dim,
                                         CT.heg_path_vector(cell), length=CT.spacing(cell))
             assert all(g["pass"] for g in gates), (spec, gates)
+
+
+# Issue #5: exact uniform independence proposals on the periodic cell.
+def test_uniform_refresh_obeys_metropolis_ratio_and_wrap():
+    cell = CT.make_cell(2, "square", 1, 1, 2.0)
+    A = jnp.asarray(cell.A)
+    x = jnp.zeros((4, 4), dtype=jnp.float64)
+    key = jax.random.PRNGKey(983)
+    k1, k2 = jax.random.split(key)
+    proposal = (jax.random.uniform(k1, (4, 2, 2), dtype=x.dtype) @ A).reshape(x.shape)
+    logu = jnp.log(jax.random.uniform(k2, (4,)))
+    la = jnp.zeros(4)
+    # Include a finite downhill proposal accepted by chance, a rejected
+    # downhill proposal, an uphill proposal, and an invalid candidate.
+    lb = jnp.array([logu[0] / 2 + 0.01, logu[1] / 2 - 0.01, 0.5, jnp.nan])
+    logabs = lambda y: lb
+    xx, ll, accepted = CT._uniform_refresh(key, x, la, A, cell.n, cell.dim, logabs)
+    np.testing.assert_array_equal(accepted, [True, False, True, False])
+    np.testing.assert_array_equal(xx, jnp.where(accepted[:, None], proposal, x))
+    np.testing.assert_array_equal(ll, jnp.where(accepted, lb, la))
+    frac = np.asarray(xx).reshape(4, 2, 2) @ np.linalg.inv(cell.A)
+    assert np.all((frac >= 0) & (frac < 1))
+
+
+def test_uniform_refresh_only_between_burnin_blocks():
+    # A constant log amplitude has zero kinetic energy and every redraw is
+    # accepted; use two electrons of opposite spin for this kernel check.
+    class Constant:
+        def apply(self, variables, x):
+            return jnp.zeros(x.shape[0], dtype=jnp.complex128)
+
+    cell = CT.make_cell(2, "square", 1, 1, 2.0)
+    kw = dict(seed=7, n_chains=4, n_burn=150, thin=2, block=4,
+              min_samples=16, max_seconds=60, method="revrev", log=_quiet)
+    for moves in ("all", "one"):
+        base = CT.collect(Constant(), {}, cell, moves=moves, **kw)
+        explicit_off = CT.collect(Constant(), {}, cell, moves=moves, refresh_burnin=False, **kw)
+        on = CT.collect(Constant(), {}, cell, moves=moves, refresh_burnin=True, **kw)
+        np.testing.assert_array_equal(base["e_loc"], explicit_off["e_loc"])
+        assert base["burnin_refresh_attempted"] == 0
+        assert on["burnin_refresh_attempted"] == on["burnin_refresh_accepted"] == 8
+        assert on["step"] == base["step"]  # redraw acceptance did not tune the Gaussian proposal
+        assert on["repeat_check"]["pass"]
+
+
+def test_adaptive_and_refresh_use_the_same_burn_counter():
+    cell = cell_of(HFMJS[0][0])
+    ser = CT.collect(CT.slater_model(cell), {}, cell, seed=3, n_chains=8, n_burn=100, thin=1,
+                     block=4, min_samples=32, max_seconds=600, log=_silent, burn_paths=200.0,
+                     refresh_burnin=True)
+    assert 100 < ser["n_burn"] <= 1000
+    assert ser["burnin_refresh_attempted"] == 8 * (ser["n_burn"] // 50 - 1)
+    assert 0 <= ser["burnin_refresh_accepted"] <= ser["burnin_refresh_attempted"]
+    assert ser["repeat_check"]["pass"]

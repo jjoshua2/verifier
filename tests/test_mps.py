@@ -152,11 +152,12 @@ def test_combine_deterministic():
     """Two exact evaluations (sigma 0) of one file: equal energies verify, a difference above
     rounding does not."""
     import op_verify as OV
+    from research_cards import card as measured
     inst = I.load("J1J2/square_16_P_0.5")
     e = I.exact_record(inst)["energy"] / 64 + 1e-4
     def card(energy, seed):
-        return {"seed": seed, "energy_per_site": energy, "sigma_per_site": 0.0, "status": "pass",
-                "qualified": True, "state_hash": "h"}
+        return measured(inst, {"seed": seed, "energy_per_site": energy, "sigma_per_site": 0.0, "status": "pass",
+                "qualified": True, "state_hash": "h"}, mps=True)
     r = OV.combine(inst, card(e, 1), card(e * (1 + 1e-13), 2))
     assert r["verified"] and r["sigma_per_site"] == 0.0 and r["new_record"] is False, r
     r = OV.combine(inst, card(e, 1), card(e * (1 + 1e-9), 2))

@@ -42,7 +42,13 @@ A state is a flax module or a JAX function (`--state jax:...`) of the electron p
   Y. Chen, Apache-2.0, unchanged at 84c2dc7); `jax.hessian` is the cross-check in the tests.
 - Sampler: all-electron Gaussian Metropolis moves from uniform random positions, the step tuned to 50 %
   acceptance during burn-in only (then fixed); at least N moves between recorded samples and 20 N moves
-  of burn-in. Mobility is the fraction of recorded samples that moved.
+  of burn-in, and at least four times the moves a random walk of that step needs to cover the electron spacing
+  (up to ten times the minimum).
+  Mobility is the fraction of recorded samples that moved.
+  Experimental opt-in `score --heg-burnin-refresh` (issue #5): propose a whole configuration uniformly
+  in the periodic cell between 50-move burn-in blocks, accept with the exact squared-amplitude ratio
+  (uniform density cancels), and log attempts/acceptances separately. Gaussian step tuning and production
+  sampling are unchanged; the default scoring protocol is unchanged. No forced chain replacement.
 - Gates beyond the statistics: `madelung` (the verifier's xi against the hf.mjs formula at another
   splitting, 1e-10), `antisymmetry` (log psi + i pi after swapping two same-spin electrons) and `twist`
   (log psi + i k_s . A_k after moving one electron by a cell vector), 1e-6 on samples of the chains.
@@ -285,6 +291,13 @@ with "<samples> <budget> <seconds>". open-problems maintainer/remeasure.sh reads
 sample in 2 h, or whose rate projects more than 48 h for the budget (Open Problems #109: 24 h of XLA compilation, no
 sample). The measurement does not depend on it.
 
+## lower-check 1 (2026-12-25): certified lower bounds
+
+`op_verify.py lower-check` (`qrec_verify/lower/`, `LOWER_BOUNDS.md`) is a path of its own: a declarative certificate, a
+registry of checkers kept in this repository, exact arithmetic, one JSON result. The first checker, `lattice-cluster`,
+proves cluster bounds for the Heisenberg-type models and Hubbard on the verifier's own bond lists. It has its own version
+string; the scorer's version, `score`, `mps-score`, `combine` and their outputs are unchanged.
+
 ## Open: ways not closed yet
 
 - **Weight the compression maps do not reach** (v1.13 sees only what its maps reach). Continuous space: a cluster
@@ -315,6 +328,7 @@ Arrays shaped `(n_chains, n_steps)` in sampling order, after the declared burn-i
 | thermalisation | Geweke z (first 10 % vs last 50 % of every chain; sigmas from the spread of chain means, valid at any autocorrelation); first vs second half z; MSER-5 truncation of the chain-averaged series and the z of the cut part against the rest | \|z\| < 3, MSER cut < 10 % | MSER cut >= 10 % with \|z\| < 3 | any \|z\| >= 3 |
 | error bar | sigma from (a) variance x integrated autocorrelation time, (b) Jonsson's automated blocking of the chains laid end to end, (c) spread of chain means | max/min <= 1.5; the reported sigma is the largest | > 1.5 | |
 | tails | Hill tail index alpha of \|e_loc - median\| (k = sqrt(n) and k = 0.1 % of n; the smaller counts) | alpha >= 3 | alpha < 3; below 2 the variance is infinite and sigma unreliable (a warning since 2026-10-08: claims rest on two agreeing measurements) | |
+| zero mean (second measurement, lattices) | z of the mean of sum_x' H(x,x') psi(x')/psi(x) (ln\|psi(x')\| - ln\|psi(x)\|), which is zero for every state if the samples follow \|psi\|^2 (H is Hermitian). At a trained state the energy does not change to first order when the sampled law is slightly wrong; this mean does | \|z\| < 3 | \|z\| >= 3 | |
 | precision | reported sigma per site against the caller's target; entries have no target, so the gate is not applied to them | <= target | | > target |
 
 The physics gates live in `measure.py` and the scorecard: Hamiltonian identity (exact diagonalisation on
@@ -336,6 +350,11 @@ size, real energy, sector (`<(Q - Q0)^2> <= 1e-8`), stated energy (relative 1e-8
 with different seeds and equal energies (relative 1e-11). `tests/test_mps.py` checks the MPO against
 NetKet's sparse Hamiltonian on random states in the sector (1e-10) and DMRG states from TeNPy and
 ITensors.jl against QMBL's exact energies.
+
+States that conserve particle number or S^z are contracted by blocks (`qrec_verify/mps_blocks.py`). The
+charges are read from the exact zeros of the tensors and of the verifier's own MPO, never from a label in the
+file, so only products with an exact zero are left out. A state without charges takes the dense route. The size
+gate judges the route that is taken. `tests/test_mps_blocks.py` compares both routes.
 
 ## Decision
 

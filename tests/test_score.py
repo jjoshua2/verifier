@@ -147,6 +147,27 @@ def test_evaluate_with_kernel():
           f"stop {card['stop']}, qualified {card['qualified']}")
 
 
+def test_burn_in_runs():
+    """The burn-in sweeps are run: the sampler asks for log psi once per proposal, n_sites proposals per sweep. NetKet
+    before 3.23.0 ignored n_discard_per_chain in MCState.sample for a state built with 0, and the 256 burn-in sweeps
+    of a fermion score were 1."""
+    from qrec_verify import external as EX, measure as Me
+    system, _ = small_hubbard()
+    kern = lambda v, xs: np.zeros(len(xs))                  # local energies are not the point here
+    for name in ("score.collect_adaptive", "measure.collect"):
+        host = EX.HostLogPsi(lambda x: np.zeros(len(x), np.complex128), system.hilbert.size)
+        model = EX._host_module()(host)
+        sampler, n_burn, block = SC.fermion_sampler(system, 16), 40, 2
+        if name.startswith("score"):
+            SC.collect_adaptive(system, model, {"params": {}}, sampler, seed=1, n_burn=n_burn, block=block, min_samples=16,
+                                sigma_target_total=None, max_seconds=600, kernel=kern, log=lambda *a: None)
+        else:
+            Me.collect(system, model, {"params": {}}, sampler, n_steps=4 * block, n_burn=n_burn, seed=1, block=block, local_energy=kern)
+        want = (n_burn + 4 * block) * system.n_sites
+        assert host.n_calls >= want, (name, host.n_calls, want)
+        print(f"  {name}: {host.n_calls} calls of log psi for {n_burn} + {4 * block} sweeps ({want} proposals)")
+
+
 def test_v111_kernel_cheating_between_checks_caught():
     """A kernel right on the first and last 32 samples of a batch (all that v1.10 checked, in calls of its own) and
     0.5 low in between: the v1.11 checks take the values out of the measured batch at random positions."""
@@ -302,12 +323,14 @@ def test_combine_rules():
     against the best variational energy (never an extrapolation), the agreement and qualification
     checks, the exact-energy bug check, and no mark where the instance has no variational energy."""
     import op_verify as OV
+    from research_cards import card as measured
     base = {"instance_id": "J1J2/square_100_P_0.5", "model": "J1J2", "lattice": "square", "n_sites": 100,
             "boundary": "P", "params": {"J2": 0.5}}
     row = lambda e, s, b: {"energy": e * 400, "sigma": None if s is None else s * 400, "bound_type": b, "method": b}
     open_inst = dict(base, rows=[row(-0.4975, 2e-6, "variational"), row(-0.4980, None, "extrapolated")])
-    card = lambda e, s, seed, q=True, h="h": {"seed": seed, "energy_per_site": e, "sigma_per_site": s,
-                                              "qualified": q, "status": "pass" if q else "fail", "state_hash": h}
+    def card(e, s, seed, q=True, h="h", inst=open_inst):
+        return measured(inst, {"seed": seed, "energy_per_site": e, "sigma_per_site": s,
+                               "qualified": q, "status": "pass" if q else "fail", "state_hash": h})
     r = OV.combine(open_inst, card(-0.497600, 1e-6, 1), card(-0.497601, 1e-6, 2))
     assert r["verified"] and r["new_record"] and r["gap"] < 0, r
     assert abs(r["energy_per_site"] - (-0.4976005)) < 1e-9 and len(r["below_estimates"]) == 0
@@ -323,11 +346,11 @@ def test_combine_rules():
     assert not OV.combine(open_inst, card(-0.4976, 1e-6, 1), card(-0.4976, 1e-6, 1))["verified"]        # same seed
     assert not OV.combine(open_inst, card(-0.4976, 1e-6, 1), card(-0.4976, 1e-6, 2, h="g"))["verified"]  # two states
     solved = dict(base, rows=[row(-0.50, None, "exact"), row(-0.4975, 2e-6, "variational")])
-    r = OV.combine(solved, card(-0.4990, 1e-6, 1), card(-0.4990, 1e-6, 2))
+    r = OV.combine(solved, card(-0.4990, 1e-6, 1, inst=solved), card(-0.4990, 1e-6, 2, inst=solved))
     assert r["verified"] and r["new_record"] is False and r["gap"] > 0
-    assert not OV.combine(solved, card(-0.5010, 1e-6, 1), card(-0.5010, 1e-6, 2))["verified"]          # below exact
+    assert not OV.combine(solved, card(-0.5010, 1e-6, 1, inst=solved), card(-0.5010, 1e-6, 2, inst=solved))["verified"]          # below exact
     bare = dict(base, rows=[row(-0.4980, None, "extrapolated")])
-    r = OV.combine(bare, card(-0.4970, 1e-6, 1), card(-0.4970, 1e-6, 2))
+    r = OV.combine(bare, card(-0.4970, 1e-6, 1, inst=bare), card(-0.4970, 1e-6, 2, inst=bare))
     assert r["verified"] and r["new_record"] is None and r["gap"] is None and r["first_state_candidate"]
     print("  combine: entry energy, gap, record mark, agreement, qualification, exact check, first state behave")
 
@@ -335,7 +358,7 @@ def test_combine_rules():
 TESTS = [test_site_exchange_conserves, test_rules, test_neel_and_fermi_sea, test_kernel_check,
          test_zero_variance_and_fullsum_gate, test_fermion_sampler_vs_fullsum, test_spin_pt_vs_fullsum,
          test_evaluate_with_kernel, test_combine_rules, test_v111_kernel_cheating_between_checks_caught,
-         test_v111_state_that_drifts_caught]
+         test_v111_state_that_drifts_caught, test_burn_in_runs]
 
 if __name__ == "__main__":
     failed = 0

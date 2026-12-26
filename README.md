@@ -1,5 +1,11 @@
 # Verifier
 
+**Research branch.** Start with [RESEARCH.md](RESEARCH.md) for the changes to QMBL v1.14.3,
+paired measurements and fast evaluator checks. Agents can use the
+[bundled launcher](https://github.com/jjoshua2/open-problems/blob/research-index/VERIFICATION.md)
+from `open-problems:research-index`. Results here are local research evidence. The upstream
+documentation below describes the common scorer and interfaces.
+
 The re-measurement of [QMBL](https://qmbl.org) and QMBL: Open Problems. `qrec_verify/` is the
 scorer (v1.7, 2026-10-09; v1.9, 2026-11-11, adds the lattices and models below; v1.10 the spin-orbit impurity
 models, hydrogen in continuous space and in large Gaussian bases; v1.11, 2026-12-09, checks that close ways to score
@@ -211,6 +217,12 @@ Above `--max-gb` (default 48) / `--max-tflop` (default 2000) the verifier refuse
 convention. It cannot catch a wrong Hamiltonian in your own code, because your stated energy comes
 from it: in TeNPy 1.1, `add_coupling_term` adds no Jordan-Wigner string, so a hand-built fermion
 model must put it in itself (e.g. `"Cdu JW"` on the first site).
+
+## Certified lower bounds
+
+`op_verify.py lower-check --instance-file F --certificate C.json` checks a proof that a number lies below the ground-state
+energy, in exact arithmetic, from a certificate that is data only (`LOWER_BOUNDS.md`). It is separate from every score:
+its result is no entry and changes no target or record. Tests: `python -m pytest tests/test_lower.py`.
 
 ## Coverage
 

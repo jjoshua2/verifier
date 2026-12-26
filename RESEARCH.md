@@ -1,0 +1,93 @@
+# Research verifier
+
+Use this branch to decide which states merit a full submission check. The
+[research index](https://github.com/jjoshua2/open-problems/blob/research-index/VERIFICATION.md)
+ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
+Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
+
+## Run a pair
+
+Use Linux with the child process isolation required by QMBL, Python 3.13 and a fresh environment.
+Keep state files and results outside the verifier. Use the current instance JSON, including its rows.
+
+```bash
+python -m pip install -r requirements.txt
+python op_verify.py --version
+python run_pair.py --instance-file "$INSTANCE" --state jax:state.py:build \
+  --params params.npz --configs reference.npz --dir measurements/run-001
+```
+
+Use the state specification from the entry. Supply `--configs` for the independent log-amplitude
+reference when available. Omit it to skip that comparison and disclose the omission. For an MPS
+install `requirements-mps.txt` as well and use `--mps state.h5` in place of the state, parameters
+and reference. The two MPS energies are deterministic contractions with separate sampling checks.
+
+The runner selects two distinct seeds before it measures anything. Explicit `--seeds A B`
+are for predeclared experiments or reproduction. The directory must be new. Keep the plan,
+both logs, scorecards, entry, warnings and summary, including failed runs. It runs the first
+measurement, the alternate measurement (`--second` for sampled states), then `combine`.
+The default time cap is four hours per sampled measurement, adjustable with `--max-hours`.
+An early abort may leave just the plan and logs. A successful pair exits zero with
+`summary.json` reporting `passed: true`. Inspect warnings. This evaluates one state, without
+establishing that it beats any particular reference or that both samplers mixed across phases.
+The record rule compares against the supplied rows, so check their freshness independently.
+
+For an inexpensive screen, use `op_verify.py score` with a small `--min-samples` and one
+`--seed`. A spin screen may also use `--spin-burn 256`. A card can qualify for its requested
+budget and still be labelled `screen`. The research combiner refuses short cards even in pairs.
+Use the full runner on a frozen checkpoint with fresh seeds after choosing a winner.
+
+## Compare a fast evaluator with the packaged state
+
+```bash
+python op_verify.py compare-evaluators --instance-file "$INSTANCE" \
+  --state jax:state.py:build --params params.npz --configs candidate.npz --out replay.json
+```
+
+Save the candidate evaluator's actual outputs on fixed, valid configurations. The NPZ contains
+`x` of shape (batch, degrees of freedom), `logpsi` of shape (batch,) with phase in its imaginary
+part, and optionally a vector `eloc` (lattice total local energy) or `kinetic` (continuum total
+kinetic energy). Use the same parameter file, coordinate units, site order and conventions.
+Include representative held-out draws and sensitive cases such as small separations and near nodes.
+The scorer enables JAX x64 and reports the actual dtypes. A model that hardcodes float32 still
+needs a double-precision implementation for the reference. Inspect the log magnitude, wrapped phase
+and energy errors separately. The default absolute and relative tolerances are 1e-7, with absolute
+tolerance only for log magnitude and phase. Declare different tolerances in advance and keep them
+small compared with the effect being studied. `--allow-global-phase` removes one constant phase.
+Passing this diagnostic says nothing about the distribution of sampled configurations.
+
+## What changed from the pinned base
+
+Base [QMBL v1.14.3](https://github.com/quantum-many-body-leaderboard/verifier/commit/83528b6fd8fe40032b6ff8f5d33c30b8a3db42be).
+Adapted from the following pull requests to that repository.
+
+- [#4](https://github.com/quantum-many-body-leaderboard/verifier/pull/4) draws and discards the actual burn-in sweeps. Research pins NetKet 3.23.0 and keeps the full 4,096 spin sweeps.
+- [#10](https://github.com/quantum-many-body-leaderboard/verifier/pull/10) lengthens HEG burn-in when steps are small, up to ten times the baseline. Inspect `burn_cap_reached` and mixing diagnostics. [#6](https://github.com/quantum-many-body-leaderboard/verifier/pull/6) adds opt-in `--heg-burnin-refresh` for a separate, predeclared run. Redraws occur only during burn-in. Check distinct starts for crystals and avoid selecting whichever protocol produces lower energy.
+- [#15](https://github.com/quantum-many-body-leaderboard/verifier/pull/15) adds a zero-mean diagnostic to supported second lattice evaluations. It warns without changing the energy. Investigate outliers before interpreting a small gain.
+- [#14](https://github.com/quantum-many-body-leaderboard/verifier/pull/14) exploits MPS charge blocks with a dense fallback. The sampling check tests the mean imaginary local energy against its uncertainty for complex states. See [MPS_FORMAT.md](MPS_FORMAT.md).
+- [#11](https://github.com/quantum-many-body-leaderboard/verifier/pull/11) checks supported lower-bound certificates using exact arithmetic. See [LOWER_BOUNDS.md](LOWER_BOUNDS.md). These are a separate proof path.
+
+Research cards record the instance including reference rows, evaluator source, parameters, state
+hash, dependency versions and verifier source. Combining also checks the budgets, burn-in,
+seeds, flags, energies, uncertainties and compatibility of both cards. The usual agreement limit
+is 2.5 combined standard errors. The record margin is strictly greater than two combined standard
+errors. These are consistency checks on local evidence. They cannot authenticate someone else's
+files, validate transitive imports or eliminate selection bias.
+
+## Reproduce the checks in a full checkout
+
+```bash
+python -m pip install -r requirements-test.txt -r requirements-mps.txt
+python -m pytest -q tests/test_research.py tests/test_zero_mean.py tests/test_pair.py
+QMBL_FULL_PAIR=1 python -m pytest -q tests/test_pair.py
+python -m pytest -q tests/test_continuum.py -k 'not molecule'
+python -m pytest -q tests/test_score.py::test_burn_in_runs tests/test_second.py
+python tests/test_mps_blocks.py
+QMBL_LOWER_FULL=1 python -m pytest -q tests/test_lower.py
+```
+
+The full pair checks two 131,072-sample measurements against an analytically enumerated
+nine-site Hubbard trial state. On AVX-512 Linux with a C++ compiler, run
+`python tests/xcheck_fast_heg.py /path/to/open-problems` with the two commits in that script
+available locally. This checks log amplitude, phase and total kinetic energy for eight fixed
+configurations of the capped 21-electron PR #39 checkpoint. Repeat for any changed kernel or state.

@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import instance as I
+from . import instance as I, mps_blocks as B
 from .hamiltonians import square_bonds
 
 FORMAT = "qmbl-mps"
@@ -553,7 +553,7 @@ class NetKetMap:
 
 
 def sampling_check(inst: dict, mps: MPSFile, e_exact: float, n_samples: int, seed: int,
-                   system=None, chunk: int = 64, log=None) -> dict:
+                   system=None, chunk: int = 64, log=None, plan=None) -> dict:
     """Perfect samples from the MPS, local energies with the verifier's NetKet Hamiltonian and the
     MPS amplitudes in NetKet's basis; their mean must agree with the exact energy."""
     import jax
@@ -561,13 +561,17 @@ def sampling_check(inst: dict, mps: MPSFile, e_exact: float, n_samples: int, see
     from . import hamiltonians as Hm
     t0 = time.perf_counter()
     system = system or Hm.build(inst)
-    tensors = mps.tensors()
-    rc, _ = right_canonical(tensors)
-    del tensors
     rng = np.random.default_rng(seed)
-    idx = perfect_samples(rc, n_samples, rng)
+    if plan is not None and plan.names and not plan.rotated:
+        by_blocks = B.Sampler(plan)
+        idx, psi = by_blocks.sample(n_samples, rng), by_blocks.amplitudes
+    else:
+        rc, _ = right_canonical(mps.tensors())
+        idx, psi = perfect_samples(rc, n_samples, rng), lambda i: amplitudes(rc, i)
     nmap = NetKetMap(system, mps.order, mps.basis)
-    x = nmap.to_netket(idx, dtype=np.asarray(system.hilbert.random_state(jax.random.PRNGKey(0), 1)).dtype)
+    # only the dtype is needed: drawing a real one can loop for ever on a large t-J lattice (rejection sampling)
+    shape = jax.eval_shape(lambda key: system.hilbert.random_state(key, 1), jax.random.PRNGKey(0))
+    x = nmap.to_netket(idx, dtype=shape.dtype)
     e_loc = np.empty(n_samples, dtype=complex)
     H = system.hamiltonian
     import netket as nk
@@ -579,9 +583,14 @@ def sampling_check(inst: dict, mps: MPSFile, e_exact: float, n_samples: int, see
         m, c, _ = xp.shape
         i0, s0 = nmap.to_chain(xb)
         i1, s1 = nmap.to_chain(xp.reshape(m * c, -1))
-        psi0 = amplitudes(rc, i0) * s0
-        psi1 = (amplitudes(rc, i1) * s1).reshape(m, c)
+        psi0 = psi(i0) * s0
+        psi1 = (psi(i1) * s1).reshape(m, c)
         e_loc[a:a + chunk] = np.sum(mels * psi1, axis=1) / psi0
+    # A Hermitian H constrains the expectation, not the imaginary part at
+    # each configuration. Perfect samples are independent here.
+    im = np.imag(e_loc)
+    im_mean = float(im.mean())
+    im_se = float(im.std(ddof=1)) / math.sqrt(n_samples) if n_samples > 1 else 0.0
     e = np.real(e_loc)
     mean, sd = float(e.mean()), float(e.std(ddof=1))
     se = sd / math.sqrt(n_samples)
@@ -589,6 +598,7 @@ def sampling_check(inst: dict, mps: MPSFile, e_exact: float, n_samples: int, see
     if log:
         log(f"[mps] sampling check: {n_samples} perfect samples, mean {mean:.8f} +- {se:.2g} vs exact {e_exact:.8f} (z {z:+.2f})")
     return {"n_samples": n_samples, "seed": seed, "mean_total": mean, "stderr_total": se,
+            "imag_mean": im_mean, "imag_stderr": im_se,
             "sample_variance_total": sd ** 2, "z": z, "imag_max": float(np.max(np.abs(np.imag(e_loc)))),
             "wall_s": time.perf_counter() - t0}
 
@@ -622,17 +632,23 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
     d = BASES[mps.basis]
     item = 16 if mps.dtype == "complex128" else 8
     cost = cost_estimate(mps.bond_dims, mpo.bond_dims, d, item)
+    plan = B.Plan(mps.tensor, mps.n_sites, mpo.W, mps.basis, need_charge=True)
+    if plan.names:
+        small = plan.cost()
+        cost.update(tflop_dense=cost["tflop_energy"], gb_dense=cost["gb_energy"], charges=plan.names,
+                    tflop_energy=small["tflop"], gb_energy=small["gb"])
     card["cost"] = cost
     card["mpo"] = mpo.description
     log(f"[mps] {inst['instance_id']}: {mpo.description}; chi_max {mps.chi_max}; <H> needs "
-        f"{cost['tflop_energy']:.3g} Tflop, {cost['gb_energy']:.3g} GB; file {cost['gb_mps']:.3g} GB")
+        f"{cost['tflop_energy']:.3g} Tflop, {cost['gb_energy']:.3g} GB; file {cost['gb_mps']:.3g} GB"
+        + (f"; blocks of {', '.join(plan.names)} (dense: {cost['tflop_dense']:.3g} Tflop)" if plan.names else ""))
     if cost["gb_energy"] > lim["max_gb"] or cost["tflop_energy"] > lim["max_tflop"]:
         gate("size", "fail", f"<H> needs {cost['gb_energy']:.3g} GB and {cost['tflop_energy']:.3g} Tflop; "
              f"limits {lim['max_gb']} GB, {lim['max_tflop']} Tflop (raise them with --max-gb / --max-tflop)")
         return _finish(card, gates, None, div, t0, inst)
     gate("size", "pass", f"{cost['gb_energy']:.3g} GB, {cost['tflop_energy']:.3g} Tflop")
 
-    r = contract(mps, mpo, log=log)
+    r = B.contract(plan, log=log) if plan.names else contract(mps, mpo, log=log)
     E = r["value"]
     card["contraction_wall_s"] = r["wall_s"]
     card["log_norm"] = r["log_norm"]
@@ -646,7 +662,8 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
         card["sector_deviation"] = None
         gate("sector", "pass", "the Hamiltonian conserves no charge the instance fixes (transverse-field Ising)")
     else:
-        q = contract(mps, charge_mpo(mps.basis, mps.n_sites, sector_targets(inst)))
+        charge = charge_mpo(mps.basis, mps.n_sites, sector_targets(inst))
+        q = B.contract(B.Plan(mps.tensor, mps.n_sites, charge.W, mps.basis)) if plan.names else contract(mps, charge)
         card["sector_deviation"] = q["value"]
         what = "<(N_up - n_up)^2> + <(N_dn - n_dn)^2>" if mps.basis == "electron" else "<(S^z_total)^2>"
         if "nn" in sector_targets(inst):
@@ -668,31 +685,37 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
                 "different Hamiltonian, gives this"))
 
     # sampling cross-check with NetKet's Hamiltonian
-    gb_s = 2 * cost["gb_mps"] + 1e-9 * 16 * n_samples * mps.chi_max * 64
+    blocks = bool(plan.names) and not plan.rotated
+    gb_s = (2 * plan.stored_gb() if blocks else 2 * cost["gb_mps"]) + 1e-9 * 16 * n_samples * mps.chi_max * 64
     if n_samples <= 0:
         gate("sampling", "warn", "skipped (n_samples = 0)")
     elif gb_s > lim["max_gb_sampling"]:
         gate("sampling", "warn", f"skipped: needs about {gb_s:.3g} GB > {lim['max_gb_sampling']} GB")
     else:
         try:
-            s = sampling_check(inst, mps, E, n_samples, seed, log=log)
+            s = sampling_check(inst, mps, E, n_samples, seed, log=log, plan=plan)
             card["sampling"] = s
-            ok = abs(s["z"]) <= SAMPLING_Z and s["imag_max"] <= 1e-6 * max(1.0, abs(E))
+            im_limit = max(1e-10 * max(1.0, abs(E)), SAMPLING_Z * s["imag_stderr"])
+            ok = (abs(s["z"]) <= SAMPLING_Z and abs(s["imag_mean"]) <= im_limit
+                  and math.isfinite(s["imag_stderr"]) and math.isfinite(s["stderr_total"]))
             gate("sampling", "pass" if ok else "fail",
                  f"{s['n_samples']} perfect samples, NetKet local energies: {s['mean_total']:.8f} +- "
-                 f"{s['stderr_total']:.2g} vs exact {E:.8f}, z {s['z']:+.2f} (limit {SAMPLING_Z})")
+                 f"{s['stderr_total']:.2g} vs exact {E:.8f}, z {s['z']:+.2f} (limit {SAMPLING_Z}), "
+                 f"imaginary mean {s['imag_mean']:+.2g} (limit {im_limit:.2g})")
         except ImportError as exc:
             gate("sampling", "warn", f"skipped: {exc}")
 
+    del plan
     want = variance == "yes" or (variance == "auto" and cost["gb_variance"] <= lim["max_gb_variance"]
                                  and cost["tflop_variance"] <= lim["max_tflop"])
     if want:
-        h2 = contract(mps, mpo, layers=2, log=log)
+        h2 = B.contract(B.Plan(mps.tensor, mps.n_sites, mpo.W, mps.basis, layers=2), log=log) \
+            if "charges" in cost else contract(mps, mpo, layers=2, log=log)
         var = h2["value"] - E * E
         card["variance_total"] = var
         card["variance_wall_s"] = h2["wall_s"]
         dof, einf = I.expected_dof(inst), I.expected_einf(inst)
-        card["v_score"] = dof * var / (E - einf) ** 2 if (dof and einf is not None) else None
+        card["v_score"] = dof * var / (E - einf) ** 2 if (dof and einf is not None and E != einf) else None
         card["einf"], card["dof"] = einf, dof
         gate("variance", "pass" if var >= -1e-8 * max(1.0, E * E) else "fail", f"<H^2> - <H>^2 = {var:.6e}")
     else:

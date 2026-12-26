@@ -74,7 +74,7 @@ operators, multiply its energy by 4.
 | gate | check | fail |
 |---|---|---|
 | format | layout, shapes, bonds, dtype, local basis and size against the instance | any mismatch |
-| size | memory and operations of the contraction against `--max-gb`, `--max-tflop` | above the limits (raise them deliberately) |
+| size | memory and operations of the contraction against `--max-gb`, `--max-tflop`; a state whose tensors conserve particle number or S^z (exact zeros, read from the file, no label needed) is contracted by blocks and judged by the cost of the blocks | above the limits (raise them deliberately) |
 | real | imaginary part of `<H>/<psi|psi>` | > 1e-10 relative |
 | sector | `<(N_up - Nf)^2> + <(N_dn - Nf)^2>` or `<(S^z_total)^2>` | > 1e-8 |
 | stated energy | the file's `energy` against the verifier's | relative difference > 1e-8 (warn if no energy is stated) |

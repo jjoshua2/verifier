@@ -1,6 +1,6 @@
 # The environment the verifier's tests pass with (Python 3.13.11, 2026-10-08).
 # GPU hosts add the matching jax CUDA plugin (jax[cuda12]==0.8.3).
-netket==3.22.4
+netket==3.23.0
 jax==0.8.3
 jaxlib==0.8.3
 flax==0.12.6

@@ -66,8 +66,10 @@ def collect(system, model, variables, sampler, *, n_steps: int, n_burn: int, see
     e_blocks, l_blocks, a_blocks, acc_trace = [], [], [], []
     prev_last = None
     t0 = time.perf_counter()
+    if n_burn:                                    # drawn and dropped: see score.collect_adaptive's burn-in
+        vs.sample(chain_length=n_burn, n_discard_per_chain=0)
     for b in range(n_blocks):
-        samples = vs.sample(chain_length=block, n_discard_per_chain=(n_burn if b == 0 else 0))
+        samples = vs.sample(chain_length=block, n_discard_per_chain=0)
         samples = np.asarray(samples).reshape(n_chains, block, -1)
         flat = samples.reshape(n_chains * block, -1)
         if local_energy is None:
@@ -110,7 +112,8 @@ def scorecard(inst: dict, series: dict, *, sigma_target_per_site: float | None =
     """Diagnose the series and compare with the instance's record and references."""
     div = I.per_site_divisor(inst)
     diag = S.diagnose(series["e_loc"], series.get("logabs"), series.get("acc"),
-                      per_site_divisor=div, sigma_target_per_site=sigma_target_per_site)
+                      per_site_divisor=div, sigma_target_per_site=sigma_target_per_site,
+                      zero_mean=series.get("zero_mean"))
     d = diag.to_dict()
     E, sig = diag.mean, diag.sigma
     # "record" on the card is the energy we chase: the state-of-the-art variational energy
@@ -121,7 +124,7 @@ def scorecard(inst: dict, series: dict, *, sigma_target_per_site: float | None =
     card = {"instance_id": inst["instance_id"], "state": state_id, "sampler": sampler_desc,
             "energy_total": E, "sigma_total": sig, "energy_per_site": E / div,
             "sigma_per_site": sig / div, "variance_total": diag.variance,
-            "v_score": (dof * diag.variance / (E - einf) ** 2) if (einf is not None and dof) else None,
+            "v_score": (dof * diag.variance / (E - einf) ** 2) if (einf is not None and E != einf and dof) else None,
             "einf": einf, "dof": dof, "status": d["status"],
             "gates": [g for g in d["gates"]], "values": d["values"],
             "n_chains": diag.n_chains, "n_steps": diag.n_steps, "n_samples": diag.n_samples,

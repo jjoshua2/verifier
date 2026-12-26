@@ -320,6 +320,7 @@ class Thresholds:
     sigma_ratio_warn: float = 1.5
     alpha_fail: float = 2.0
     alpha_warn: float = 3.0
+    zero_mean_warn: float = 3.0
 
 
 @dataclass
@@ -361,13 +362,28 @@ def _grade(value: float, pass_ok: bool, warn_ok: bool) -> str:
 
 
 def diagnose(e_loc, logabs=None, acc=None, *, per_site_divisor: float = 1.0,
-             sigma_target_per_site: float | None = None,
+             sigma_target_per_site: float | None = None, zero_mean=None,
              th: Thresholds = Thresholds()) -> Diagnosis:
     """All diagnostics and gates for one measurement (series after burn-in)."""
     x = as_chains(e_loc)
     m, n = x.shape
     vals: dict = {}
     gates: list[Gate] = []
+
+    # This check remains informative even if E_loc is constant, or the
+    # control itself is constant on a trapped chain. Never divide by zero.
+    if zero_mean is not None:
+        c = as_chains(zero_mean)
+        if c.shape != x.shape:
+            raise ValueError("zero_mean and energies must have the same shape")
+        mu = float(c.mean())
+        se = float(sigma_estimates(c)["sigma"]) if np.ptp(c) else 0.0
+        z = mu / se if se > 0 else (0.0 if mu == 0 else None)
+        vals.update(zero_mean_z=z, zero_mean_mean=mu, zero_mean_se=se)
+        ok = z is not None and abs(z) < th.zero_mean_warn
+        detail = f"z {z:+.2f}" if z is not None else "nonzero constant, no estimated error"
+        gates.append(Gate("zero_mean", "pass" if ok else "warn",
+                          f"Hermitian sampler control {mu / per_site_divisor:+.2e} per site, {detail}"))
 
     spread = float(np.ptp(x))
     if spread <= 1e-10 * max(1.0, abs(float(x.mean()))):
@@ -378,7 +394,7 @@ def diagnose(e_loc, logabs=None, acc=None, *, per_site_divisor: float = 1.0,
             gates.append(Gate("precision", "pass", "sigma 0"))
         return Diagnosis(n_chains=m, n_steps=n, n_samples=m * n, mean=float(x.mean()), sigma=0.0,
                          variance=0.0, per_site_divisor=per_site_divisor,
-                         values={"local_energy_spread": spread}, gates=gates)
+                         values=dict(vals, local_energy_spread=spread), gates=gates)
 
     gates.append(Gate("chains", "pass" if m >= th.min_chains_pass else
                       "warn" if m >= th.min_chains_warn else "fail", f"M = {m}"))
