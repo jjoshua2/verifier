@@ -399,11 +399,14 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
                      min_samples: int, sigma_target_total: float | None, max_seconds: float,
                      max_samples: int | None = None, chunk_size: int | None = None,
                      kernel: Callable | None = None, log: Callable = print, per_site: float = 1.0,
-                     own: bool = False) -> dict:
+                     own: bool = False, stop_invalid: bool = False) -> dict:
     """Burn in n_burn sweeps per chain (in chunks of BURN_CHUNK, with progress lines), then run the
     chains block by block until at least min_samples are in and the largest of the three sigma
     estimates reaches the target, or the time cap or max_samples is hit. Returns the per-chain series as measure.collect does, plus
     the local-energy checks, the repeat check and the reason for stopping.
+
+    With stop_invalid, an unrecoverable failure can return an incomplete series containing only
+    diagnostics, with no estimate. Keep the four-block minimum for callers requesting raw series.
 
     Since v1.11 every block is checked twice, at sample positions drawn by the verifier's own generator:
     - local energy: the values the measurement used (the submitted kernel's, or NetKet's estimator's), taken out of
@@ -431,6 +434,15 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
     t0 = time.perf_counter()
     stop = None
     b = 0
+    def incomplete(reason, blocks):
+        # No statistical verdict can rescue a failed consistency check. Never
+        # fabricate the acceptance blocks needed by the normal statistics.
+        return dict(incomplete=True, stop=reason, n_chains=nc, n_steps=blocks * block,
+                    n_samples=nc * block * blocks, n_burn=done, seed=seed,
+                    wall_s=time.perf_counter() - t0, kernel_checks=checks,
+                    repeat_check={"n": rep_n, "max_diff": rep_worst, "tol": REPEAT_CHECK["tol"],
+                                  "pass": bool(rep_worst <= REPEAT_CHECK["tol"])})
+
     # Burn-in in chunks of BURN_CHUNK sweeps (statistically the same as one call), so a long burn-in
     # prints progress instead of hours of silence.
     done = 0
@@ -451,6 +463,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         _progress({"score_burn_in_sweeps": done, "score_wall_min": wall / 60})
         if wall > max_seconds:
             stop = "time_cap_in_burn_in"
+            if stop_invalid:
+                return incomplete(stop, 0)
             break
     while stop is None or b < MIN_BLOCKS:   # at least MIN_BLOCKS blocks, even after a failed check or a cap in burn-in
         tb = time.perf_counter()
@@ -474,6 +488,11 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             log(f"[score] local-energy check (block {b}): max |dE| {c['max_abs_diff']:.2e}, pass {c['pass']}")
         if not c["pass"]:
             stop = stop or ("kernel_mismatch" if kernel is not None and not own else "local_energy_mismatch")
+        if stop_invalid:
+            if stop:
+                return incomplete(stop, b + 1)
+            if not np.isfinite(e).all():
+                return incomplete("non_finite_local_energy", b + 1)
         lp_all = np.asarray(vs.log_value(flat if rep_x is None else np.concatenate([flat, rep_x])))
         lp = lp_all[:len(flat)].reshape(nc, block)
         if rep_x is not None:
@@ -484,6 +503,11 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             if not rep_worst <= REPEAT_CHECK["tol"]:
                 log(f"[score] repeat check (block {b}): log psi of earlier samples changed by {rep_worst:.2e}")
                 stop = stop or "state_not_repeatable"
+        if stop_invalid:
+            if stop:
+                return incomplete(stop, b + 1)
+            if not np.isfinite(lp).all():
+                return incomplete("non_finite_sampled_logpsi", b + 1)
         pick = rng.choice(len(flat), size=min(REPEAT_CHECK["n_block"], len(flat)), replace=False)
         rep_x = flat[pick] if rep_x is None else np.concatenate([rep_x, flat[pick]])[-REPEAT_CHECK["keep"]:]
         rep_l = lp_all[pick] if rep_l is None else np.concatenate([rep_l, lp_all[pick]])[-REPEAT_CHECK["keep"]:]
@@ -520,6 +544,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             stop = "max_samples"
         elif wall > max_seconds:
             stop = "time_cap"
+            if stop_invalid and b < MIN_BLOCKS:
+                return incomplete(stop, b)
         if stop and b >= MIN_BLOCKS:   # a cap before MIN_BLOCKS blocks still samples up to them, so the card can be written
             break
     e_all = np.concatenate(e_b, axis=1)
@@ -576,7 +602,14 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     ser = collect_adaptive(system, model, variables, sampler, seed=seed, n_burn=cfg["n_burn"],
                            block=cfg["block"], min_samples=budget,
                            sigma_target_total=(tgt * div if tgt else None), max_seconds=max_hours * 3600,
-                           chunk_size=chunk_size, kernel=kernel, log=log, per_site=div, own=own)
+                           chunk_size=chunk_size, kernel=kernel, log=log, per_site=div, own=own, stop_invalid=True)
+    if ser.get("incomplete"):
+        # Emit the failed gate and raw work counts. There is no usable energy.
+        return dict(ser, instance_id=inst["instance_id"], state_hash=Me.state_hash(variables),
+                    variant="second" if second else "first", budget_samples=budget,
+                    gates=[dict(name=ser["stop"], status="fail", detail="measurement stopped without an estimate")],
+                    energy_total=None, energy_per_site=None, sigma_total=None, sigma_per_site=None,
+                    status="fail", qualified=False, __METRIC__=None)
     card = Me.scorecard(inst, ser, sigma_target_per_site=tgt, state_id=state_id or Me.state_hash(variables),
                         sampler_desc=desc)
     card["state_hash"] = Me.state_hash(variables)

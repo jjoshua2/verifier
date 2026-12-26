@@ -107,6 +107,14 @@ def test_modes():
     assert gate(S.diagnose(x, logabs=small), "modes") == "warn"
 
 
+def test_constant_progress_uncertainty():
+    # Progress is reported after four blocks, before the scorecard is made.
+    for value in (0., -2., 1.1):
+        s = S.sigma_estimates(np.full((64, 128), value))
+        assert s["sigma"] == s["sigma_iat"] == s["sigma_blocking"] == s["sigma_chain_means"] == 0.
+        assert np.isnan(s["sigma_ratio_max_min"])
+
+
 def test_constant_energy_still_checks_the_sampler():
     x = np.full((M, 128), -3.)
     la = np.zeros_like(x)

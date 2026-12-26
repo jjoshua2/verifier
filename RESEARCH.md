@@ -44,6 +44,11 @@ A successful probe cannot establish that the sampler visits the right configurat
   chain count, mobility, mode coverage and the split R-hat of varying log amplitudes. A
   state with only one supported configuration can fail the mobility check. Use a direct
   calculation when possible. Constant observed energy alone cannot establish exactness.
+- A constant series also reports zero uncertainty during progress updates. Lattice
+  measurements stop at the first failed consistency check, nonfinite sampled value or
+  time cap during warm-up. An early failure gives `incomplete: true`, actual work counts,
+  the stop reason and JSON null energy and uncertainty. Check `qualified` before reading
+  estimates. A live time cap is checked between chunks or blocks.
 - Invalid swap, twist and repeat errors propagate to a failed check. The lattice reference
   comparison requires finite, shape-matched vectors. For a fluctuating energy, the card's
   `values` identify the zero-based `largest_draw_chain` and `largest_draw_step`, its total

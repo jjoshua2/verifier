@@ -547,6 +547,9 @@ def main(argv=None):
     if a.out:
         pathlib.Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         pathlib.Path(a.out).write_text(out)
+    if card.get("incomplete"):
+        print(f"[score] {card['stop']} after {card['n_samples']} samples, no estimate", flush=True)
+        return 3
     print(f"[score] {card['evidence']} E/site {card['energy_per_site']:.8f} +- {card['sigma_per_site']:.2g}, status {card['status']}, "
           f"qualified {card['qualified']}, {card['n_samples']} samples, {card['wall_s'] / 3600:.2f} h", flush=True)
     return 0 if card["qualified"] else 3
