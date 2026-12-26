@@ -340,7 +340,8 @@ def kernel_check(system, model, variables, kernel, x, rtol: float | None = None,
     d = np.abs(ek - eg)
     tol = rtol * np.maximum(1.0, np.abs(eg))
     return {"n": int(len(x)), "max_abs_diff": float(d.max()), "max_rel": float((d / np.maximum(1.0, np.abs(eg))).max()),
-            "rtol": rtol, "pass": bool(np.all(d <= tol))}
+            "rtol": rtol, "pass": bool(eg.shape == ek.shape == (len(x),) and np.isfinite(eg).all()
+                                        and np.isfinite(ek).all() and np.all(d <= tol))}
 
 
 # ------------------------------------------------------------------ measurement
@@ -414,8 +415,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         if rep_x is not None:
             d = lp_all[len(flat):] - rep_l
             rep_n += len(d)
-            rep_worst = max(rep_worst, float(np.max(np.abs(np.real(d)) / np.maximum(1.0, np.abs(np.real(rep_l))))),
-                            float(np.max(np.abs((np.imag(d) + np.pi) % (2 * np.pi) - np.pi))))
+            rep_worst = float(np.max([rep_worst, np.max(np.abs(np.real(d)) / np.maximum(1.0, np.abs(np.real(rep_l)))),
+                                      np.max(np.abs((np.imag(d) + np.pi) % (2 * np.pi) - np.pi))]))
             if not rep_worst <= REPEAT_CHECK["tol"]:
                 log(f"[score] repeat check (block {b}): log psi of earlier samples changed by {rep_worst:.2e}")
                 stop = stop or "state_not_repeatable"
