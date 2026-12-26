@@ -51,6 +51,25 @@ def test_no_retry_after_reference_failure(tmp_path, monkeypatch):
     assert len(calls) == 1 and "logpsi-check" in calls[0]
     plan = json.loads((tmp_path / "pair" / "plan.json").read_text())
     assert len(set(plan["seeds"])) == 2
+    summary = json.loads((tmp_path / "pair" / "summary.json").read_text())
+    assert summary["failed_stage"] == "logpsi" and not summary["passed"]
+
+
+def test_interrupted_sampler_preserves_progress(tmp_path, monkeypatch):
+    calls = []
+    def run(cmd, **kw):
+        calls.append(cmd)
+        if "logpsi-check" in cmd:
+            return 0
+        (tmp_path / "pair" / "first.progress").write_text("6144 131072 400.7\n")
+        return -9
+    monkeypatch.setattr(run_pair.subprocess, "call", run)
+    assert run_pair.main(fixture(tmp_path)) == 1
+    assert len(calls) == 2 and "score" in calls[-1]
+    summary = json.loads((tmp_path / "pair" / "summary.json").read_text())
+    assert summary["failed_stage"] == "first" and summary["returncode"] == -9
+    assert not summary["passed"] and "energy_per_site" not in summary
+    assert summary["last_progress"] == "6144 131072 400.7"
 
 
 @pytest.mark.skipif(not os.environ.get("QMBL_FULL_PAIR"), reason="two full Hubbard measurements")

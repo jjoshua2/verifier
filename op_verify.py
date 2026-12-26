@@ -40,8 +40,9 @@ result is no entry, no target and no record. `lower-bind` prints the problem blo
 
 Since v1.12 the submitted code runs in a child process (qrec_verify/isolate.py): a flax or JAX state comes back as a
 compiled function (jax.export), any other state serves log psi over a pipe; the child cannot change the verifier,
-the instance or the score files. `score --second` is the second measurement, with another sampler and another
-local-energy code (DESIGN.md), which a claim below a projected or extrapolated energy needs.
+the instance or the score files. Research combine requires one first and one second measurement
+for sampled states. The second uses another sampler and another local-energy code (DESIGN.md).
+Deterministic MPS contractions retain the separate agreement check.
 
 Every energy printed per site is in QMBL's per-site units (S.S per site for spins, i.e. the Pauli
 total / 4N; total / N for fermions).
@@ -178,8 +179,7 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
                          "method": t.get("method"), "reference": t.get("reference")}
         out["gap"] = (e - te) / abs(te) if te else None
         out["new_record"] = t.get("bound_type") != "exact" and (te - e) > RECORD_SIGMAS * math.hypot(s, ts)
-    # Projected or extrapolated energies this entry lies below: allowed, but a second measurement
-    # with another sampler comes before any claim (DESIGN.md, plausibility).
+    # Keep the additional upstream plausibility check for claims below estimates.
     out["below_estimates"] = [{"energy_per_site": r["energy"] / div, "bound_type": r["bound_type"],
                                 "method": r.get("method")}
                                for r in inst["rows"] if r.get("bound_type") in ("projected", "extrapolated")

@@ -5,6 +5,22 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
+## Research-stable 2.2
+
+For sampled states both `run_pair.py` and a manual `combine` require one first and one
+second score. Two runs using the same sampler can still be compared as diagnostics.
+A sampled combination with only one variant fails verification even when its seeds differ.
+The research checks also reject the historical accelerated HEG markers. A scorecard alone
+cannot authenticate an evaluator or prove independence. Keep the source hashes and run logs.
+The separate, unchanged upstream rehearsal uses the upstream decision rules.
+
+The first lattice measurement now splits large connected arrays before NetKet applies the
+wavefunction on supported JAX operators. A small `--chunk-size` alone can leave the full
+set of connected configurations in memory. The outer batches use NetKet's local-energy
+kernel, the same sampled configurations and the same per-block checks. The allocation
+target for connected rows is 32 MiB. Model intermediates, compilation, other operators
+and other devices can still require more memory.
+
 ## Run a pair
 
 Use Linux with the child process isolation required by QMBL, Python 3.13 and a fresh environment.
@@ -27,7 +43,9 @@ are for predeclared experiments or reproduction. The directory must be new. Keep
 both logs, scorecards, entry, warnings and summary, including failed runs. It runs the first
 measurement, the alternate measurement (`--second` for sampled states), then `combine`.
 The default time cap is four hours per sampled measurement, adjustable with `--max-hours`.
-An early abort may leave just the plan and logs. A successful pair exits zero with
+If a scorer exits before producing a score, the runner records its exit code, stage and
+last available progress in a failed summary. An interruption of the runner itself can leave
+only the plan and logs. A successful pair exits zero with
 `summary.json` reporting `passed: true`. Inspect warnings. This evaluates one state, without
 establishing that it beats any particular reference or that both samplers mixed across phases.
 The record rule compares against the supplied rows, so check their freshness independently.

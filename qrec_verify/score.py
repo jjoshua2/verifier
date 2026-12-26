@@ -356,6 +356,44 @@ def kernel_check(system, model, variables, kernel, x, rtol: float | None = None,
 
 # ------------------------------------------------------------------ measurement
 
+def netket_blocks(vs, operator, chunk_size, rows, *, max_bytes=32 << 20):
+    """Bound connected configurations in NetKet 3.23 on large JAX lattices.
+
+    A small log-psi chunk can leave get_conn_padded unchunked. Split the
+    outer sample dimension too. Keep NetKet's own kernel, the same samples
+    in chain order and the independent verifier checks on each full block.
+    max_bytes is a target on connected rows, not a limit on total runtime RAM.
+    """
+    import jax
+    import netket as nk
+    if not isinstance(operator, nk.operator.DiscreteJaxOperator):
+        return None
+    conn = max(1, int(operator.max_conn_size))
+    if chunk_size is not None and chunk_size >= conn:
+        return None  # NetKet already splits before constructing connections.
+    # A conservative eight bytes per orbital plus matrix element and log ratio.
+    per = max(1, max_bytes // (conn * (8 * int(vs.hilbert.size) + 32)))
+    if rows <= per:
+        return None
+    batch = min(per, max(1, (chunk_size or OWN_CHUNK) // conn))
+    while rows % batch:
+        batch -= 1
+    local = nk.vqs.get_local_kernel(vs, operator, chunk_size)
+    options = {} if chunk_size is None else {"chunk_size": chunk_size}
+
+    @jax.jit
+    def evaluate(variables, samples, op):
+        def local_batch(x):
+            return local(vs._apply_fun, variables, x, op, **options)
+        grouped = samples.reshape((rows // batch, batch, samples.shape[-1]))
+        return jax.lax.map(local_batch, grouped).reshape(samples.shape[:-1])
+
+    def run():
+        samples, op = nk.vqs.get_local_kernel_arguments(vs, operator)
+        return evaluate(vs.variables, samples, op)
+    return run
+
+
 def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: int, block: int,
                      min_samples: int, sigma_target_total: float | None, max_seconds: float,
                      max_samples: int | None = None, chunk_size: int | None = None,
@@ -380,6 +418,9 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
     vs = nk.vqs.MCState(sampler, model=model, variables=variables, sampler_seed=seed,
                         n_samples=sampler.n_chains * block, n_discard_per_chain=0, chunk_size=chunk_size)
     nc = sampler.n_chains
+    streamed = netket_blocks(vs, system.hamiltonian, chunk_size, nc * block) if kernel is None else None
+    if streamed is not None:
+        log("[score] streaming connected configurations through the NetKet kernel")
     e_b, l_b, a_b, z_b = [], [], [], []
     prev_last = None
     checks = []
@@ -415,7 +456,9 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         samples = vs.sample(chain_length=block, n_discard_per_chain=0)
         samples = np.asarray(samples).reshape(nc, block, -1)
         flat = samples.reshape(nc * block, -1)
-        if kernel is None:
+        if streamed is not None:
+            e = np.asarray(streamed()).reshape(nc, block)
+        elif kernel is None:
             le = vs.local_estimators(system.hamiltonian, chunk_size=chunk_size)
             e = np.asarray(getattr(le, "data", le)).reshape(nc, block)
         else:

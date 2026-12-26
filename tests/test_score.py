@@ -66,6 +66,27 @@ def test_site_exchange_conserves():
     print("  site exchange keeps (N_up, N_dn) = (5, 3) over 20 x 16 proposals")
 
 
+def test_netket_blocks_preserve_samples_and_energies():
+    system, _ = small_hubbard(lx=3, ly=3, nu=1, nd=1)
+    model = nk.models.Slater2nd(system.hilbert, param_dtype=float)
+    variables = model.init(jax.random.key(5), system.hilbert.all_states()[:1])
+    vs = nk.vqs.MCState(SC.fermion_sampler(system, n_chains=4), model=model, variables=variables,
+                        sampler_seed=77, n_samples=32, n_discard_per_chain=0)
+    op = system.hamiltonian
+    assert SC.netket_blocks(vs, op, None, 32) is None
+    assert SC.netket_blocks(vs, op, op.max_conn_size, 32, max_bytes=1) is None
+    for chunk in (None, 4):
+        evaluate = SC.netket_blocks(vs, op, chunk, 32, max_bytes=1)
+        assert evaluate is not None
+        for _ in range(2):
+            x = np.array(vs.sample(chain_length=8, n_discard_per_chain=0))
+            expected = vs.local_estimators(op, chunk_size=chunk).data
+            actual = evaluate()
+            assert actual.shape == (4, 8)
+            np.testing.assert_allclose(actual, expected, rtol=1e-11, atol=1e-11)
+            np.testing.assert_array_equal(vs.samples, x)
+
+
 def test_fermion_sampler_vs_fullsum():
     system, Hplain = small_hubbard()
     model = nk.models.Slater2nd(system.hilbert, param_dtype=float)
@@ -329,7 +350,8 @@ def test_combine_rules():
     row = lambda e, s, b: {"energy": e * 400, "sigma": None if s is None else s * 400, "bound_type": b, "method": b}
     open_inst = dict(base, rows=[row(-0.4975, 2e-6, "variational"), row(-0.4980, None, "extrapolated")])
     def card(e, s, seed, q=True, h="h", inst=open_inst):
-        return measured(inst, {"seed": seed, "energy_per_site": e, "sigma_per_site": s,
+        return measured(inst, {"seed": seed, "variant": "second" if seed == 2 else "first",
+                               "energy_per_site": e, "sigma_per_site": s,
                                "qualified": q, "status": "pass" if q else "fail", "state_hash": h})
     r = OV.combine(open_inst, card(-0.497600, 1e-6, 1), card(-0.497601, 1e-6, 2))
     assert r["verified"] and r["new_record"] and r["gap"] < 0, r

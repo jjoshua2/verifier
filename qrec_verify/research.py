@@ -12,7 +12,7 @@ import subprocess
 
 from . import continuum as CT, instance as I, molecule as MOL, score as SC
 
-VERSION = "research-stable 2.1 (based on QMBL v1.14.3)"
+VERSION = "research-stable 2.2 (based on QMBL v1.14.3)"
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -178,6 +178,12 @@ def audit(inst, a, b):
         else:
             require(bool(meta.get("state_file_sha256")), "state source missing")
             require(c.get("variant") in ("first", "second"), "unknown sampler")
+            # Q-04's accelerated cards carry the original scorer's name. Prefer
+            # the stronger evidence in those cards over a version label.
+            if inst["model"] in I.HEG_MODELS:
+                require("C++ kernel" not in str(c.get("evaluator", "")) and
+                        "compression_kernel" not in c and "kernel_check" not in c,
+                        "accelerated HEG card, keep separate from standard pairs")
             require(c.get("n_chains") in standard_chains(inst, c.get("variant")) and meta.get("spin_chains") is None,
                     "diagnostic or nonstandard chain count")
             require(type(c.get("n_burn")) is int and c["n_burn"] >= burn_floor(inst, c.get("variant")),
@@ -192,6 +198,9 @@ def audit(inst, a, b):
             errors.append(f"{tag}: failed repeat check")
     if a.get("kind") != b.get("kind"):
         errors.append("mixed measurement types")
+    elif a.get("kind") != "mps" and (a.get("variant"), b.get("variant")) not in (
+            ("first", "second"), ("second", "first")):
+        errors.append("a sampled research pair needs one first and one second measurement")
     if a.get("research") != b.get("research"):
         errors.append("different state files, checkpoints, verifier builds, dependencies or protocols")
     return errors

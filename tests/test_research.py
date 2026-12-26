@@ -99,6 +99,31 @@ def test_invalid_pairs_never_verify(patch):
             ("verified", "new_record", "claim_ready", "first_state_candidate"))
 
 
+@pytest.mark.parametrize("variant", ["first", "second"])
+def test_repeated_sampler_cannot_make_a_research_claim(variant):
+    a, b = pair()
+    assert OV.combine(HUB, b, a)["verified"]
+    # Preserve legitimate chain counts, budgets and distinct seeds.
+    a = deepcopy(a if variant == "first" else b)
+    b = dict(a, seed=41)
+    out = OV.combine(HUB, a, b)
+    assert any("one first and one second" in msg for msg in out["problems"])
+    assert not out["verified"] and not out["claim_ready"] and not out["first_state_candidate"]
+
+
+@pytest.mark.parametrize("marker", [{"evaluator": "C++ kernel for log|psi|"},
+                                   {"compression_kernel": {}}, {"kernel_check": {"samples": 32}}])
+def test_accelerated_heg_metadata_is_not_a_standard_pair(marker):
+    inst = dict(HUB, model="HEG2D", n_sites=21, lattice="square", params={"N_up": 21, "N_down": 0, "rs": 40})
+    a, b = [card(inst, dict(seed=i, variant=v, energy_per_site=-.0245, sigma_per_site=1e-6,
+                           qualified=True, state_hash="h", status="pass"))
+            for i, v in enumerate(("first", "second"))]
+    assert OV.combine(inst, a, b)["verified"]
+    a.update(marker)
+    out = OV.combine(inst, a, b)
+    assert not out["verified"] and any("accelerated HEG" in msg for msg in out["problems"])
+
+
 def test_instance_content_and_matching_short_cards():
     a, b = pair()
     altered = dict(HUB, params=dict(HUB["params"], U=8))

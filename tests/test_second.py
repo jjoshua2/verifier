@@ -159,7 +159,8 @@ def test_combine_records_the_second_measurement():
     card = lambda seed, v: measured(base, {"seed": seed, "energy_per_site": -0.4981, "sigma_per_site": 1e-6, "qualified": True,
                             "status": "pass", "state_hash": "h", "variant": v})
     r = OV.combine(base, card(1, "first"), card(2, "first"))
-    assert r["verified"] and r["below_estimates"] and not r["second_sampler"] and not r["claim_ready"]
+    assert not r["verified"] and r["below_estimates"] and not r["second_sampler"] and not r["claim_ready"]
+    assert any("one first and one second" in problem for problem in r["problems"])
     r = OV.combine(base, card(1, "first"), card(3, "second"))
     assert r["verified"] and r["second_sampler"] and r["claim_ready"] and r["variants"] == ["first", "second"]
     old = {k: v for k, v in card(1, None).items() if k != "variant"}          # a v1.11 card has no variant

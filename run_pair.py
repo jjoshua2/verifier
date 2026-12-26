@@ -97,8 +97,25 @@ def main(argv=None, *, scorer=HERE, upstream=False):
             rc = subprocess.call(command, stdout=log, stderr=subprocess.STDOUT)
         return rc
 
-    if a.configs and run("logpsi", "logpsi-check", [*inputs, "--configs", a.configs]):
+    def abort(label, code, reason):
+        # A killed scorer may leave only a plan, a partial log and progress.
+        # Preserve the attempt explicitly. Never manufacture a score or retry.
+        summary = dict(mode=plan["mode"], passed=False, failed_stage=label, returncode=code,
+                       problems=[reason], log=label + ".log")
+        if "sampling_warning" in plan:
+            summary["sampling_warning"] = plan["sampling_warning"]
+        progress = a.dir / (label + ".progress")
+        if progress.exists():
+            summary["last_progress"] = progress.read_text().strip()
+        text = Me.to_json(summary, indent=2)
+        (a.dir / "summary.json").write_text(text + "\n")
+        print(text, file=sys.stderr)
         return 1
+
+    if a.configs:
+        rc = run("logpsi", "logpsi-check", [*inputs, "--configs", a.configs])
+        if rc:
+            return abort("logpsi", rc, "reference check failed")
     paths = []
     for i, seed in enumerate(seeds):
         label = ("first", "second")[i]
@@ -112,16 +129,18 @@ def main(argv=None, *, scorer=HERE, upstream=False):
                 args.append("--heg-burnin-refresh")
         rc = run(label, a.cmd, args)
         if rc not in (0, 3) or not path.is_file():
-            print(f"{label} did not produce a score, see its log", file=sys.stderr)
-            return 1
+            return abort(label, rc, f"{label} did not produce a usable score")
         paths.append(path)
 
     entry = a.dir / "entry.json"
     rc = run("combine", "combine", [*map(str, paths), "--out", str(entry)])
     if not entry.is_file():
-        return 1
-    result = json.loads(entry.read_text())
-    cards = [json.loads(path.read_text()) for path in paths]
+        return abort("combine", rc, "missing combined entry")
+    try:
+        result = json.loads(entry.read_text())
+        cards = [json.loads(path.read_text()) for path in paths]
+    except (OSError, ValueError) as exc:
+        return abort("combine", rc, f"unreadable score or entry: {exc}")
     # Also check the unmodified upstream result independently of its exit code.
     problems = list(result["problems"])
     for i, c in enumerate(cards):
