@@ -17,8 +17,8 @@ using its energy. The original comparison of two fresh evaluations still runs.
 
 The scorer reuses the primary compiled function within one exported HEG run.
 Neither the measured energies nor the independent evaluator are cached across
-runs. Reverse mode takes both real and imaginary derivatives from one
-linearization. The check computes only the required outputs on new traces.
+runs. The arithmetic for the derivatives and the Ewald sum stays unchanged.
+Both fresh kinetic evaluations retain their full output signatures.
 The sampler transfers bounded groups of results, stores only the positions
 needed for later checks and constructs one compression map at a time.
 The shared continuum code also covers hydrogen.

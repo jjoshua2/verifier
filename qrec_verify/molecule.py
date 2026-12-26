@@ -243,17 +243,11 @@ def kinetic_parts_batched(lp: Callable, ncoord: int, method: str = "fwdlap", h: 
         single = lambda x: lp(x[None])[0]                 # noqa: E731
         return jax.vmap(kinetic_parts_fn(single, ncoord, method))
 
-    def value_and_grads(y):
-        # Linearize the state once. JAX pairs complex cotangents by
-        # Re(c dz), so 1 and -i select the real and imaginary parts.
-        value, pull = jax.vjp(lp, y)
-        ones = jnp.ones_like(value)
-        gr = pull(ones)[0]
-        gi = pull(-1j * ones)[0] if jnp.iscomplexobj(value) else jnp.zeros_like(gr)
-        return value, gr, gi
-
     def grads(y):
-        return value_and_grads(y)[1:]
+        ones = jnp.ones(y.shape[0])
+        _, pr = jax.vjp(lambda z: jnp.real(lp(z)), y)
+        _, pi = jax.vjp(lambda z: jnp.imag(lp(z)), y)
+        return pr(ones)[0], pi(ones)[0]
 
     def finish(gr, gi, lr, li):
         g = gr + 1j * gi
@@ -272,7 +266,8 @@ def kinetic_parts_batched(lp: Callable, ncoord: int, method: str = "fwdlap", h: 
         return parts
     if method == "fdpsi":
         def parts(x):
-            l0, gr, gi = value_and_grads(x)
+            gr, gi = grads(x)
+            l0 = lp(x)
 
             def body(j, acc):
                 dx = jnp.zeros_like(x).at[:, j].set(h)
@@ -401,19 +396,14 @@ def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int
     bars below a total kinetic energy under 1 hartree."""
     import jax
     import jax.numpy as jnp
-    # Reuse only the compiled callable for immutable HEG exports. Always
-    # evaluate both paths afresh on the mixed batch. On fresh traces leave
-    # the unused potential and gradient out of the compiled outputs.
-    def kinetic(method):
-        parts = parts_for(method)
-        return jax.jit(lambda z: parts(z)[1])
-
-    def run(fn):
-        return np.concatenate([np.asarray(fn(jnp.asarray(x[i:i + chunk]))) for i in range(0, len(x), chunk)])
-
+    # Reuse only the compiled callable for immutable HEG exports. Keep
+    # both full output signatures, even though this check reads only T_lap.
+    # Dropping outputs can change rounding in finite differences.
+    fa = primary if primary is not None else jax.jit(parts_for(methods[0]))
+    fb = jax.jit(parts_for(methods[1]))
     x = np.asarray(x)
-    a = run(kinetic(methods[0]) if primary is None else lambda z: primary(z)[1])
-    b = run(kinetic(methods[1]))
+    a = np.concatenate([np.asarray(fa(jnp.asarray(x[i:i + chunk]))[1]) for i in range(0, len(x), chunk)])
+    b = np.concatenate([np.asarray(fb(jnp.asarray(x[i:i + chunk]))[1]) for i in range(0, len(x), chunk)])
     if a.shape != (len(x),) or b.shape != (len(x),):
         return {"name": "kinetic_paths", "value": float("inf"), "pass": False,
                 "detail": "expected one kinetic energy per configuration"}
@@ -424,10 +414,10 @@ def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int
     gap = abs(ma - mb) if np.isfinite(ma - mb) else float("inf")
     limit = KINETIC_PATHS_MEAN * sigma + KINETIC_PATHS_MEAN_FLOOR * max(1.0, abs(mb))
     result = {"name": "kinetic_paths", "value": worst, "pass": bool(worst <= tol and gap <= limit),
-            "mean_gap": gap, "mean_limit": limit,
-            "detail": f"{_METHOD_NAMES[methods[0]]} vs {_METHOD_NAMES[methods[1]]} on {len(x)} samples: each within "
-                      f"rtol {tol:g} (largest {worst:.2e}); mean {ma:.8f} vs {mb:.8f}, gap {gap:.2e} "
-                      f"(limit {limit:.2e}: {KINETIC_PATHS_MEAN:g} of the error bar {sigma:.2e})"}
+              "mean_gap": gap, "mean_limit": limit,
+              "detail": f"{_METHOD_NAMES[methods[0]]} vs {_METHOD_NAMES[methods[1]]} on {len(x)} samples: each within "
+                        f"rtol {tol:g} (largest {worst:.2e}); mean {ma:.8f} vs {mb:.8f}, gap {gap:.2e} "
+                        f"(limit {limit:.2e}: {KINETIC_PATHS_MEAN:g} of the error bar {sigma:.2e})"}
     if recorded is not None:
         # A state can behave differently on the original chain-major batches.
         # Hold the values actually scored to both tests against the independent path.

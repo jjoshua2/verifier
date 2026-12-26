@@ -208,7 +208,7 @@ class Ewald:
 
         def energy(x):
             r = x.reshape(n, dim)
-            d = r[iu[0]] - r[iu[1]]                                # (n_pairs, dim)
+            d = (r[:, None, :] - r[None, :, :])[iu]               # (n_pairs, dim)
             f = d @ Ainv
             d = (f - jnp.round(f)) @ A
             dd = d[:, None, :] + images[None, :, :]
