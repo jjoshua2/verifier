@@ -243,11 +243,17 @@ def kinetic_parts_batched(lp: Callable, ncoord: int, method: str = "fwdlap", h: 
         single = lambda x: lp(x[None])[0]                 # noqa: E731
         return jax.vmap(kinetic_parts_fn(single, ncoord, method))
 
+    def value_and_grads(y):
+        # Linearize the state once. JAX pairs complex cotangents by
+        # Re(c dz), so 1 and -i select the real and imaginary parts.
+        value, pull = jax.vjp(lp, y)
+        ones = jnp.ones_like(value)
+        gr = pull(ones)[0]
+        gi = pull(-1j * ones)[0] if jnp.iscomplexobj(value) else jnp.zeros_like(gr)
+        return value, gr, gi
+
     def grads(y):
-        ones = jnp.ones(y.shape[0])
-        _, pr = jax.vjp(lambda z: jnp.real(lp(z)), y)
-        _, pi = jax.vjp(lambda z: jnp.imag(lp(z)), y)
-        return pr(ones)[0], pi(ones)[0]
+        return value_and_grads(y)[1:]
 
     def finish(gr, gi, lr, li):
         g = gr + 1j * gi
@@ -266,8 +272,7 @@ def kinetic_parts_batched(lp: Callable, ncoord: int, method: str = "fwdlap", h: 
         return parts
     if method == "fdpsi":
         def parts(x):
-            gr, gi = grads(x)
-            l0 = lp(x)
+            l0, gr, gi = value_and_grads(x)
 
             def body(j, acc):
                 dx = jnp.zeros_like(x).at[:, j].set(h)
@@ -386,7 +391,8 @@ def paths_methods(model, method: str) -> tuple[str, str]:
 
 
 def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int = 64,
-                  sigma: float = 0.0) -> dict:
+                  sigma: float = 0.0, *, primary: Callable | None = None,
+                  recorded: np.ndarray | None = None) -> dict:
     """T_lap of methods[0] and methods[1] on the samples x; parts_for(method) is the batched (E_loc, T_lap, T_grad).
     Two rules (v1.14.1): each sample within rtol (relative to max(1, |T_lap|)), and the two means within
     KINETIC_PATHS_MEAN of sigma, the measurement's error bar on the total energy. Finite differences of psi lose
@@ -395,21 +401,47 @@ def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int
     bars below a total kinetic energy under 1 hartree."""
     import jax
     import jax.numpy as jnp
-    fa, fb = (jax.jit(parts_for(m)) for m in methods)
+    # Reuse only the compiled callable for immutable HEG exports. Always
+    # evaluate both paths afresh on the mixed batch. On fresh traces leave
+    # the unused potential and gradient out of the compiled outputs.
+    def kinetic(method):
+        parts = parts_for(method)
+        return jax.jit(lambda z: parts(z)[1])
+
+    def run(fn):
+        return np.concatenate([np.asarray(fn(jnp.asarray(x[i:i + chunk]))) for i in range(0, len(x), chunk)])
+
     x = np.asarray(x)
-    a = np.concatenate([np.asarray(fa(jnp.asarray(x[i:i + chunk]))[1]) for i in range(0, len(x), chunk)])
-    b = np.concatenate([np.asarray(fb(jnp.asarray(x[i:i + chunk]))[1]) for i in range(0, len(x), chunk)])
+    a = run(kinetic(methods[0]) if primary is None else lambda z: primary(z)[1])
+    b = run(kinetic(methods[1]))
+    if a.shape != (len(x),) or b.shape != (len(x),):
+        return {"name": "kinetic_paths", "value": float("inf"), "pass": False,
+                "detail": "expected one kinetic energy per configuration"}
     rel = np.abs(a - b) / np.maximum(1.0, np.abs(b))
     worst = float(np.max(rel)) if np.all(np.isfinite(rel)) else float("inf")
     tol = KINETIC_PATHS_RTOL_FD if "fdpsi" in methods else KINETIC_PATHS_RTOL
     ma, mb = float(np.mean(np.real(a))), float(np.mean(np.real(b)))
     gap = abs(ma - mb) if np.isfinite(ma - mb) else float("inf")
     limit = KINETIC_PATHS_MEAN * sigma + KINETIC_PATHS_MEAN_FLOOR * max(1.0, abs(mb))
-    return {"name": "kinetic_paths", "value": worst, "pass": bool(worst <= tol and gap <= limit),
+    result = {"name": "kinetic_paths", "value": worst, "pass": bool(worst <= tol and gap <= limit),
             "mean_gap": gap, "mean_limit": limit,
             "detail": f"{_METHOD_NAMES[methods[0]]} vs {_METHOD_NAMES[methods[1]]} on {len(x)} samples: each within "
                       f"rtol {tol:g} (largest {worst:.2e}); mean {ma:.8f} vs {mb:.8f}, gap {gap:.2e} "
                       f"(limit {limit:.2e}: {KINETIC_PATHS_MEAN:g} of the error bar {sigma:.2e})"}
+    if recorded is not None:
+        # A state can behave differently on the original chain-major batches.
+        # Hold the values actually scored to both tests against the independent path.
+        t = np.asarray(recorded)
+        if t.shape != b.shape or not np.all(np.isfinite(t)):
+            result.update({"pass": False, "detail": result["detail"] + "; invalid recorded kinetic energies"})
+            return result
+        drift = float(np.max(np.abs(t - b) / np.maximum(1.0, np.abs(b))))
+        bias = abs(float(np.mean(np.real(t))) - mb)
+        ok = np.isfinite(drift) and np.isfinite(bias) and drift <= tol and bias <= limit
+        result.update(recorded_max_diff=drift, recorded_mean_gap=bias)
+        result["pass"] = bool(result["pass"] and ok)
+        result["detail"] += f"; recorded vs independent path: largest {drift:.2e}, mean gap {bias:.2e}"
+    return result
 
 
 def kinetic_paths_gate(model, variables, mol: Molecule, x: np.ndarray, methods: tuple = ("fwdlap", "hessian"),

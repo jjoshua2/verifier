@@ -208,7 +208,7 @@ class Ewald:
 
         def energy(x):
             r = x.reshape(n, dim)
-            d = (r[:, None, :] - r[None, :, :])[iu]               # (n_pairs, dim)
+            d = r[iu[0]] - r[iu[1]]                                # (n_pairs, dim)
             f = d @ Ainv
             d = (f - jnp.round(f)) @ A
             dd = d[:, None, :] + images[None, :, :]
@@ -502,8 +502,15 @@ COMPRESSION = dict(per_chain=32, global_c=(0.98, 0.9, 0.7, 0.5), pair_c=(0.5, 0.
 
 def _spread(blocks: list, per_chain: int = COMPRESSION["per_chain"]) -> np.ndarray:
     """At most per_chain samples per chain, evenly spread over the recorded ones: (n_chains, k, n * dim)."""
-    xs = np.concatenate(blocks, 1)
-    return xs[:, np.unique(np.linspace(0, xs.shape[1] - 1, min(per_chain, xs.shape[1])).astype(int))]
+    # Select the same columns as concatenating all blocks first, including a
+    # partial final block, without another copy of the full trajectory.
+    ends = np.cumsum([b.shape[1] for b in blocks])
+    total = int(ends[-1])
+    cols = np.unique(np.linspace(0, total - 1, min(per_chain, total)).astype(int))
+    keep = np.empty((blocks[0].shape[0], len(cols), blocks[0].shape[2]), dtype=blocks[0].dtype)
+    for dest, (src, col) in enumerate(zip(np.searchsorted(ends, cols, side="right"), cols)):
+        keep[:, dest] = blocks[src][:, col - (ends[src - 1] if src else 0)]
+    return keep
 
 
 def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cell | None = None,
@@ -531,35 +538,41 @@ def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cel
         Ainv = np.linalg.inv(cell.A)
         f = r @ Ainv
         f -= np.floor(f)
-    maps = []
-    for cc in c["global_c"]:
-        if cell is not None:
-            y = (0.5 + cc * (f - 0.5)) @ cell.A
-        else:
-            y = centre + cc * (r - centre)
-        maps.append((f"all electrons x {cc:g}", y, n * dim * math.log(cc)))
-    for _ in range(c["n_pairs"] if n >= 2 else 0):
-        i, j = (int(v) for v in rng.choice(n, 2, replace=False))
-        for cc in c["pair_c"]:
-            y = r.copy()
+    pairs = [tuple(map(int, rng.choice(n, 2, replace=False)))
+             for _ in range(c["n_pairs"] if n >= 2 else 0)]
+    n_maps = len(c["global_c"]) + len(pairs) * len(c["pair_c"])
+
+    def transforms():
+        # Yield one transform at a time. The usual 20 full batches of
+        # coordinates can otherwise consume hundreds of MiB together.
+        for cc in c["global_c"]:
+            if cell is not None:
+                y = (0.5 + cc * (f - 0.5)) @ cell.A
+            else:
+                y = centre + cc * (r - centre)
+            yield f"all electrons x {cc:g}", y, n * dim * math.log(cc)
+        for i, j in pairs:
             if cell is not None:
                 d = f[:, i] - f[:, j]
                 d -= np.round(d)
-                y[:, i] = r[:, j] + cc * (d @ cell.A)
+                dr = d @ cell.A
             else:
-                y[:, i] = r[:, j] + cc * (r[:, i] - r[:, j])
-            maps.append((f"electron {i} to {j} x {cc:g}", y, dim * math.log(cc)))
+                dr = r[:, i] - r[:, j]
+            for cc in c["pair_c"]:
+                y = r.copy()
+                y[:, i] = r[:, j] + cc * dr
+                yield f"electron {i} to {j} x {cc:g}", y, dim * math.log(cc)
 
     def logabs(z):
         z = z.reshape(len(z), -1)
         return np.concatenate([np.real(np.asarray(lp(z[s:s + c["chunk"]]))) for s in range(0, len(z), c["chunk"])])
 
     base = logabs(flat)
-    tests = len(maps) * len(c["levels"])
+    tests = n_maps * len(c["levels"])
     slack = math.sqrt(math.log(tests / c["delta"]) / (2 * n_chains))
-    cap = math.log(len(maps) * len(flat)) + c["margin"]
+    cap = math.log(n_maps * len(flat)) + c["margin"]
     worst_b, worst_map, fails = -np.inf, "", []
-    for name, y, logj in maps:
+    for name, y, logj in transforms():
         ly = logabs(y)
         if np.any(np.isnan(ly)) or np.any(ly == np.inf):
             fails.append(f"{name}: log psi not finite")
@@ -575,7 +588,7 @@ def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cel
             if frac > math.exp(-b) + slack:
                 fails.append(f"{name}: B >= {b:g} on {frac:.3f} of the samples (limit {math.exp(-b) + slack:.3f})")
     return {"name": "compression", "value": worst_b, "pass": not fails,
-            "detail": (f"B = 2 log|psi(T x)/psi(x)| + log J over {len(maps)} maps T{what} (all electrons squeezed, "
+            "detail": (f"B = 2 log|psi(T x)/psi(x)| + log J over {n_maps} maps T{what} (all electrons squeezed, "
                        f"one electron moved towards another) on {k} samples of each of {n_chains} chains; largest "
                        f"B {worst_b:.3g} ({worst_map})" + (f"; {'; '.join(fails[:4])}" if fails else ""))}
 
@@ -704,7 +717,14 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         log(f"[heg] burn-in uniform proposals accepted {refresh_accepted}/{refresh_attempted}")
 
     def eval_e(xs):
-        out = [tuple(np.asarray(a) for a in eloc(xs[i:i + chunk])) for i in range(0, len(xs), chunk)]
+        # Dispatch a small window before synchronizing. This keeps the
+        # requested chunk size even on memory-limited accelerators and
+        # transfers only the three output vectors per call.
+        out = []
+        window = 8 * chunk
+        for start in range(0, len(xs), window):
+            pending = [eloc(xs[i:i + chunk]) for i in range(start, min(start + window, len(xs)), chunk)]
+            out.extend(jax.device_get(pending))
         return tuple(np.concatenate([o[j] for o in out]) for j in range(3))
 
     # Repeat check (v1.11): log|psi| of samples the sampler accepted, asked again together with samples of
@@ -724,15 +744,20 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         for _ in range(block):
             key, k = jax.random.split(key)
             x, la, _ = run(k, x, la, step, thin)
-            xs.append(np.asarray(x))
-            ls.append(np.asarray(la))
+            xs.append(x)
+            ls.append(la)
+        # Transfer one bounded block together, with the exact same key
+        # stream, moves, acceptance decisions and configuration order.
+        xs, ls = jax.device_get((xs, ls))
         xs = np.stack(xs, 1)                                   # (chains, block, n * dim)
-        seq = np.concatenate([prev[:, None], xs], 1)
-        moved = np.any(seq[:, 1:] != seq[:, :-1], axis=-1)            # (chains, block)
+        moved = np.empty((n_chains, block), dtype=bool)
+        moved[:, 0] = np.any(xs[:, 0] != prev, axis=-1)
+        moved[:, 1:] = np.any(xs[:, 1:] != xs[:, :-1], axis=-1)
         q = max(block // 4, 1)                                      # mobility per quarter block
         m_blocks.extend(moved[:, i:i + q].mean(1) for i in range(0, block, q))
-        prev = xs[:, -1]
-        comp.append(xs[:, ::max(1, block // 4)])
+        # Views would keep each full position block alive until scoring.
+        prev = xs[:, -1].copy()
+        comp.append(xs[:, ::q].copy())
         e, tl, tg = eval_e(xs.reshape(-1, n * dim))
         e_blocks.append(e.reshape(n_chains, block))
         tl_blocks.append(tl.reshape(n_chains, block))
@@ -766,7 +791,8 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
             "step": step, "stop": stop, "seed": seed, "n_burn": done, "thin": thin, "block": block,
             "burnin_refresh_attempted": refresh_attempted, "burnin_refresh_accepted": refresh_accepted,
             "gate_samples": prev[: min(16, n_chains)], "compression_samples": _spread(comp),
-            "ewald": ewald, "logpsi": lp,
+            "compression_t_lap": _spread([b[:, ::q, None] for b in tl_blocks]),
+            "ewald": ewald, "logpsi": lp, "energy_fn": eloc,
             "device": str(jax.devices()[0]), "jax": jax.__version__}
 
 
@@ -802,7 +828,9 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     gates = ([hamiltonian_gate(cell, ser["ewald"]),
               kinetic_paths(lambda m: local_energy_parts_fn(model, variables, cell, ser["ewald"], m),
                             spread_pick(ser["compression_samples"], KINETIC_PATHS_SAMPLES), paths_methods(model, method),
-                            chunk=min(chunk, 64), sigma=card["sigma_total"]),
+                            chunk=min(chunk, 64), sigma=card["sigma_total"],
+                            primary=ser["energy_fn"] if getattr(model, "exported", False) else None,
+                            recorded=spread_pick(ser["compression_t_lap"], KINETIC_PATHS_SAMPLES)[:, 0]),
               kinetic_estimators_gate(ser["t_lap"], ser["t_grad"]),
               *continuity_gates(ser["logpsi"], ser["gate_samples"], cell.n, cell.dim, heg_path_vector(cell),
                                 length=spacing(cell), seed=seed, what=" along a cell diagonal"),

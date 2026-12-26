@@ -5,6 +5,53 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
+## Research-stable 2.4
+
+The HEG scorer keeps the same FP64 energies, Metropolis proposals, burn-in rules,
+sample counts and tolerances. It now cross-checks the **actual recorded kinetic
+energies** at the same positions used for the independent Laplacian test.
+The scorecard reports `recorded_max_diff` and `recorded_mean_gap` inside
+`kinetic_paths`. A failure there can indicate a state whose derivatives depend
+on its batch. Check the state on the original and reshuffled batches before
+using its energy. The original comparison of two fresh evaluations still runs.
+
+The scorer reuses the primary compiled function within one exported HEG run.
+Neither the measured energies nor the independent evaluator are cached across
+runs. Reverse mode takes both real and imaginary derivatives from one
+linearization. The check computes only the required outputs on new traces.
+The sampler transfers bounded groups of results, stores only the positions
+needed for later checks and constructs one compression map at a time.
+The shared continuum code also covers hydrogen.
+
+### Reproduce the CPU comparisons
+
+Use the same Python environment, CPU affinity and JAX configuration for both
+checkouts. Run each case in a fresh process. The baseline for 2.4 is
+`4aeb6566713637aa94bbdd84e79a1c10ddc7d096`. From this checkout run
+
+```bash
+export JAX_PLATFORMS=cpu OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+for tree in "$BASELINE" "$PWD"; do
+    python tests/bench_heg.py "$tree" memory
+    python tests/bench_heg.py "$tree" slater --full
+    python tests/bench_heg.py "$tree" slater --full --second
+    python tests/bench_heg.py "$tree" export
+    python tests/bench_heg.py "$tree" export --second
+done
+```
+
+Set `BASELINE` to the other checkout's absolute path first. Compare the hashes
+of all shared arrays and the scorecard decisions. Times and peak RSS depend on
+hardware and load. The 216-electron memory test isolates the compression check
+with a synthetic log amplitude. The two 3D export runs use short diagnostic
+budgets and can legitimately fail convergence.
+
+For the 21-electron fixed-input test, use `checkpoint --entry DIR` in place of
+`memory` with the local `research/heg2d-refit-21p40-muse` directory from
+`jjoshua2/open-problems` at `054dba7cad4332cb6e9668a8f1366adbdc4c3e68`.
+This runs both kinetic methods on 64 positions with a batch size of four.
+None of these benchmarks establish a leaderboard result.
+
 ## Research-stable 2.3
 
 ### Before paying for a measurement
