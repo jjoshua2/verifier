@@ -107,6 +107,37 @@ def test_modes():
     assert gate(S.diagnose(x, logabs=small), "modes") == "warn"
 
 
+def test_constant_energy_still_checks_the_sampler():
+    x = np.full((M, 128), -3.)
+    la = np.zeros_like(x)
+    acc = np.full((M, 8), 0.6)
+    ok = S.diagnose(x, logabs=la, acc=acc, sigma_target_per_site=1e-8)
+    assert ok.status == "pass" and ok.sigma == 0. and gate(ok, "precision") == "pass"
+    assert gate(ok, "acceptance") == "pass" and gate(ok, "modes") == "pass"
+    assert not any(g.name == "rhat" for g in ok.gates)  # neither observable varies
+    for frozen in (1, M):
+        stuck = acc.copy()
+        stuck[:frozen, -2:] = 0.
+        bad = S.diagnose(x, logabs=la, acc=stuck)
+        assert bad.status == "fail" and gate(bad, "acceptance") == "fail"
+        assert bad.values["chains_frozen_last_quarter"] == frozen
+    assert gate(S.diagnose(x[:4]), "chains") == "fail"
+
+
+def test_constant_energy_separated_chains():
+    rng = np.random.default_rng(211)
+    x = -1. + 1e-13 * rng.standard_normal((M, 128))
+    la = rng.standard_normal(x.shape) * 0.1
+    assert S.diagnose(x, logabs=la).status == "pass"
+    la[:5] += 7.0
+    d = S.diagnose(x, logabs=la)
+    assert d.status == "fail" and gate(d, "modes") == gate(d, "rhat") == "fail"
+    assert d.sigma == 0. and d.values["logabs_rhat"] > 1.05
+    la[0, 0] = np.nan
+    with np.testing.assert_raises(FloatingPointError):
+        S.diagnose(x, logabs=la)
+
+
 def test_precision_gate():
     rng = np.random.default_rng(8)
     x = rng.standard_normal((M, N))
