@@ -181,6 +181,13 @@ def sigma_estimates(x) -> dict:
     (c) spread of the chain means. The reported sigma is the largest."""
     x = as_chains(x)
     m, n = x.shape
+    if np.ptp(x) == 0:
+        # A progress report can ask for sigma before diagnose sees a
+        # constant series. All three estimates vanish and their ratio
+        # is undefined. This says nothing about the chain mobility.
+        return {"sigma": 0.0, "sigma_iat": 0.0, "sigma_blocking": 0.0,
+                "sigma_chain_means": 0.0 if m > 1 else float("nan"),
+                "sigma_ratio_max_min": float("nan"), "blocking_out_of_levels": False}
     e = ess(x)
     var = x.var(ddof=1)
     sig_iat = math.sqrt(var * e["iat"] / x.size)
