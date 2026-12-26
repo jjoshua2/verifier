@@ -5,13 +5,14 @@ import hashlib
 from importlib import metadata
 import json
 import math
+from numbers import Real
 from pathlib import Path
 import platform
 import subprocess
 
 from . import continuum as CT, instance as I, molecule as MOL, score as SC
 
-VERSION = "research-stable 2 (based on QMBL v1.14.3)"
+VERSION = "research-stable 2.1 (based on QMBL v1.14.3)"
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -114,6 +115,10 @@ def standard_chains(inst, variant):
 
 
 def stamp(inst, card, meta):
+    if card.get("qualified") and not valid_estimate(card):
+        card.update(qualified=False, status="fail", beats_qmbl_bar=False, beats_project_bar=False)
+        card.setdefault("gates", []).append(dict(name="estimate", status="fail",
+                                                 detail="Invalid energy or uncertainty"))
     full = full_budget(inst, card) and (card.get("kind") == "mps" or
             (card.get("n_burn", 0) >= burn_floor(inst, card.get("variant")) and
              card.get("n_chains") in standard_chains(inst, card.get("variant")) and
@@ -123,7 +128,28 @@ def stamp(inst, card, meta):
 
 
 def finite_number(value):
-    return type(value) in (float, int) and math.isfinite(value)
+    try:
+        return isinstance(value, Real) and not isinstance(value, bool) and math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def valid_estimate(card):
+    for key in ("energy_per_site", "sigma_per_site", "energy_total", "sigma_total"):
+        if key.endswith("_total") and key not in card:
+            continue
+        value = card.get(key)
+        if not finite_number(value) or (key.startswith("sigma") and value < 0):
+            return False
+    return True
+
+
+def unreliable_sigma(card):
+    """Also handle older upstream cards without a machine-readable warning flag."""
+    alpha = (card.get("values") or {}).get("alpha")
+    return ((finite_number(alpha) and alpha < 2) or
+            any(g.get("name") == "tails" and "sigma unreliable" in g.get("detail", "")
+                for g in card.get("gates", [])))
 
 
 def audit(inst, a, b):
@@ -158,9 +184,7 @@ def audit(inst, a, b):
                     "missing or short burn-in")
             require(all(type(c.get(k)) is int and c[k] > 0 for k in ("n_chains", "n_steps"))
                     and c["n_chains"] * c["n_steps"] == c.get("n_samples"), "sample count mismatch")
-        for k in ("energy_per_site", "sigma_per_site"):
-            value = c.get(k)
-            require(finite_number(value) and (k != "sigma_per_site" or value >= 0), f"invalid {k}")
+        require(valid_estimate(c), "invalid energy or uncertainty")
         for key in ("gates", "physics_gates", "kernel_checks"):
             if any(g.get("status") == "fail" or g.get("pass") is False for g in c.get(key, [])):
                 errors.append(f"{tag}: failed check in {key}")

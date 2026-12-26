@@ -160,11 +160,38 @@ def scorecard(inst: dict, series: dict, *, sigma_target_per_site: float | None =
     return card
 
 
-def to_json(card: dict) -> str:
+def to_json(card: dict, *, indent=1) -> str:
+    """Emit strict JSON and identify non-finite numbers by JSON Pointer on object outputs."""
     def default(o):
         if isinstance(o, (np.floating, np.integer)):
             return o.item()
+        if isinstance(o, np.bool_):
+            return bool(o)
         if isinstance(o, np.ndarray):
             return o.tolist()
         return str(o)
-    return json.dumps(card, indent=1, default=default)
+
+    try:
+        return json.dumps(card, indent=indent, default=default, allow_nan=False)
+    except ValueError:
+        # Normalize NumPy objects and tuples before walking. Leave the in-memory card intact.
+        obj = json.loads(json.dumps(card, default=default))
+    missing = {}
+
+    def clean(value, path):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                token = key.replace("~", "~0").replace("/", "~1")
+                value[key] = clean(item, path + "/" + token)
+        elif isinstance(value, list):
+            for i, item in enumerate(value):
+                value[i] = clean(item, f"{path}/{i}")
+        elif isinstance(value, float) and not math.isfinite(value):
+            missing[path] = str(value)
+            return None
+        return value
+
+    obj = clean(obj, "")
+    if isinstance(obj, dict) and missing:
+        obj.setdefault("nonfinite_fields", {}).update(missing)
+    return json.dumps(obj, indent=indent, allow_nan=False)

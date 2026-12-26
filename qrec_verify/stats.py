@@ -442,12 +442,10 @@ def diagnose(e_loc, logabs=None, acc=None, *, per_site_divisor: float = 1.0,
     t = tails(x)
     vals.update(t)
     a = t["alpha"]
-    # Since 2026-10-08: a heavy tail warns, it does not fail the score. Below alpha = 2 the
-    # variance is infinite and sigma is unreliable; a record claim rests on two independent
-    # measurements of the same state that agree (claim rule), not on one sigma.
+    # The finite-sample Hill estimate is a warning, not proof of infinite variance.
     gates.append(Gate("tails", "pass" if a >= th.alpha_warn else "warn",
                       f"Hill tail index {a:.2f} (sqrt-n {t['alpha_sqrt_n']:.2f}, 0.1% {t['alpha_0p1pct']:.2f})"
-                      + ("; below 2: variance infinite, sigma unreliable" if a < th.alpha_fail else "")))
+                      + (", possible heavy tails, sigma unreliable" if a < th.alpha_fail else "")))
 
     if acc is not None:
         ac = acceptance(acc)

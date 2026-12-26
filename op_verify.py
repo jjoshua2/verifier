@@ -131,8 +131,8 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
     problems = R.audit(inst, a, b)
     out.update(evidence="research only", research=a.get("research"), problems=problems,
                verified=False, claim_ready=False, new_record=False)
-    if any(not R.finite_number(c.get(k)) or (k == "sigma_per_site" and c[k] < 0)
-           for c in (a, b) for k in ("energy_per_site", "sigma_per_site")):
+    out["unreliable_sigma_seeds"] = [c.get("seed") for c in (a, b) if R.unreliable_sigma(c)]
+    if not all(R.valid_estimate(c) for c in (a, b)):
         return out
     if a.get("state_hash") and b.get("state_hash") and a["state_hash"] != b["state_hash"]:
         problems.append("the two measurements are of different states")
@@ -158,6 +158,9 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
         e, s = ea / 2 + eb / 2, max(sa, sb)
     out["energy_per_site"], out["sigma_per_site"] = e, s
     out["energy_total"], out["sigma_total"] = e * div, s * div
+    if not R.valid_estimate(out):
+        problems.append("invalid combined energy or uncertainty")
+        return out
 
     # On an open instance the target is the best variational energy; on a solved one (calibration)
     # it is the exact energy, which no state can beat.

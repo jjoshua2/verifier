@@ -20,6 +20,64 @@ def pair():
             for i, variant in enumerate(("first", "second"))]
 
 
+def strict(text):
+    return json.loads(text, parse_constant=lambda token: pytest.fail(f"invalid JSON number {token}"))
+
+
+def test_undefined_diagnostics_are_preserved():
+    a, b = pair()
+    a["values"] = stats.tails(np.arange(512, dtype=float).reshape(4, -1))
+    a["nested"] = ({"a/b~": np.array([np.inf, 1., -np.inf])}, np.bool_(False))
+    saved = strict(R.SC.to_json(a))
+    assert saved["values"]["alpha_0p1pct"] is None
+    assert saved["nested"] == [{"a/b~": [None, 1., None]}, False]
+    assert saved["nonfinite_fields"] == {"/values/alpha_0p1pct": "nan",
+                                          "/nested/0/a~1b~0/0": "inf",
+                                          "/nested/0/a~1b~0/2": "-inf"}
+    assert np.isnan(a["values"]["alpha_0p1pct"])
+    assert strict(R.SC.to_json(b)) == b
+    assert OV.combine(HUB, saved, b)["verified"]
+
+
+@pytest.mark.parametrize("field", ["energy_total", "sigma_total", "energy_per_site", "sigma_per_site"])
+def test_nonfinite_estimates_fail_before_and_after_serializing(field):
+    a, b = pair()
+    b[field] = np.inf
+    assert not OV.combine(HUB, a, b)["verified"]
+    assert not OV.combine(HUB, a, strict(R.SC.to_json(b)))["verified"]
+    R.stamp(HUB, b, b["research"])
+    assert b["status"] == "fail" and not b["qualified"]
+    assert not b["beats_project_bar"] and not b["beats_qmbl_bar"]
+
+
+def test_combined_overflow_refused():
+    a, b = pair()
+    for c in (a, b):
+        c["energy_per_site"] = 1e308
+    result = strict(R.SC.to_json(OV.combine(HUB, a, b)))
+    assert not result["verified"] and result["problems"]
+    assert result["energy_per_site"] is None
+
+
+def test_zero_error_disagreement_is_strict_json():
+    a, b = pair()
+    a["sigma_per_site"] = b["sigma_per_site"] = 0.
+    b["energy_per_site"] += .01
+    result = strict(R.SC.to_json(OV.combine(HUB, a, b)))
+    assert not result["verified"] and result["agreement_sigmas"] is None
+    assert result["nonfinite_fields"]["/agreement_sigmas"] == "inf"
+
+
+def test_report_heavy_tails_without_overriding_the_gate():
+    a, b = pair()
+    a.update(values={"alpha": 1.99}, status="warn")
+    b.update(values={"alpha": 2.0})
+    out = OV.combine(HUB, a, b)
+    assert out["verified"] and out["unreliable_sigma_seeds"] == [a["seed"]]
+    b["gates"] = [{"name": "tails", "status": "warn", "detail": "sigma unreliable"}]
+    assert R.unreliable_sigma(b)
+
+
 @pytest.mark.parametrize("patch", [
     {"n_burn": 1}, {"n_chains": 4}, {"n_steps": 9}, {"full_budget": False}, {"evidence": "screen"},
     {"state_hash": None}, {"state_hash": ""}, {"state_hash": "other"}, {"seed": 0},

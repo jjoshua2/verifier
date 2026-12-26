@@ -10,7 +10,7 @@ import random
 import subprocess
 import sys
 
-from qrec_verify import research as R
+from qrec_verify import measure as Me, research as R
 
 HERE = Path(__file__).resolve().parent
 
@@ -88,7 +88,7 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         if caveat:
             plan["sampling_warning"] = caveat
             print(caveat, file=sys.stderr)
-    (a.dir / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+    (a.dir / "plan.json").write_text(json.dumps(plan, indent=2, allow_nan=False) + "\n")
 
     def run(label, cmd, args):
         command = [sys.executable, "-u", str(scorer / "op_verify.py"), cmd, *common, *args]
@@ -140,19 +140,22 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         problems.append("score provenance does not match the preselected inputs")
     if a.configs and plan["reference_sha256"] != R.file_digest(a.configs):
         problems.append("reference changed")
-    for card in cards:
-        if not R.finite_number(card.get("energy_per_site")) or not R.finite_number(card.get("sigma_per_site")) or card["sigma_per_site"] < 0:
+    for card in [*cards, result]:
+        if not R.valid_estimate(card):
             problems.append("invalid energy or uncertainty")
+            break
     summary = dict(mode=plan["mode"], passed=not rc and result["verified"] and not problems,
                    problems=problems, energy_per_site=result.get("energy_per_site"),
                    sigma_per_site=result.get("sigma_per_site"), agreement_sigmas=result.get("agreement_sigmas"),
                    warnings=[[g["name"] for g in c.get("gates", []) + c.get("physics_gates", [])
                               if g.get("status") == "warn"] for c in cards])
+    summary["unreliable_sigma_seeds"] = [c.get("seed") for c in cards if R.unreliable_sigma(c)]
+    summary["nonfinite_fields_by_sampler"] = [c.get("nonfinite_fields", {}) for c in cards]
     if "sampling_warning" in plan:
         summary["sampling_warning"] = plan["sampling_warning"]
     if "exact_check" in result:
         summary["exact_check"] = result["exact_check"]
-    text = json.dumps(summary, indent=2)
+    text = Me.to_json(summary, indent=2)
     (a.dir / "summary.json").write_text(text + "\n")
     print(text)
     return 0 if summary["passed"] else 1

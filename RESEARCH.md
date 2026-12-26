@@ -32,6 +32,14 @@ An early abort may leave just the plan and logs. A successful pair exits zero wi
 establishing that it beats any particular reference or that both samplers mixed across phases.
 The record rule compares against the supplied rows, so check their freshness independently.
 
+Check `unreliable_sigma_seeds` in the entry and pair summary. A Hill tail estimate below
+two warns that the reported error may be unreliable. Replicate with fresh seeds and inspect
+chain and block estimates before interpreting a small gap. The warning alone does not change
+the QMBL agreement rule. Version 2.1 writes missing numerical diagnostics as JSON `null`,
+with their original values indexed by JSON Pointer in `nonfinite_fields`. The summary
+lists these by sampler. For example, the 0.1% tail estimate needs at least 50,000 samples.
+A missing or non-finite energy per site or uncertainty always disqualifies a measurement.
+
 For an inexpensive screen, use `op_verify.py score` with a small `--min-samples` and one
 `--seed`. A spin screen may also use `--spin-burn 256`. A card can qualify for its requested
 budget and still be labelled `screen`. The research combiner refuses short cards even in pairs.
