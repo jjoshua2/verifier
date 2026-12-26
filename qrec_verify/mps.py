@@ -744,6 +744,8 @@ def _finish(card: dict, gates: list, E, div, t0, inst) -> dict:
                           "method": rec.get("method"), "bound_type": rec.get("bound_type")}
         card["margin_per_site"] = (rec["energy"] - E) / div
         ex = I.exact_record(inst)
-        if ex is not None and E < ex["energy"] - 1e-9 * abs(ex["energy"]):
-            card["plausibility"] = "BELOW EXACT: bug until shown otherwise"
+        if ex is not None:
+            card["exact_check"] = I.exact_check(ex, E, 0.0)
+            if card["exact_check"]["below"]:
+                card["plausibility"] = "BELOW EXACT: bug until shown otherwise"
     return card

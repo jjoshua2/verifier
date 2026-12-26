@@ -184,3 +184,23 @@ def test_tilted_hubbard_geometry_and_rejections():
     for n, b in ((288, "O"), (288, "A"), (65, "P"), (11, "P")):
         with pytest.raises(ValueError):
             square_cluster(dict(HUB, lattice="square", n_sites=n, boundary=b))
+
+
+@pytest.mark.parametrize("ulps,below", [(5, False), (16, False), (17, True), (10000, True)])
+def test_single_card_never_beats_exact(ulps, below):
+    import math
+    from qrec_verify import measure, score
+    ref = -17.018164470280535
+    inst = dict(instance_id="TFIsing/chain_8_P_2", model="TFIsing", lattice="chain",
+                n_sites=8, boundary="P", params={"h": 2.0},
+                rows=[dict(energy=ref, method="ED", bound_type="exact")])
+    x = np.full((256, 256), ref - ulps * math.ulp(ref))
+    a = measure.scorecard(inst, dict(e_loc=x))
+    assert not a["beats_qmbl_bar"] and not a["beats_project_bar"]
+    assert a["exact_check"]["below"] is below
+    assert ("plausibility" in a) is below
+    result = score.claim_rule(inst, dict(a, qualified=True))
+    assert not result["claim"] and result["audit"] is below
+    assert result["exact_check"] == a["exact_check"]
+    assert a["z_vs_record"] is None and result["z_info"] is None
+    json.dumps([a["exact_check"], result], allow_nan=False)

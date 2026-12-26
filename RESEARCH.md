@@ -50,7 +50,8 @@ An exact reference and two zero-error estimates may differ by a few floating-poi
 In this case the lower-energy sanity check allows 16 units in the last place of the
 reference total. It preserves the estimates and reports the gap and allowance in
 `exact_check`. With any nonzero combined uncertainty the original three-sigma test applies.
-This allowance cannot turn an exact solution into a record.
+An exact ground state cannot be a new record, even on a single scorecard. Significance
+is undefined at zero combined uncertainty and is reported as JSON `null`.
 
 For the 288-site periodic Hubbard entries, the sampled scorer includes
 [the tilted cluster patch](https://github.com/jjoshua2/open-problems/blob/11b6957fb0d763915cf98353b22322cf51a18628/research/hubbard-tilted/verifier-tilted-hubbard.patch).

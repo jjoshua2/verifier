@@ -183,14 +183,8 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
                                and not r.get("defect") and out["energy_total"] < r["energy"]]
     ex = I.exact_record(inst)
     if ex is not None:
-        ref = float(ex["energy"])
-        se = math.hypot(out["sigma_total"], ex.get("sigma") or 0.0)
-        # Two diagonalizations of the same 256x256 matrix can differ by a
-        # handful of floating-point steps. Keep the raw energy and gap.
-        margin = 3 * se if se else 16 * math.ulp(ref)
-        out["exact_check"] = dict(reference_total=ref, difference_total=out["energy_total"] - ref,
-                                  allowance_total=margin, rule="3 sigma" if se else "16 ulp")
-        if out["energy_total"] < ref - margin:
+        out["exact_check"] = I.exact_check(ex, out["energy_total"], out["sigma_total"])
+        if out["exact_check"]["below"]:
             problems.append("below the exact energy: a bug, not a result")
     out["problems"] = problems
     out["verified"] = not problems

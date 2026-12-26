@@ -1028,7 +1028,7 @@ def claim_rule(inst: dict, *cards: dict) -> dict:
     out.update({"record_total": rec["energy"], "record_per_site": rec["energy"] / div,
                 "record_kind": "state-of-the-art variational energy" if rec.get("bound_type") == "variational"
                                else rec.get("bound_type"),
-                "margin_per_site": margin / div, "z_info": margin / comb if comb else float("inf"),
+                "margin_per_site": margin / div, "z_info": margin / comb if comb else None,
                 "claim": bool(E < rec["energy"])})
     q = I.record(inst)
     if q is not None and q is not rec:
@@ -1038,6 +1038,11 @@ def claim_rule(inst: dict, *cards: dict) -> dict:
     out["below_references"] = [{"energy_per_site": r["energy"] / div, "bound_type": r["bound_type"],
                                 "method": r.get("method")} for r in refs]
     out["audit"] = bool(refs)
+    exact = I.exact_record(inst)
+    if exact is not None:
+        check = I.exact_check(exact, E, sig)
+        out.update(claim=False, why_not="an exact ground energy is known", exact_check=check,
+                   audit=bool(refs) or check["below"])
     if refs:
         out["next"] = ("below a projected/extrapolated reference: almost surely a bug; audit with the ED and "
                        "known-state gates and another sampler before anything else")

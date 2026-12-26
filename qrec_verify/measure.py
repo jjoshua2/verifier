@@ -139,11 +139,14 @@ def scorecard(inst: dict, series: dict, *, sigma_target_per_site: float | None =
                           "energy_per_site": rec["energy"] / div, "method": rec.get("method"),
                           "bound_type": rec.get("bound_type"), "reference": rec.get("reference")}
         card["margin_per_site"] = margin / div
-        card["z_vs_record"] = margin / comb if comb > 0 else float("inf")
-        card["beats_qmbl_bar"] = bool(margin > 2 * comb)
-        card["beats_project_bar"] = bool(margin > 3 * comb)
-        if rec.get("bound_type") == "exact" and E < rec["energy"] - 3 * comb:
-            card["plausibility"] = "BELOW EXACT: bug until shown otherwise"
+        card["z_vs_record"] = margin / comb if comb > 0 else None
+        exact = I.exact_record(inst)
+        card["beats_qmbl_bar"] = bool(exact is None and margin > 2 * comb)
+        card["beats_project_bar"] = bool(exact is None and margin > 3 * comb)
+        if exact is not None:
+            card["exact_check"] = I.exact_check(exact, E, sig)
+            if card["exact_check"]["below"]:
+                card["plausibility"] = "BELOW EXACT: bug until shown otherwise"
     q = I.record(inst)
     if q is not None and q is not rec:
         card["qmbl_record"] = {"energy_per_site": q["energy"] / div, "bound_type": q.get("bound_type"),
