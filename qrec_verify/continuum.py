@@ -654,7 +654,7 @@ def _uniform_refresh(key, x, la, A, n, dim, logabs):
 def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: int, thin: int,
             block: int, min_samples: int, max_seconds: float, chunk: int = 64,
             method: str = "fwdlap", target_acc: float = 0.5, log: Callable = print, moves: str = "all",
-            burn_paths: float = 0.0, refresh_burnin: bool = False) -> dict:
+            burn_paths: float = 0.0, refresh_burnin: bool = False, band_probe=None) -> dict:
     """Chains from uniform random positions; returns e_loc, logabs (n_chains, n_steps), the
     fraction of recorded samples that moved per chain and block, the step and the gate samples."""
     import jax
@@ -760,6 +760,8 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         comp.append(xs[:, ::q].copy())
         e, tl, tg = eval_e(xs.reshape(-1, n * dim))
         e_blocks.append(e.reshape(n_chains, block))
+        if band_probe is not None:
+            band_probe.add(xs, e_blocks[-1])
         tl_blocks.append(tl.reshape(n_chains, block))
         tg_blocks.append(tg.reshape(n_chains, block))
         ls = np.stack(ls, 1)
@@ -822,10 +824,14 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     if refresh_burnin:
         desc += ", exact uniform redraw between burn-in blocks"
     log(f"[heg] {inst['instance_id']}: {desc}; budget {budget} samples; cap {max_hours} h; seed {seed}")
+    band_probe = None
+    if heg_residuals:
+        from .heg_bands import BandProbe
+        band_probe = BandProbe(cell)
     ser = collect(model, variables, cell, seed=seed, n_chains=cfg["n_chains"], n_burn=cfg["n_burn"],
                   thin=cfg["thin"], block=cfg["block"], min_samples=budget, max_seconds=max_hours * 3600,
                   method=method, target_acc=cfg["target_acc"], log=log, moves=moves, chunk=chunk,
-                  burn_paths=cfg["burn_paths"], refresh_burnin=refresh_burnin)
+                  burn_paths=cfg["burn_paths"], refresh_burnin=refresh_burnin, band_probe=band_probe)
     from .molecule import KINETIC_PATHS_SAMPLES, kinetic_estimators_gate, kinetic_paths, paths_methods
     card = Me.scorecard(inst, ser, state_id=state_id or Me.state_hash(variables), sampler_desc=desc)
     captured = {}
@@ -865,6 +871,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     card["scorer"] = "qrec_verify.continuum v1.14.3"
     from .heg_diagnostics import diagnose
     card["heg_diagnostics"] = diagnose(cell, ser, captured, methods, chunk, residuals=heg_residuals)
+    if band_probe is not None:
+        card["heg_diagnostics"]["bands"] = band_probe.report()
     for alert in card["heg_diagnostics"]["kinetic"]["alerts"]:
         log(f"[heg] advisory {alert} (see heg_diagnostics)")
     return card

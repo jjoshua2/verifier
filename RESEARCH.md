@@ -5,6 +5,41 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
+## Research-stable 2.6.1
+
+The optional `--heg-residuals` report now includes `heg_diagnostics.bands` for
+square and simple cubic cells with 3–256 electrons. It streams the measured
+positions and local energies once, without asking for more wavefunction or
+kinetic evaluations. It stores sums per chain. Without the flag the feature
+calculations are skipped. As with any timed run, allow for analysis time
+near a wall-clock limit. The budget, proposals and all physics checks stay
+the same. Keep paired measurements at one pin.
+
+Each column reports twice the covariance with the local energy, in µHa/e
+per training standard deviation of log amplitude. Compare sign and magnitude
+between the first half of the chains and the remaining chains. The standard
+errors use whole chains with the fitted scale held fixed. These correlated
+columns have no multiple-testing correction. A negative slope favors increasing
+the coefficient locally. Neither the slope nor a small error bar measures
+the energy gain of a proposed state.
+
+* The radial columns average density powers over all grid orientations with
+  weight max(0, 1 − 2 abs(|h| − h₀)). Here h is an integer vector, h₀ is
+  the number following `h` and one unit is `h_unit_inverse_bohr`. The
+  square grid covers 6 < |h| < 13 and the cubic grid covers 13 < |h|² < 36.
+  For mixed spins `same` is (|ρ↑|² + |ρ↓|²)/N including the constant self
+  term. `opposite` is 2 Re(ρ↑ ρ↓*)/N. Their sum is the charge power and
+  their difference is the spin power. Polarized cells use charge alone.
+* In 2D the two new triangle searches have determinants N−2 and N+2.
+  In 3D the cubic charge triples have squared lengths (4,6,6) and (8,8,8).
+  They use the distinct-electron subtraction described below. The original
+  `residuals` models keep their existing columns and split on the retained
+  sample. The new `bands` summary uses the full measured trajectory.
+
+Check two independently started move families. Freeze the correction, test it on
+fresh samples and run the complete pair. The [finite-cell study](https://github.com/jjoshua2/open-problems/tree/research-heg-residuals-25/research/heg-residuals-25/followup)
+has examples of deletion tests and comparisons in both sampling directions.
+
 ## Research-stable 2.6
 
 Use `--spin-batch 32` on `score` or `run_pair.py` to bound the number of configurations

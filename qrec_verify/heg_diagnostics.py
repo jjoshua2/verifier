@@ -122,7 +122,7 @@ def _shell_count(cell):
     return 20 if cell.dim == 2 else 13
 
 
-def square_triads(cell):
+def square_triads(cell, *, offsets=(-1, 0, 1)):
     """Near-equilateral closed triples on the square grid, averaged over all orientations.
 
     For pairs of reciprocal integer vectors the absolute determinant is the
@@ -141,7 +141,7 @@ def square_triads(cell):
         if v[0] >= 0:
             continue
         area = np.abs(v[0]*vectors[:,1] - v[1]*vectors[:,0])
-        for w in vectors[np.abs(area-cell.n) <= 1]:
+        for w in vectors[np.isin(area-cell.n, offsets)]:
             t = -v-w
             if not (cell.n-1)/2 <= t @ t <= 2*(cell.n+1):
                 continue
@@ -151,7 +151,10 @@ def square_triads(cell):
             sides = tuple(sorted(int(q @ q) for q in (v,w,t)))
             candidates.setdefault((a,sides), []).append((v,w,t))
     result = {}
-    for a in range(cell.n-1, cell.n+2):
+    for offset in offsets:
+        a = cell.n + offset
+        if a <= 0:
+            continue
         choices = [s for area,s in candidates if area == a]
         if choices:
             target = 2*a/np.sqrt(3)
@@ -163,7 +166,7 @@ def square_triads(cell):
 
 def _distinct_three(z, k):
     # Inclusion-exclusion removes every term with a repeated particle index.
-    phi = z @ k.reshape(-1, 2).T
+    phi = z @ k.reshape(-1, z.shape[2]).T
     rho = np.exp(1j*phi).sum(1).reshape(len(z), -1, 3)
     return (rho.prod(2).real - (np.abs(rho)**2).sum(2) + 2*z.shape[1]).mean(1)/z.shape[1]**1.5
 
