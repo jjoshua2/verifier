@@ -5,6 +5,52 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
+## Research-stable 2.6
+
+Use `--spin-batch 32` on `score` or `run_pair.py` to bound the number of configurations
+in each JAX or Flax spin proposal evaluation. This is optional. Without it the original
+path runs unchanged. It is separate from `--chunk-size`, which controls local-energy
+work. A small local-energy batch alone can leave the first spin sampler evaluating
+all 256 chains × 16 replicas at once.
+
+This option splits the wavefunction calls inside the existing NetKet computation.
+All configurations stay in order. A partial final group is evaluated at its true size.
+The proposal rules, seeds, replica swaps, burn-in, chain counts and sample budgets
+are unchanged. The second estimator also uses the smaller of its normal chunk and
+the spin batch. The independent generic local-energy check still uses its own groups
+of up to 64, so the option cannot guarantee a process memory limit.
+
+Each measured block includes an extra check of the sampler's actual log probabilities
+at the final configurations. For tempering we select the physical replica separately
+on each chain. We compare log magnitudes and wrapped phases from the retained batch
+with individual evaluations, and log magnitudes from the sampler with the same
+reference. The check uses 32 chains in the first block and four thereafter, or all
+available chains if fewer. Its random selections use a separate generator. A difference
+above 1e−8, a non-finite value or a missing check invalidates the result. See
+`kernel_checks[].spin_batch` and `research.spin_batch`. Both measurements must use
+the same setting. Batch-sensitive arithmetic can change trajectories near a node.
+Keep those runs separate and report the selected batch.
+
+### Check the memory cost before a long run
+
+In the full verifier checkout, `tests/bench_spin_batch.py` accepts a directory containing
+`instance.json`, `state.py` with a JAX `build` entry point, and `params.npz`. Use a fresh
+process, one device and FP64. For example, with the index in `$INDEX` and the matching
+full verifier checkout as the current directory, run
+
+```bash
+D="$(python "$INDEX/library/recheck.py" 344 --prepare)"
+python tests/bench_spin_batch.py "$D" --batch 32 --seed 82420344 --sweep
+```
+
+This compiles the large wavefunction call for comparison and executes only the bounded
+one on a batch of that size. The two temporary byte counts come from XLA's memory
+analysis. They exclude the rest of the sampler, the compiler and other processes.
+The tool also checks 32 positions individually. With `--sweep` it runs one full
+tempering sweep, including every replica, and checks every physical chain. The time
+includes compilation. The test produces no energy. Passing it cannot establish
+equilibration or predict the cost of later estimator batches.
+
 ## Research-stable 2.5
 
 HEG scorecards include `heg_diagnostics`. These are research advisories.

@@ -12,7 +12,7 @@ import subprocess
 
 from . import continuum as CT, instance as I, molecule as MOL, score as SC
 
-VERSION = "research-stable 2.5 (based on QMBL v1.14.3)"
+VERSION = "research-stable 2.6 (based on QMBL v1.14.3)"
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -66,6 +66,8 @@ def provenance(inst, args):
                 verifier_commit=revision(), dependencies=versions())
     if args.cmd == "mps-score":
         return dict(meta, checkpoint_sha256=file_digest(args.mps))
+    if getattr(args, "spin_batch", None) is not None:
+        meta["spin_batch"] = args.spin_batch
     kind, spec = parse_spec(args.state)
     if kind in ("c", "julia", "det"):
         path, name = spec, None
@@ -195,6 +197,19 @@ def gate_evidence(inst, c):
             or not all(isinstance(g, dict) and g.get("pass") is True
                        and g.get("when") == f"block {i}" for i, g in enumerate(checks))):
         return "missing, incomplete or failed block checks"
+    batch = (c.get("research") or {}).get("spin_batch") if isinstance(c.get("research"), dict) else None
+    if batch is not None or any("spin_batch" in g for g in checks):
+        if not SC.is_spin(inst) or type(batch) is not int or batch < 1:
+            return "invalid or missing spin batch size"
+        for i, group in enumerate(checks):
+            test = group.get("spin_batch")
+            expected = SC.KERNEL_CHECK["n" if i == 0 else "n_block"]
+            if (not isinstance(test, dict) or test.get("pass") is not True
+                    or type(test.get("batch")) is not int or test["batch"] != batch
+                    or type(test.get("n")) is not int or test["n"] != expected
+                    or not finite_number(test.get("max_diff"))
+                    or not 0 <= test["max_diff"] <= SC.REPEAT_CHECK["tol"]):
+                return "missing or failed spin sampler probability check"
     repeat = c.get("repeat_check")
     if not isinstance(repeat, dict) or repeat.get("pass") is not True or (
             type(repeat.get("n")) is not int or repeat["n"] <= 0):
@@ -218,6 +233,10 @@ def audit_card(inst, c, tag, *, digest=None):
     require(c.get("verifier") == VERSION and meta.get("verifier_sha256") == digest,
             "different or missing verifier version or source")
     require(bool(meta.get("dependencies")), "missing dependency versions")
+    if "spin_batch" in meta:
+        require(SC.is_spin(inst) and c.get("kind") != "mps" and meta.get("framework") in ("jax", "flax")
+                and type(meta["spin_batch"]) is int and meta["spin_batch"] > 0,
+                "invalid spin batch settings")
     require(isinstance(c.get("state_hash"), str) and c.get("state_hash"), "missing state hash")
     require(type(c.get("seed")) is int and 0 <= c["seed"] < 2**32, "missing or invalid seed")
     require(c.get("qualified") is True and c.get("status") in ("pass", "warn"), "unqualified score")

@@ -37,8 +37,18 @@ def test_spin_second_matches_first_and_full_sum():
     model = nk.models.RBM(alpha=1, param_dtype=complex)
     variables = jax.tree_util.tree_map(lambda a: a * 3.0, model.init(jax.random.key(3), np.ones((1, 16))))
     exact = SC.exact_energy_fullsum(system, model, variables)
-    first = SC.evaluate(inst, model, variables, seed=3, min_samples=16384, max_hours=0.3, log=_quiet)
-    second = SC.evaluate(inst, model, variables, seed=4, min_samples=16384, max_hours=0.3, log=_quiet, second=True)
+    # A full 4096-sweep PT burn on CPU can exceed the old 18-minute test cap.
+    # Keep the sampler, counts and numerical assertions fixed. Report an
+    # incomplete run before attempting arithmetic on an absent energy.
+    def measure(seed, second):
+        card = SC.evaluate(inst, model, variables, seed=seed, min_samples=16384, max_hours=1.5,
+                           second=second)
+        progress = {k: card.get(k) for k in ("variant", "stop", "n_burn", "n_samples")}
+        assert not card.get("incomplete"), progress
+        assert card["n_burn"] == SC.SPIN["n_burn"] and card["n_samples"] >= 16384, progress
+        return card
+    first = measure(3, False)
+    second = measure(4, True)
     assert second["variant"] == "second" and first["variant"] == "first"
     assert "second sampler" in second["sampler"] and "own estimator" in second["local_energy"]
     assert abs(_z(first, exact)) < 4 and abs(_z(second, exact)) < 4, (_z(first, exact), _z(second, exact))

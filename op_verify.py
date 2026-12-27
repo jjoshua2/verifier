@@ -258,6 +258,8 @@ def main(argv=None):
             p.add_argument("--second", action="store_true",
                            help="the second measurement: another sampler and another local-energy code (DESIGN.md)")
             p.add_argument("--spin-burn", type=int, help="spin sweeps for a screen (below 4096 cannot verify)")
+            p.add_argument("--spin-batch", type=int,
+                           help="bound spin proposal evaluation batches for JAX and Flax (keeps all chains)")
             p.add_argument("--spin-chains", type=int,
                            help="diagnostic only: change chain count for --second on a spin lattice")
             p.add_argument("--heg-residuals", action="store_true",
@@ -506,6 +508,9 @@ def main(argv=None):
         ap.error("--spin-burn requires a spin model and a positive number of sweeps")
     if a.spin_chains is not None and (not SC.is_spin(inst) or not a.second or a.spin_chains < 2):
         ap.error("--spin-chains requires --second on a spin model and at least two chains")
+    if a.spin_batch is not None and (a.spin_batch < 1 or not SC.is_spin(inst)
+                                    or EX.parse_spec(a.state)[0] not in ("jax", "flax")):
+        ap.error("--spin-batch requires a JAX or Flax spin model and a positive batch size")
     if a.heg_residuals and inst["model"] not in I.HEG_MODELS:
         ap.error("--heg-residuals is only supported for HEG2D and HEG3D")
     if a.heg_burnin_refresh and inst["model"] not in I.HEG_MODELS:
@@ -539,7 +544,7 @@ def main(argv=None):
     card = SC.evaluate(inst, model, variables, seed=a.seed, max_hours=a.max_hours, kernel=kernel,
                        chunk_size=a.chunk_size, state_id=str(pathlib.Path(a.params or a.state)),
                        min_samples=a.min_samples, sigma_target=a.sigma_target, second=a.second,
-                       spin_burn=a.spin_burn, spin_chains=a.spin_chains)
+                       spin_burn=a.spin_burn, spin_chains=a.spin_chains, spin_batch=a.spin_batch)
     card["seed"] = a.seed
     R.stamp(inst, card, meta)
     card["state_spec"] = a.state

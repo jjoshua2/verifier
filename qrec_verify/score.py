@@ -221,12 +221,13 @@ def second_sampler(system, inst: dict, *, spin_chains=None):
 
 def sampler_description(inst: dict, second: bool, sampler=None, *, spin_chains=None) -> str:
     if not second:
-        spin = is_spin(inst)
-        cfg = SPIN if spin else FERMION
-        return (f"PT exchange J1+J2 bonds, {cfg['n_chains']} chains x {SPIN['n_replicas']} replicas" if spin else
-                f"bond exchange {1 - FERMION['p_exchange']:.2f} + site exchange {FERMION['p_exchange']:.2f}, "
-                f"{cfg['n_chains']} chains (t-J, no double occupancy)" if inst["model"] == "tJ" else
-                f"hop {1 - FERMION['p_exchange']:.2f} + site exchange {FERMION['p_exchange']:.2f}, {cfg['n_chains']} chains")
+        if is_spin(inst):
+            moves = ("single flips" if inst["model"] == "TFIsing" else
+                     "exchange on the J1 and J2 graph (distance <= 2)")
+            return f"PT {moves}, {SPIN['n_chains']} chains x {SPIN['n_replicas']} replicas"
+        return (f"bond exchange {1 - FERMION['p_exchange']:.2f} + site exchange {FERMION['p_exchange']:.2f}, "
+                f"{FERMION['n_chains']} chains (t-J, no double occupancy)" if inst["model"] == "tJ" else
+                f"hop {1 - FERMION['p_exchange']:.2f} + site exchange {FERMION['p_exchange']:.2f}, {FERMION['n_chains']} chains")
     if is_spin(inst):
         return (f"second sampler: Metropolis {'single flips' if inst['model'] == 'TFIsing' else 'exchange on the J1 and J2 bonds'}"
                 f", {spin_chains or SECOND['spin_chains']} chains, no tempering")
@@ -395,11 +396,54 @@ def netket_blocks(vs, operator, chunk_size, rows, *, max_bytes=32 << 20):
     return run
 
 
+def spin_apply(model, batch):
+    """Bound live model intermediates without splitting the sampler or its random stream."""
+    import jax
+    import jax.numpy as jnp
+    if type(batch) is not int or batch <= 0:
+        raise ValueError("spin batch must be a positive integer")
+
+    def apply(variables, x):
+        if x.ndim != 2:
+            raise ValueError("expected a matrix of spin configurations")
+        n = x.shape[0]
+        if n <= batch:
+            return model.apply(variables, x)
+        prefix = n // batch * batch
+        groups = x[:prefix].reshape((-1, batch, x.shape[1]))
+        out = jax.lax.map(lambda rows: model.apply(variables, rows), groups).reshape((prefix,))
+        if prefix != n:
+            out = jnp.concatenate([out, model.apply(variables, x[prefix:])])
+        return out
+    return apply
+
+
+def spin_batch_check(vs, samples, lp, rows, singletons, batch):
+    """Check actual final-chain probabilities and retained amplitudes against individual evaluations."""
+    state = vs.sampler_state
+    logp = np.asarray(state.log_prob)
+    if hasattr(state, "beta_0_index"):
+        # Parallel tempering stores all replicas, with a different physical replica per chain.
+        logp = logp.reshape(len(samples), -1)[rows, np.asarray(state.beta_0_index)[rows]]
+    else:
+        logp = logp[rows]
+    sampled = logp / vs.sampler.machine_pow
+    retained = lp[rows, -1]
+    ref = np.asarray(singletons(vs.variables, samples[rows, -1]))
+    if not (sampled.shape == retained.shape == ref.shape == (len(rows),)):
+        raise ValueError("unexpected spin log-amplitude shape")
+    phase = (np.imag(retained) - np.imag(ref) + np.pi) % (2 * np.pi) - np.pi
+    errors = np.stack([abs(sampled - ref.real), abs(retained.real - ref.real), abs(phase)])
+    maximum = float(np.max(errors))
+    return {"batch": batch, "n": len(rows), "max_diff": maximum,
+            "pass": bool(np.isfinite(maximum) and maximum <= REPEAT_CHECK["tol"])}
+
+
 def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: int, block: int,
                      min_samples: int, sigma_target_total: float | None, max_seconds: float,
                      max_samples: int | None = None, chunk_size: int | None = None,
                      kernel: Callable | None = None, log: Callable = print, per_site: float = 1.0,
-                     own: bool = False, stop_invalid: bool = False) -> dict:
+                     own: bool = False, stop_invalid: bool = False, spin_batch: int | None = None) -> dict:
     """Burn in n_burn sweeps per chain (in chunks of BURN_CHUNK, with progress lines), then run the
     chains block by block until at least min_samples are in and the largest of the three sigma
     estimates reaches the target, or the time cap or max_samples is hit. Returns the per-chain series as measure.collect does, plus
@@ -419,7 +463,20 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
     import jax
     import netket as nk
 
-    vs = nk.vqs.MCState(sampler, model=model, variables=variables, sampler_seed=seed,
+    model_args = dict(model=model)
+    if spin_batch is not None:
+        if not isinstance(system.hilbert, nk.hilbert.Spin):
+            raise ValueError("spin batching requires a spin model")
+        # NetKet's local-energy chunk_size does not bound PT proposal evaluation.
+        model_args = dict(apply_fun=spin_apply(model, spin_batch))
+        batch_rng = np.random.default_rng([int(seed), 0xBA7C])
+
+        @jax.jit
+        def singletons(v, x):
+            return jax.lax.map(lambda row: model.apply(v, row[None, :])[0], x)
+
+        log(f"[score] evaluating spin proposals in groups of at most {spin_batch}")
+    vs = nk.vqs.MCState(sampler, **model_args, variables=variables, sampler_seed=seed,
                         n_samples=sampler.n_chains * block, n_discard_per_chain=0, chunk_size=chunk_size)
     nc = sampler.n_chains
     streamed = netket_blocks(vs, system.hamiltonian, chunk_size, nc * block) if kernel is None else None
@@ -495,6 +552,16 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
                 return incomplete("non_finite_local_energy", b + 1)
         lp_all = np.asarray(vs.log_value(flat if rep_x is None else np.concatenate([flat, rep_x])))
         lp = lp_all[:len(flat)].reshape(nc, block)
+        if spin_batch is not None:
+            picked = batch_rng.choice(nc, size=min(nc, len(idx)), replace=False)
+            test = spin_batch_check(vs, samples, lp, picked, singletons, spin_batch)
+            c["spin_batch"] = test
+            if not test["pass"]:
+                c["pass"] = False
+                log(f"[score] spin batch mismatch in block {b}, max difference {test['max_diff']}")
+                if stop_invalid:
+                    return incomplete("spin_batch_mismatch", b + 1)
+                stop = stop or "spin_batch_mismatch"
         if rep_x is not None:
             d = lp_all[len(flat):] - rep_l
             rep_n += len(d)
@@ -565,7 +632,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
              kernel: Callable | None = None, chunk_size: int | None = None, state_id: str = "",
              min_samples: int | None = None, sigma_target: float | None = None,
              system=None, log: Callable = print, second: bool = False, spin_burn: int | None = None,
-             spin_chains: int | None = None) -> dict:
+             spin_chains: int | None = None, spin_batch: int | None = None) -> dict:
     """Score one state on one instance. Returns the scorecard (dict, JSON-ready).
 
     Since v1.3 (2026-10-08: lowest energy wins, one run per experiment) a score is a FIXED
@@ -576,6 +643,11 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     jax.config.update("jax_enable_x64", True)
     system = system or Hm.build(inst)
     spin = is_spin(inst)
+    if spin_batch is not None:
+        if not spin or type(spin_batch) is not int or spin_batch < 1:
+            raise ValueError("spin batching requires a spin model and positive batch size")
+        if second:
+            chunk_size = min(chunk_size or OWN_CHUNK, spin_batch)
     cfg = SPIN if spin else FERMION
     if spin_burn is not None:
         if not spin or spin_burn < 1:
@@ -602,7 +674,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     ser = collect_adaptive(system, model, variables, sampler, seed=seed, n_burn=cfg["n_burn"],
                            block=cfg["block"], min_samples=budget,
                            sigma_target_total=(tgt * div if tgt else None), max_seconds=max_hours * 3600,
-                           chunk_size=chunk_size, kernel=kernel, log=log, per_site=div, own=own, stop_invalid=True)
+                           chunk_size=chunk_size, kernel=kernel, log=log, per_site=div, own=own, stop_invalid=True,
+                           spin_batch=spin_batch)
     if ser.get("incomplete"):
         # Emit the failed gate and raw work counts. There is no usable energy.
         return dict(ser, instance_id=inst["instance_id"], state_hash=Me.state_hash(variables),

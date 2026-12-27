@@ -69,6 +69,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     p.add_argument("--configs", help="FP64 reference x and logpsi for logpsi-check")
     p.add_argument("--kernel")
     p.add_argument("--chunk-size", type=int)
+    p.add_argument("--spin-batch", type=int,
+                   help="bound proposal evaluation batches without changing the spin protocol")
     p.add_argument("--host-chunk", type=int)
     p.add_argument("--heg-residuals", action="store_true",
                    help="report held-out HEG local-energy residuals on both scorecards")
@@ -89,6 +91,11 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     if seeds[0] == seeds[1] or not all(0 <= s < 2**32 for s in seeds):
         p.error("expected two different seeds from 0 to 4294967295")
     inst = json.loads(Path(a.instance_file).read_text())
+    if a.spin_batch is not None:
+        from qrec_verify.external import parse_spec
+        if (a.spin_batch < 1 or upstream or a.mps or not R.SC.is_spin(inst)
+                or parse_spec(a.state)[0] not in ("flax", "jax")):
+            p.error("--spin-batch requires a positive size and a research JAX or Flax spin pair")
     if a.heg_residuals and (upstream or inst["model"] not in R.I.HEG_MODELS):
         p.error("--heg-residuals requires a research HEG pair")
     common = ["--instance-file", a.instance_file]
@@ -175,6 +182,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
                 args.append("--heg-residuals")
             if a.heg_burnin_refresh:
                 args.append("--heg-burnin-refresh")
+            if a.spin_batch is not None:
+                args.extend(["--spin-batch", str(a.spin_batch)])
         rc = run(label, a.cmd, args)
         if rc not in (0, 3) or not path.is_file():
             return abort(label, rc, f"{label} did not produce a usable score")
