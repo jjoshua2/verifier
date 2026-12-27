@@ -792,13 +792,16 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
             "burnin_refresh_attempted": refresh_attempted, "burnin_refresh_accepted": refresh_accepted,
             "gate_samples": prev[: min(16, n_chains)], "compression_samples": _spread(comp),
             "compression_t_lap": _spread([b[:, ::q, None] for b in tl_blocks]),
+            "compression_logabs": _spread([b[:, ::q, None] for b in l_blocks]),
+            "compression_e": _spread([b.real[:, ::q, None] for b in e_blocks]),
             "ewald": ewald, "logpsi": lp, "energy_fn": eloc,
             "device": str(jax.devices()[0]), "jax": jax.__version__}
 
 
 def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0,
              min_samples: int | None = None, method: str | None = None, state_id: str = "",
-             log: Callable = print, second: bool = False, chunk: int = 64, **overrides) -> dict:
+             log: Callable = print, second: bool = False, chunk: int = 64,
+             heg_residuals: bool = False, **overrides) -> dict:
     """Score one electron-gas state: the scorecard of measure.scorecard plus the physics gates. second (v1.12): the
     second measurement, with one-electron moves and the other Laplacian (molecule.kinetic_methods)."""
     from . import measure as Me
@@ -825,12 +828,14 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                   burn_paths=cfg["burn_paths"], refresh_burnin=refresh_burnin)
     from .molecule import KINETIC_PATHS_SAMPLES, kinetic_estimators_gate, kinetic_paths, paths_methods
     card = Me.scorecard(inst, ser, state_id=state_id or Me.state_hash(variables), sampler_desc=desc)
+    captured = {}
+    methods = paths_methods(model, method)
     gates = ([hamiltonian_gate(cell, ser["ewald"]),
               kinetic_paths(lambda m: local_energy_parts_fn(model, variables, cell, ser["ewald"], m),
-                            spread_pick(ser["compression_samples"], KINETIC_PATHS_SAMPLES), paths_methods(model, method),
+                            spread_pick(ser["compression_samples"], KINETIC_PATHS_SAMPLES), methods,
                             chunk=min(chunk, 64), sigma=card["sigma_total"],
                             primary=ser["energy_fn"] if getattr(model, "exported", False) else None,
-                            recorded=spread_pick(ser["compression_t_lap"], KINETIC_PATHS_SAMPLES)[:, 0]),
+                            recorded=spread_pick(ser["compression_t_lap"], KINETIC_PATHS_SAMPLES)[:, 0], capture=captured),
               kinetic_estimators_gate(ser["t_lap"], ser["t_grad"]),
               *continuity_gates(ser["logpsi"], ser["gate_samples"], cell.n, cell.dim, heg_path_vector(cell),
                                 length=spacing(cell), seed=seed, what=" along a cell diagonal"),
@@ -858,4 +863,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     card["qualified"] = bool(card["status"] != "fail" and card["stop"] == "budget")
     card["__METRIC__"] = card["energy_per_site"]
     card["scorer"] = "qrec_verify.continuum v1.14.3"
+    from .heg_diagnostics import diagnose
+    card["heg_diagnostics"] = diagnose(cell, ser, captured, methods, chunk, residuals=heg_residuals)
+    for alert in card["heg_diagnostics"]["kinetic"]["alerts"]:
+        log(f"[heg] advisory {alert} (see heg_diagnostics)")
     return card

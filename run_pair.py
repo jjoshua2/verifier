@@ -70,6 +70,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     p.add_argument("--kernel")
     p.add_argument("--chunk-size", type=int)
     p.add_argument("--host-chunk", type=int)
+    p.add_argument("--heg-residuals", action="store_true",
+                   help="report held-out HEG local-energy residuals on both scorecards")
     p.add_argument("--heg-burnin-refresh", action="store_true")
     p.add_argument("--seeds", nargs=2, type=int, help="two distinct uint32 seeds, otherwise chosen before scoring")
     p.add_argument("--max-hours", type=float, default=4, help="per score, as in remeasure.sh")
@@ -79,7 +81,7 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         p.error("expected a finite positive time budget")
     if any(value is not None and value < 1 for value in (a.chunk_size, a.host_chunk)):
         p.error("chunk sizes must be positive")
-    if a.mps and any((a.params, a.kernel, a.configs, a.chunk_size, a.host_chunk, a.heg_burnin_refresh)):
+    if a.mps and any((a.params, a.kernel, a.configs, a.chunk_size, a.host_chunk, a.heg_burnin_refresh, a.heg_residuals)):
         p.error("MPS evaluation needs only --mps, --instance-file, --dir and optionally --seeds")
     if upstream and a.heg_burnin_refresh:
         p.error("uniform redraw is a research option")
@@ -87,6 +89,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     if seeds[0] == seeds[1] or not all(0 <= s < 2**32 for s in seeds):
         p.error("expected two different seeds from 0 to 4294967295")
     inst = json.loads(Path(a.instance_file).read_text())
+    if a.heg_residuals and (upstream or inst["model"] not in R.I.HEG_MODELS):
+        p.error("--heg-residuals requires a research HEG pair")
     common = ["--instance-file", a.instance_file]
     inputs = ["--mps", a.mps] if a.mps else ["--state", a.state]
     for key in ("params", "kernel", "chunk_size", "host_chunk"):
@@ -118,6 +122,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
                 instance_file=a.instance_file, reference_file=a.configs,
                 reference_sha256=R.file_digest(a.configs) if a.configs else None,
                 mode="local upstream" if upstream else "research", max_hours=a.max_hours)
+    if a.heg_residuals:
+        plan["heg_residuals"] = True
     if upstream:
         caveat = upstream_caveat(inst, a.mps, meta["dependencies"]["netket"])
         if caveat:
@@ -165,6 +171,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
             args.extend(["--max-hours", str(a.max_hours), "--progress", str(a.dir / (label + ".progress"))])
             if i:
                 args.append("--second")
+            if a.heg_residuals:
+                args.append("--heg-residuals")
             if a.heg_burnin_refresh:
                 args.append("--heg-burnin-refresh")
         rc = run(label, a.cmd, args)
@@ -210,6 +218,9 @@ def main(argv=None, *, scorer=HERE, upstream=False):
                    sigma_per_site=result.get("sigma_per_site"), agreement_sigmas=result.get("agreement_sigmas"),
                    warnings=[[g["name"] for g in c.get("gates", []) + c.get("physics_gates", [])
                               if g.get("status") == "warn"] for c in cards])
+    if any("heg_diagnostics" in c for c in cards):
+        summary["heg_advisories"] = [c.get("heg_diagnostics", {}).get("kinetic", {}).get("alerts", [])
+                                     for c in cards]
     summary["unreliable_sigma_seeds"] = [c.get("seed") for c in cards if R.unreliable_sigma(c)]
     summary["burn_cap_seeds"] = [c["seed"] for c in cards if c.get("burn_cap_reached")]
     summary["skipped_kernel_check_seeds"] = [

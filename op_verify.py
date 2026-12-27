@@ -260,6 +260,8 @@ def main(argv=None):
             p.add_argument("--spin-burn", type=int, help="spin sweeps for a screen (below 4096 cannot verify)")
             p.add_argument("--spin-chains", type=int,
                            help="diagnostic only: change chain count for --second on a spin lattice")
+            p.add_argument("--heg-residuals", action="store_true",
+                           help="report held-out HEG local-energy residuals, diagnostic only")
             p.add_argument("--heg-burnin-refresh", action="store_true",
                            help="(opt-in HEG only) exact whole-cell Metropolis redraw between Gaussian burn-in blocks")
         if name == "ed-gate":
@@ -504,6 +506,8 @@ def main(argv=None):
         ap.error("--spin-burn requires a spin model and a positive number of sweeps")
     if a.spin_chains is not None and (not SC.is_spin(inst) or not a.second or a.spin_chains < 2):
         ap.error("--spin-chains requires --second on a spin model and at least two chains")
+    if a.heg_residuals and inst["model"] not in I.HEG_MODELS:
+        ap.error("--heg-residuals is only supported for HEG2D and HEG3D")
     if a.heg_burnin_refresh and inst["model"] not in I.HEG_MODELS:
         ap.error("--heg-burnin-refresh is only supported for HEG2D and HEG3D")
     from qrec_verify import progress
@@ -516,6 +520,7 @@ def main(argv=None):
         card = ev(inst, model, variables, seed=a.seed, max_hours=a.max_hours,
                   min_samples=a.min_samples, state_id=str(pathlib.Path(a.params or a.state)), second=a.second,
                   chunk=a.chunk_size or 64,    # (v1.14.2) --chunk-size bounds the local-energy batches here too
+                  **({"heg_residuals": True} if a.heg_residuals else {}),
                   **({"refresh_burnin": True} if a.heg_burnin_refresh else {}))
         card["seed"] = a.seed
         R.stamp(inst, card, meta)

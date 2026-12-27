@@ -5,6 +5,69 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
+## Research-stable 2.5
+
+HEG scorecards include `heg_diagnostics`. These are research advisories.
+The sampler, precision, budgets, energy, uncertainty, pass criteria and
+independent kinetic check are unchanged. Hydrogen and lattice models do
+not use the new diagnostics.
+
+### Read the kinetic diagnostics
+
+`kinetic.comparisons` reports RMS, real mean, 95th percentile of absolute
+error and peak absolute error in microhartree per electron. It uses the
+same up to 256 configurations as the existing gate. Read the three rows together.
+
+* `recorded_vs_fresh` compares the kinetic energy actually scored to the same
+  method evaluated again. Check batching and reproducibility if this is large.
+* `fresh_vs_independent` compares the two freshly evaluated methods.
+* `recorded_vs_independent` compares the original measurement to the other method.
+
+`strata` splits these errors at median closest-pair distance in bohr and at
+median log amplitude. Ties stay together. Short distances can expose cusp
+problems. Small amplitude can have several causes, including proximity to a
+node. A difference between groups is a lead to inspect.
+
+The absolute RMS alert levels are 0.05 µHa/e for same-method replay and
+0.25 µHa/e otherwise. Peak errors over four times the corresponding level
+also trigger inspection. These are heuristic triage settings. They may be
+noisy for high-energy cells. No extra state calls occur on a clean check.
+On alert, up to eight of the worst configurations get central differences
+of the complex wavefunction at twice the usual step. This checks step
+sensitivity and shares finite-difference errors with the ordinary path.
+The subset is deliberately selected and cannot correct or certify the mean.
+A failure to compute a diagnostic is reported as `unavailable`.
+
+### Optional physics screen
+
+Add `--heg-residuals` to a research `score` or `pair` command. Both scorecards
+in a pair get separate reports. This uses the retained compression positions
+and their real local energies, up to 32 draws per chain. It adds no state
+evaluations. The first half of the chains fits a linear model. The remaining
+whole chains test it against predicting the training mean. Negative
+`heldout_r2` means worse prediction. The models successively use the
+first four charge shells, spin shells for mixed spins, and closest-pair
+distance in units of rs. The extended model uses 20 shells in 2D or 13 in 3D.
+`shell_k2` lists the squared wavevectors in inverse bohr squared in shell order.
+The shell observable is the star average of |rho(k)|²/N with electron weights
+1 for charge and ±1 for spin.
+
+For square cells the final model adds three-density correlations. For each
+of N−1, N and N+1 primitive cells in the box, it looks for a near-equilateral
+closed triple on the reciprocal grid. Its label gives the absolute integer
+determinant followed by three squared integer lengths. It averages the real
+density product over orientations, removes repeated particle indices and
+divides by N^(3/2). This finite-cell probe by itself cannot identify a phase.
+
+`gradients` reports twice the covariance of each standardized feature with
+the local energy on each split. A positive value favors decreasing its
+log-amplitude coefficient at first order. The descriptive standard errors
+are computed across chains. Check convergence and tails before interpretation.
+Many directions are examined and some are correlated. Refit a smooth state
+on discovery data, freeze coefficients, then test it on fresh chains. R²
+does not measure an energy gain. Only a complete new pair can qualify a
+candidate for a research result. Only QMBL reports official measurements.
+
 ## Research-stable 2.4
 
 The HEG scorer keeps the same FP64 energies, Metropolis proposals, burn-in rules,

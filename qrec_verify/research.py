@@ -12,7 +12,7 @@ import subprocess
 
 from . import continuum as CT, instance as I, molecule as MOL, score as SC
 
-VERSION = "research-stable 2.4 (based on QMBL v1.14.3)"
+VERSION = "research-stable 2.5 (based on QMBL v1.14.3)"
 ROOT = Path(__file__).resolve().parent.parent
 
 

@@ -387,7 +387,7 @@ def paths_methods(model, method: str) -> tuple[str, str]:
 
 def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int = 64,
                   sigma: float = 0.0, *, primary: Callable | None = None,
-                  recorded: np.ndarray | None = None) -> dict:
+                  recorded: np.ndarray | None = None, capture: dict | None = None) -> dict:
     """T_lap of methods[0] and methods[1] on the samples x; parts_for(method) is the batched (E_loc, T_lap, T_grad).
     Two rules (v1.14.1): each sample within rtol (relative to max(1, |T_lap|)), and the two means within
     KINETIC_PATHS_MEAN of sigma, the measurement's error bar on the total energy. Finite differences of psi lose
@@ -407,6 +407,8 @@ def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int
     if a.shape != (len(x),) or b.shape != (len(x),):
         return {"name": "kinetic_paths", "value": float("inf"), "pass": False,
                 "detail": "expected one kinetic energy per configuration"}
+    if capture is not None:
+        capture.update(fresh=a, independent=b)
     rel = np.abs(a - b) / np.maximum(1.0, np.abs(b))
     worst = float(np.max(rel)) if np.all(np.isfinite(rel)) else float("inf")
     tol = KINETIC_PATHS_RTOL_FD if "fdpsi" in methods else KINETIC_PATHS_RTOL
