@@ -72,6 +72,7 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     p.add_argument("--spin-batch", type=int,
                    help="bound proposal evaluation batches without changing the spin protocol")
     p.add_argument("--host-chunk", type=int)
+    p.add_argument("--heg-workers", type=int, help="concurrent HEG local-energy chunks on CPU")
     p.add_argument("--heg-residuals", action="store_true",
                    help="report held-out HEG local-energy residuals on both scorecards")
     p.add_argument("--heg-burnin-refresh", action="store_true")
@@ -96,6 +97,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         if (a.spin_batch < 1 or upstream or a.mps or not R.SC.is_spin(inst)
                 or parse_spec(a.state)[0] not in ("flax", "jax")):
             p.error("--spin-batch requires a positive size and a research JAX or Flax spin pair")
+    if a.heg_workers is not None and (a.heg_workers < 1 or upstream or a.mps or inst["model"] not in R.I.HEG_MODELS):
+        p.error("--heg-workers requires a research HEG pair and a positive count")
     if a.heg_residuals and (upstream or inst["model"] not in R.I.HEG_MODELS):
         p.error("--heg-residuals requires a research HEG pair")
     common = ["--instance-file", a.instance_file]
@@ -178,6 +181,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
             args.extend(["--max-hours", str(a.max_hours), "--progress", str(a.dir / (label + ".progress"))])
             if i:
                 args.append("--second")
+            if a.heg_workers is not None:
+                args.extend(["--heg-workers", str(a.heg_workers)])
             if a.heg_residuals:
                 args.append("--heg-residuals")
             if a.heg_burnin_refresh:

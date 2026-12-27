@@ -262,6 +262,8 @@ def main(argv=None):
                            help="bound spin proposal evaluation batches for JAX and Flax (keeps all chains)")
             p.add_argument("--spin-chains", type=int,
                            help="diagnostic only: change chain count for --second on a spin lattice")
+            p.add_argument("--heg-workers", type=int,
+                           help="concurrent HEG local-energy chunks on CPU (default one)")
             p.add_argument("--heg-residuals", action="store_true",
                            help="report held-out HEG local-energy residuals, diagnostic only")
             p.add_argument("--heg-burnin-refresh", action="store_true",
@@ -511,6 +513,14 @@ def main(argv=None):
     if a.spin_batch is not None and (a.spin_batch < 1 or not SC.is_spin(inst)
                                     or EX.parse_spec(a.state)[0] not in ("jax", "flax")):
         ap.error("--spin-batch requires a JAX or Flax spin model and a positive batch size")
+    if a.heg_workers is not None:
+        if inst["model"] not in I.HEG_MODELS or a.heg_workers < 1:
+            ap.error("--heg-workers needs HEG2D or HEG3D and a positive count")
+        if a.heg_workers > 1:
+            import jax
+            jax.config.update("jax_cpu_enable_async_dispatch", False)
+            if jax.default_backend() != "cpu":
+                ap.error("multiple HEG workers require the CPU backend")
     if a.heg_residuals and inst["model"] not in I.HEG_MODELS:
         ap.error("--heg-residuals is only supported for HEG2D and HEG3D")
     if a.heg_burnin_refresh and inst["model"] not in I.HEG_MODELS:
@@ -525,6 +535,7 @@ def main(argv=None):
         card = ev(inst, model, variables, seed=a.seed, max_hours=a.max_hours,
                   min_samples=a.min_samples, state_id=str(pathlib.Path(a.params or a.state)), second=a.second,
                   chunk=a.chunk_size or 64,    # (v1.14.2) --chunk-size bounds the local-energy batches here too
+                  **({"heg_workers": a.heg_workers} if a.heg_workers is not None else {}),
                   **({"heg_residuals": True} if a.heg_residuals else {}),
                   **({"refresh_burnin": True} if a.heg_burnin_refresh else {}))
         card["seed"] = a.seed

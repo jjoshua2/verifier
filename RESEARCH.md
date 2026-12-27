@@ -5,6 +5,24 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
+## Research-stable 2.6.2
+
+For slow CPU measurements of exported HEG states, try `--heg-workers 4
+--chunk-size 4` on a fresh run. Both `pair` and `score` accept the option.
+Start with one worker (the default) on a machine low on memory.
+Multiple workers need the CPU backend. Keep BLAS threads at one and
+benchmark on your hardware. The benefit depends on the state, chunk size,
+available cores and how much of the run is spent on local energies.
+
+The option parallelizes independent chunks of the existing local-energy
+calculation. Each worker uses the same JAX executable. Results are collected
+in order, including the final short chunk. The chain updates, PRNG sequence,
+burn-in, derivative methods, sample budget and all diagnostics are unchanged.
+Memory for concurrent energy evaluations can grow with the product of worker
+count and chunk size. A wall-clock cap still applies. The requested count
+is saved in the pair plan, scorecard and research provenance. The two counts
+in a pair must match. Keep `--upstream` runs on the original interface.
+
 ## Research-stable 2.6.1
 
 The optional `--heg-residuals` report now includes `heg_diagnostics.bands` for

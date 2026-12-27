@@ -654,7 +654,7 @@ def _uniform_refresh(key, x, la, A, n, dim, logabs):
 def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: int, thin: int,
             block: int, min_samples: int, max_seconds: float, chunk: int = 64,
             method: str = "fwdlap", target_acc: float = 0.5, log: Callable = print, moves: str = "all",
-            burn_paths: float = 0.0, refresh_burnin: bool = False, band_probe=None) -> dict:
+            burn_paths: float = 0.0, refresh_burnin: bool = False, band_probe=None, heg_workers: int = 1) -> dict:
     """Chains from uniform random positions; returns e_loc, logabs (n_chains, n_steps), the
     fraction of recorded samples that moved per chain and block, the step and the gate samples."""
     import jax
@@ -662,6 +662,10 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
     jax.config.update("jax_enable_x64", True)
     n, dim = cell.n, cell.dim
     A, Ainv = jnp.asarray(cell.A), jnp.asarray(np.linalg.inv(cell.A))
+    if type(heg_workers) is not int or heg_workers < 1:
+        raise ValueError("expected a positive number of HEG workers")
+    if heg_workers > 1 and jax.default_backend() != 'cpu':
+        raise ValueError("multiple HEG workers require the CPU backend")
     ewald = Ewald.build(cell.A)
     lp = jax.jit(logpsi_fn(model, variables))
     eloc = jax.jit(local_energy_parts_fn(model, variables, cell, ewald, method))
@@ -721,6 +725,21 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         # requested chunk size even on memory-limited accelerators and
         # transfers only the three output vectors per call.
         out = []
+        if heg_workers > 1:
+            # Use the same executable, with identical shapes even for a
+            # final short chunk. Collect in submission order. All scoring
+            # and checks stay on the main thread. Bound in-flight batches.
+            from concurrent.futures import ThreadPoolExecutor
+
+            def evaluate_chunk(x):
+                return jax.device_get(eloc(x))
+
+            width = min(heg_workers, (len(xs)+chunk-1)//chunk)
+            with ThreadPoolExecutor(max_workers=width) as pool:
+                for start in range(0, len(xs), width*chunk):
+                    group = (xs[i:i+chunk] for i in range(start, min(start+width*chunk, len(xs)), chunk))
+                    out.extend(pool.map(evaluate_chunk, group))
+            return tuple(np.concatenate([o[j] for o in out]) for j in range(3))
         window = 8 * chunk
         for start in range(0, len(xs), window):
             pending = [eloc(xs[i:i + chunk]) for i in range(start, min(start + window, len(xs)), chunk)]
@@ -831,7 +850,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     ser = collect(model, variables, cell, seed=seed, n_chains=cfg["n_chains"], n_burn=cfg["n_burn"],
                   thin=cfg["thin"], block=cfg["block"], min_samples=budget, max_seconds=max_hours * 3600,
                   method=method, target_acc=cfg["target_acc"], log=log, moves=moves, chunk=chunk,
-                  burn_paths=cfg["burn_paths"], refresh_burnin=refresh_burnin, band_probe=band_probe)
+                  burn_paths=cfg["burn_paths"], refresh_burnin=refresh_burnin, band_probe=band_probe,
+                  heg_workers=cfg.get("heg_workers", 1))
     from .molecule import KINETIC_PATHS_SAMPLES, kinetic_estimators_gate, kinetic_paths, paths_methods
     card = Me.scorecard(inst, ser, state_id=state_id or Me.state_hash(variables), sampler_desc=desc)
     captured = {}
@@ -860,6 +880,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                             f"({_METHOD_NAMES.get(method, method)})")
     card["variant"] = "second" if second else "first"
     card["moves"] = moves
+    if "heg_workers" in cfg:
+        card["heg_workers"] = cfg["heg_workers"]
     if refresh_burnin:
         card["burnin_refresh"] = {"attempted": ser["burnin_refresh_attempted"],
                                   "accepted": ser["burnin_refresh_accepted"]}
