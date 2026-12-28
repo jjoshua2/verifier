@@ -257,6 +257,12 @@ def main(argv=None):
         if name == "score":
             p.add_argument("--second", action="store_true",
                            help="the second measurement: another sampler and another local-energy code (DESIGN.md)")
+            p.add_argument("--early-abort", action="store_true",
+                           help="spin screen only, stop on extreme samples, start mismatch or infeasible burn")
+            p.add_argument("--abort-report", help="new spin diagnostics JSON path (alone, observe only)")
+            starts = p.add_mutually_exclusive_group()
+            starts.add_argument("--spin-starts", help="screen with stored x and optional crowded spin rows (.npz)")
+            starts.add_argument("--spin-warm-start", help="screen from an aborted run's physical spin rows (.npz)")
             p.add_argument("--spin-burn", type=int, help="spin sweeps for a screen (below 4096 cannot verify)")
             p.add_argument("--spin-batch", type=int,
                            help="bound spin proposal evaluation batches for JAX and Flax (keeps all chains)")
@@ -527,6 +533,16 @@ def main(argv=None):
         ap.error("--heg-burnin-refresh is only supported for HEG2D and HEG3D")
     from qrec_verify import progress
     meta = R.provenance(inst, a)
+    watch = None
+    if a.early_abort or a.abort_report or a.spin_starts or a.spin_warm_start:
+        from qrec_verify.spin_watch import SpinWatch
+        if not SC.is_spin(inst) or not math.isfinite(a.max_hours) or a.max_hours <= 0:
+            ap.error("spin diagnostics need a spin instance and a finite positive time budget")
+        report = a.abort_report or (a.out + ".abort.json" if a.out else "abort-report.json")
+        watch = SpinWatch(report, meta, early=a.early_abort, starts=a.spin_starts, warm=a.spin_warm_start)
+        for path in (watch.report, watch.checkpoint):
+            if path.exists() or path.resolve() in {pathlib.Path(v).resolve() for v in (a.out, a.progress) if v}:
+                ap.error(f"use new, distinct report and checkpoint paths ({path})")
     progress.start(getattr(a, "progress", None))
     st = load(inst)
     model, variables = st.model, st.variables
@@ -555,7 +571,8 @@ def main(argv=None):
     card = SC.evaluate(inst, model, variables, seed=a.seed, max_hours=a.max_hours, kernel=kernel,
                        chunk_size=a.chunk_size, state_id=str(pathlib.Path(a.params or a.state)),
                        min_samples=a.min_samples, sigma_target=a.sigma_target, second=a.second,
-                       spin_burn=a.spin_burn, spin_chains=a.spin_chains, spin_batch=a.spin_batch)
+                       spin_burn=a.spin_burn, spin_chains=a.spin_chains, spin_batch=a.spin_batch,
+                       spin_watch=watch)
     card["seed"] = a.seed
     R.stamp(inst, card, meta)
     card["state_spec"] = a.state

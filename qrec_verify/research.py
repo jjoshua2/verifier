@@ -12,7 +12,7 @@ import subprocess
 
 from . import continuum as CT, instance as I, molecule as MOL, score as SC
 
-VERSION = "research-stable 2.6.2 (based on QMBL v1.14.3)"
+VERSION = "research-stable 2.7.0rc1 (based on QMBL v1.14.3)"
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -70,6 +70,11 @@ def provenance(inst, args):
         meta["heg_workers"] = args.heg_workers
     if getattr(args, "spin_batch", None) is not None:
         meta["spin_batch"] = args.spin_batch
+    if getattr(args, "early_abort", False):
+        meta["early_abort"] = True
+    for key in ("spin_starts", "spin_warm_start"):
+        if getattr(args, key, None):
+            meta[key + "_sha256"] = file_digest(getattr(args, key))
     kind, spec = parse_spec(args.state)
     if kind in ("c", "julia", "det"):
         path, name = spec, None
@@ -91,6 +96,10 @@ def budget(inst):
 
 
 def full_budget(inst, card):
+    meta = card.get("research")
+    if card.get("spin_screen") or card.get("aborted") or (isinstance(meta, dict) and any(
+            meta.get(k) for k in ("early_abort", "spin_starts_sha256", "spin_warm_start_sha256"))):
+        return False
     if card.get("kind") == "mps":
         return (card.get("deterministic") is True and card.get("method") == "exact MPS contraction"
                 and card.get("sigma_per_site") == 0)

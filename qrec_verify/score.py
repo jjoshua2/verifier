@@ -443,7 +443,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
                      min_samples: int, sigma_target_total: float | None, max_seconds: float,
                      max_samples: int | None = None, chunk_size: int | None = None,
                      kernel: Callable | None = None, log: Callable = print, per_site: float = 1.0,
-                     own: bool = False, stop_invalid: bool = False, spin_batch: int | None = None) -> dict:
+                     own: bool = False, stop_invalid: bool = False, spin_batch: int | None = None,
+                     spin_watch=None) -> dict:
     """Burn in n_burn sweeps per chain (in chunks of BURN_CHUNK, with progress lines), then run the
     chains block by block until at least min_samples are in and the largest of the three sigma
     estimates reaches the target, or the time cap or max_samples is hit. Returns the per-chain series as measure.collect does, plus
@@ -463,6 +464,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
     import jax
     import netket as nk
 
+    if spin_watch is not None and (not stop_invalid or not isinstance(system.hilbert, nk.hilbert.Spin)):
+        raise ValueError("spin diagnostics require a spin sampler with stop_invalid")
     model_args = dict(model=model)
     if spin_batch is not None:
         if not isinstance(system.hilbert, nk.hilbert.Spin):
@@ -488,13 +491,16 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
     rng = np.random.default_rng([int(seed), 0x51EC])     # which samples are checked; never shown to the state
     rep_x = rep_l = None
     rep_n, rep_worst = 0, 0.0
+    if spin_watch is not None:
+        spin_watch.begin(vs, seed, n_burn, max_seconds, min_samples, log)
     t0 = time.perf_counter()
     stop = None
     b = 0
     def incomplete(reason, blocks):
         # No statistical verdict can rescue a failed consistency check. Never
         # fabricate the acceptance blocks needed by the normal statistics.
-        return dict(incomplete=True, stop=reason, n_chains=nc, n_steps=blocks * block,
+        diagnostic = spin_watch.finish(vs, reason, incomplete=True) if spin_watch is not None else {}
+        return dict(**diagnostic, incomplete=True, stop=reason, n_chains=nc, n_steps=blocks * block,
                     n_samples=nc * block * blocks, n_burn=done, seed=seed,
                     wall_s=time.perf_counter() - t0, kernel_checks=checks,
                     repeat_check={"n": rep_n, "max_diff": rep_worst, "tol": REPEAT_CHECK["tol"],
@@ -505,6 +511,11 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
     done = 0
     while done < n_burn:
         step = min(BURN_CHUNK, n_burn - done)
+        if spin_watch is not None:
+            # Small synchronized timing probes only on unscorable pilot runs.
+            if spin_watch.early and done < 4:
+                step = 1
+            burn_start = time.perf_counter()
         # drawn and dropped, not n_discard_per_chain: NetKet before 3.23.0 ignores that argument of MCState.sample when
         # the state was built with 0 (netket/netket#2292), and the burn-in was then one sweep per chunk
         discarded = vs.sample(chain_length=step, n_discard_per_chain=0)
@@ -518,6 +529,10 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         wall = time.perf_counter() - t0
         log(f"[score] burn-in {done}/{n_burn} sweeps per chain, {wall / 60:.1f} min")
         _progress({"score_burn_in_sweeps": done, "score_wall_min": wall / 60})
+        if spin_watch is not None:
+            reason = spin_watch.burn(done, step, time.perf_counter() - burn_start, wall)
+            if reason and wall <= max_seconds:
+                return incomplete(reason, 0)
         if wall > max_seconds:
             stop = "time_cap_in_burn_in"
             if stop_invalid:
@@ -596,6 +611,10 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         if not np.all(np.isfinite(e)):
             stop = "non_finite_local_energy"
             break
+        if spin_watch is not None:
+            reason = spin_watch.block(e_b, per_site, wall)
+            if reason:
+                return incomplete(reason, b)
         if b % 4 == 0:
             eall = np.real(np.concatenate(e_b, axis=1))
             sig = S.sigma_estimates(eall)["sigma"]
@@ -616,7 +635,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         if stop and b >= MIN_BLOCKS:   # a cap before MIN_BLOCKS blocks still samples up to them, so the card can be written
             break
     e_all = np.concatenate(e_b, axis=1)
-    return {"e_loc": np.real(e_all) if not np.iscomplexobj(e_all) or np.max(np.abs(np.imag(e_all))) < 1e-8
+    diagnostic = spin_watch.finish(vs, stop) if spin_watch is not None else {}
+    return {**diagnostic, "e_loc": np.real(e_all) if not np.iscomplexobj(e_all) or np.max(np.abs(np.imag(e_all))) < 1e-8
             else e_all,
             "zero_mean": np.concatenate(z_b, axis=1) if z_b else None,
             "logabs": np.concatenate(l_b, axis=1), "acc": np.stack(a_b, axis=1),
@@ -632,7 +652,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
              kernel: Callable | None = None, chunk_size: int | None = None, state_id: str = "",
              min_samples: int | None = None, sigma_target: float | None = None,
              system=None, log: Callable = print, second: bool = False, spin_burn: int | None = None,
-             spin_chains: int | None = None, spin_batch: int | None = None) -> dict:
+             spin_chains: int | None = None, spin_batch: int | None = None,
+             spin_watch=None) -> dict:
     """Score one state on one instance. Returns the scorecard (dict, JSON-ready).
 
     Since v1.3 (2026-10-08: lowest energy wins, one run per experiment) a score is a FIXED
@@ -675,7 +696,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
                            block=cfg["block"], min_samples=budget,
                            sigma_target_total=(tgt * div if tgt else None), max_seconds=max_hours * 3600,
                            chunk_size=chunk_size, kernel=kernel, log=log, per_site=div, own=own, stop_invalid=True,
-                           spin_batch=spin_batch)
+                           spin_batch=spin_batch, spin_watch=spin_watch)
     if ser.get("incomplete"):
         # Emit the failed gate and raw work counts. There is no usable energy.
         return dict(ser, instance_id=inst["instance_id"], state_hash=Me.state_hash(variables),
@@ -702,6 +723,13 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
                              and all(c["pass"] for c in ser["kernel_checks"]) and ser["repeat_check"]["pass"])
     card["__METRIC__"] = card["energy_per_site"]
     card["scorer"] = "qrec_verify.score v1.12"
+    if spin_watch is not None:
+        for key in ("spin_screen", "aborted", "abort_report", "spin_advisories"):
+            card[key] = ser[key]
+        if spin_watch.screen:
+            # Even survivors were selected. Never let one into a keep/claim or a pair.
+            card.update(qualified=False, full_budget=False, evidence="screen", __METRIC__=None,
+                        beats_qmbl_bar=False, beats_project_bar=False)
     return card
 
 
