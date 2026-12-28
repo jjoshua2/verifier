@@ -95,10 +95,14 @@ def budget(inst):
     return (SC.SPIN if SC.is_spin(inst) else SC.FERMION)["min_samples"]
 
 
+def spin_screen(card, meta=None):
+    meta = card.get("research") if meta is None else meta
+    return bool(card.get("spin_screen") or card.get("aborted") or (isinstance(meta, dict) and any(
+        meta.get(k) for k in ("early_abort", "spin_starts_sha256", "spin_warm_start_sha256"))))
+
+
 def full_budget(inst, card):
-    meta = card.get("research")
-    if card.get("spin_screen") or card.get("aborted") or (isinstance(meta, dict) and any(
-            meta.get(k) for k in ("early_abort", "spin_starts_sha256", "spin_warm_start_sha256"))):
+    if spin_screen(card):
         return False
     if card.get("kind") == "mps":
         return (card.get("deterministic") is True and card.get("method") == "exact MPS contraction"
@@ -128,6 +132,9 @@ def standard_chains(inst, variant):
 
 
 def stamp(inst, card, meta):
+    if spin_screen(card, meta):
+        card.update(spin_screen=True, qualified=False, __METRIC__=None,
+                    beats_qmbl_bar=False, beats_project_bar=False)
     if card.get("qualified") and not valid_estimate(card):
         card.update(qualified=False, status="fail", beats_qmbl_bar=False, beats_project_bar=False)
         card.setdefault("gates", []).append(dict(name="estimate", status="fail",

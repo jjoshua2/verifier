@@ -630,7 +630,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             stop = "max_samples"
         elif wall > max_seconds:
             stop = "time_cap"
-            if stop_invalid and b < MIN_BLOCKS:
+            if stop_invalid and (b < MIN_BLOCKS or (spin_watch is not None and spin_watch.early)):
                 return incomplete(stop, b)
         if stop and b >= MIN_BLOCKS:   # a cap before MIN_BLOCKS blocks still samples up to them, so the card can be written
             break

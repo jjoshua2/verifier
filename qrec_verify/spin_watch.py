@@ -6,6 +6,7 @@ to stop on observed energies makes the entire experiment a screen.
 from __future__ import annotations
 
 from itertools import combinations
+import json
 import math
 import os
 from pathlib import Path
@@ -19,7 +20,9 @@ from . import measure
 def burn_forecast(done, total, wall, durations, cap, chains, budget):
     """durations contains seconds/sweep after excluding the first (cold) call."""
     if not durations:
-        return {}
+        # A cold forecast can warn, never stop. The first chunk of an ordinary
+        # report-only run may itself take hours.
+        return dict(cold_burn_finish_s=wall * total / done, infeasible=False)
     # Even the quickest of three warm intervals must miss the cap by a factor of two.
     fast = min(durations[-3:])
     remaining = total - done
@@ -31,7 +34,7 @@ def burn_forecast(done, total, wall, durations, cap, chains, budget):
     if remaining and estimate > cap:
         # Reserve half a new run for production. PT and plain chains cost different
         # amounts, so the chain count is a pilot suggestion, not a speed guarantee.
-        row["suggested_screen"] = dict(spin_burn=max(1, min(total - 1, int(0.5 * cap / fast))),
+        row["suggested_screen"] = dict(spin_burn=max(1, min(total - 1, int(min(total, 0.5 * cap / fast)))),
                                        second=True, spin_chains=min(32, chains))
     return row
 
@@ -103,7 +106,15 @@ def inspect_block(prefix, width, labels, previous=()):
     pool = _tails(x.reshape(1, -1))[0]
     rows = _tails(x)
     chain, step = np.unravel_index(np.argmax(np.abs(x - pool["median"])), x.shape)
-    pool.update(chain=int(chain), draw=int(step + 1), value=x[chain, step], start=str(labels[chain]))
+    extreme = x[chain, step]
+    # Identical tail values can make the Hill denominator zero. Retain the
+    # concentration and location of these samples rather than calling this safe.
+    same = x[chain] == extreme
+    stop = np.flatnonzero(~same[step:])
+    pool.update(chain=int(chain), draw=int(step + 1), value=extreme, start=str(labels[chain]),
+                repetitions=int(same.sum()), consecutive=int(stop[0] if stop.size else len(same) - step))
+    for values, row in zip(x, rows):
+        row["spikes_vs_pool"] = int((np.abs(values - pool["median"]) > 12 * 1.4826 * pool["mad"]).sum())
     # Small k is reported descriptively. Never stop on an exponent estimate.
     warnings = []
     for method in ("sqrt", "pct1"):
@@ -116,11 +127,17 @@ def inspect_block(prefix, width, labels, previous=()):
     if pool["spikes"]:
         warnings.append("spikes")
     groups, comparisons, flags = _groups(x[:, -width:], labels)
+    if len(groups) > 1 and any(g["chains"] < 8 for g in groups.values()):
+        warnings.append("small_start_group")
     if flags:
         warnings.append("start_disagreement")
     # A single trapped chain can inflate its own group SE. Test extreme
     # deviations from the *pooled* median as well, even for a tied Hill tail.
-    large = pool["max_deviation"] > max(0.5, 1000 * 1.4826 * pool["mad"])
+    # The quantile guard protects discrete and nearly constant spectra with
+    # a tiny MAD and a substantial second mode.
+    q90 = np.quantile(np.abs(x - pool["median"]), 0.90)
+    pool["q90_deviation"] = q90
+    large = pool["max_deviation"] > max(0.5, 1000 * 1.4826 * pool["mad"], 20 * q90)
     reason = None
     if x.size >= 256 and large:
         reason = "extreme_local_energy"
@@ -149,6 +166,8 @@ def _atomic(path, write):
 
 class SpinWatch:
     def __init__(self, report, meta, *, early=False, starts=None, warm=None):
+        if starts is not None and warm is not None:
+            raise ValueError("choose starts or checkpoint")
         self.report = Path(report)
         self.checkpoint = self.report.with_suffix(self.report.suffix + ".npz")
         self.early = early
@@ -169,8 +188,9 @@ class SpinWatch:
 
     def begin(self, vs, seed, n_burn, cap, budget, log):
         import jax.numpy as jnp
-        import json
         self.log = log
+        if not math.isfinite(cap) or cap <= 0:
+            raise ValueError("expected finite, positive cap")
         self.cap, self.total, self.budget = cap, n_burn, budget
         self.nc = n = vs.sampler.n_chains
         state = vs.sampler_state
@@ -193,8 +213,10 @@ class SpinWatch:
                         groups.append(("crowded", z["crowded"]))
                 start = 0
                 for name, configs in groups:
+                    if configs.ndim != 2 or configs.dtype.kind not in "iuf":
+                        raise ValueError("expected a matrix of real spin configurations")
                     count = n if self.warm else min(len(configs), n // (1 + len(groups)))
-                    if (configs.ndim != 2 or configs.shape[1] != x.shape[1] or not count or
+                    if (configs.shape[1] != x.shape[1] or not count or
                             not np.isin(configs, [-1, 1]).all() or
                             (vs.sampler.hilbert.constrained and np.any(configs.sum(axis=1) != 0))):
                         raise ValueError("invalid spin configurations or sector")
@@ -216,11 +238,15 @@ class SpinWatch:
             self.durations.append(seconds / step)
         forecast = burn_forecast(done, self.total, wall, self.durations, self.cap, self.nc, self.budget)
         self.data["burn"].append(dict(sweeps=done, seconds=seconds, elapsed_s=wall, **forecast))
+        if forecast.get("cold_burn_finish_s", 0) > self.cap and done < self.total:
+            self.log("[spin] cold burn estimate exceeds the cap, awaiting warm timings")
         if "suggested_screen" in forecast:
+            self.warned.add("burn_over_cap")
             self.log(f"[spin] estimated burn {forecast['burn_finish_s']/3600:.2f} h "
                      f"vs {self.cap/3600:g} h cap, screen options {forecast['suggested_screen']}")
         self.save()
         if self.early and forecast.get("infeasible"):
+            self.log("[spin] burn-in infeasible at these settings")
             return "infeasible_burn"
 
     def block(self, blocks, divisor, wall):
@@ -239,8 +265,7 @@ class SpinWatch:
             return row["would_stop"]
 
     def finish(self, vs, reason, *, incomplete=False):
-        import json
-        aborted = incomplete and self.early and reason in (
+        aborted = self.early and reason in (
             "infeasible_burn", "extreme_local_energy", "persistent_start_disagreement",
             "time_cap_in_burn_in", "time_cap")
         if aborted:

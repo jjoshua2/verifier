@@ -133,6 +133,9 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
     out.update(evidence="research only", research=a.get("research"), problems=problems,
                verified=False, claim_ready=False, new_record=False)
     out["unreliable_sigma_seeds"] = [c.get("seed") for c in (a, b) if R.unreliable_sigma(c)]
+    if any(R.spin_screen(c) for c in (a, b)):
+        problems.append("spin screens cannot contribute to a pair")
+        return out
     if not all(R.valid_estimate(c) for c in (a, b)):
         return out
     if a.get("state_hash") and b.get("state_hash") and a["state_hash"] != b["state_hash"]:
@@ -536,12 +539,22 @@ def main(argv=None):
     watch = None
     if a.early_abort or a.abort_report or a.spin_starts or a.spin_warm_start:
         from qrec_verify.spin_watch import SpinWatch
-        if not SC.is_spin(inst) or not math.isfinite(a.max_hours) or a.max_hours <= 0:
-            ap.error("spin diagnostics need a spin instance and a finite positive time budget")
+        if not SC.is_spin(inst):
+            ap.error("spin diagnostics require a spin instance")
         report = a.abort_report or (a.out + ".abort.json" if a.out else "abort-report.json")
         watch = SpinWatch(report, meta, early=a.early_abort, starts=a.spin_starts, warm=a.spin_warm_start)
+        watch.data.update(instance_id=inst["instance_id"], variant="second" if a.second else "first",
+                          host_chunk=a.host_chunk, chunk_size=a.chunk_size)
+        watch.report.parent.mkdir(parents=True, exist_ok=True)
+        ro.append(str(watch.report.resolve().parent))
+        reserved = {pathlib.Path(v).resolve() for v in (a.out, a.progress, a.spin_starts, a.spin_warm_start) if v}
+        if a.progress:
+            reserved.add(pathlib.Path(a.progress + ".tmp").resolve())
+        for source in (a.spin_starts, a.spin_warm_start):
+            if source:
+                ro.append(str(pathlib.Path(source).resolve().parent))
         for path in (watch.report, watch.checkpoint):
-            if path.exists() or path.resolve() in {pathlib.Path(v).resolve() for v in (a.out, a.progress) if v}:
+            if path.exists() or path.is_symlink() or path.resolve() in reserved:
                 ap.error(f"use new, distinct report and checkpoint paths ({path})")
     progress.start(getattr(a, "progress", None))
     st = load(inst)
@@ -568,11 +581,14 @@ def main(argv=None):
               f"status {card['status']}, qualified {card['qualified']}")
         return 0 if card["qualified"] else 3
     kernel = st.kernel        # (v1.12) a submitted kernel is built in the child; (v1.10) det: the verifier's kernel
-    card = SC.evaluate(inst, model, variables, seed=a.seed, max_hours=a.max_hours, kernel=kernel,
-                       chunk_size=a.chunk_size, state_id=str(pathlib.Path(a.params or a.state)),
-                       min_samples=a.min_samples, sigma_target=a.sigma_target, second=a.second,
-                       spin_burn=a.spin_burn, spin_chains=a.spin_chains, spin_batch=a.spin_batch,
-                       spin_watch=watch)
+    try:
+        card = SC.evaluate(inst, model, variables, seed=a.seed, max_hours=a.max_hours, kernel=kernel,
+                           chunk_size=a.chunk_size, state_id=str(pathlib.Path(a.params or a.state)),
+                           min_samples=a.min_samples, sigma_target=a.sigma_target, second=a.second,
+                           spin_burn=a.spin_burn, spin_chains=a.spin_chains, spin_batch=a.spin_batch,
+                           spin_watch=watch)
+    finally:
+        st.close()
     card["seed"] = a.seed
     R.stamp(inst, card, meta)
     card["state_spec"] = a.state
@@ -580,7 +596,6 @@ def main(argv=None):
     card["isolation"] = st.info
     if st.host is not None:
         card["host_calls"] = {"calls": st.host.n_calls, "configurations": st.host.n_configs}
-    st.close()
     out = SC.to_json(card)
     if a.out:
         pathlib.Path(a.out).parent.mkdir(parents=True, exist_ok=True)
