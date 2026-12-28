@@ -27,7 +27,7 @@
   },
   "first": {
     "stable": "9d3ac1701450cee06016a8e7cb9c863ca7537dc0",
-    "observed": "bdadca9e3ee498940103e5d6e3e5cf3fced178de",
+    "observed": "b887ac24e86d1f7599ae70bd3965151732e5af61",
     "changed_fields": [
       "abort_report",
       "aborted",
@@ -48,7 +48,7 @@
   },
   "second": {
     "stable": "9d3ac1701450cee06016a8e7cb9c863ca7537dc0",
-    "observed": "bdadca9e3ee498940103e5d6e3e5cf3fced178de",
+    "observed": "b887ac24e86d1f7599ae70bd3965151732e5af61",
     "changed_fields": [
       "abort_report",
       "aborted",

@@ -1,14 +1,16 @@
 # Spin screens, 28 December 2026
 
-Research only. The [tested runtime](https://github.com/jjoshua2/verifier/commit/bdadca9e3ee498940103e5d6e3e5cf3fced178de) includes the existing 2.6.1 and 2.6.2 HEG changes after 4014328. The [decision rules](../../SPIN_DIAGNOSTICS.md) were developed with the two failure examples in view. The data below are a regression set. Further calibration on unrelated wavefunctions is needed.
+Research only. The [revised runtime](https://github.com/jjoshua2/verifier/commit/b887ac24e86d1f7599ae70bd3965151732e5af61) includes the existing 2.6.1 and 2.6.2 HEG changes after 4014328. The [decision rules](../../SPIN_DIAGNOSTICS.md) were developed with the two failure examples in view. The data below are a regression set. Further calibration on unrelated wavefunctions is needed.
 
 ## What tripped
 
-**Honeycomb 98, J2 = 0.2.** The [earlier run](https://github.com/jjoshua2/open-problems/blob/eca522e56b9162e0cd37b5ed3b242692e04d5749/log/2026-12-28-X-j1j2-sq144-frust-044-046-Hubbard.md) reached 512 of 4096 burn sweeps in 36,698.3 s and drew zero samples. A fresh CPU run of the archived C state, seed 1, 256 chains × 16 replicas, 8 h cap and 8192 requested samples, warned on sweep 1 and stopped on sweep 4 in 282.89 s. The fastest warm interval implied 78.36 h to finish burn alone. This took 99.23% less elapsed time than the historical failure, across different runs. The 209-sweep or smaller second-sampler pilot suggestions need their own timing. Neither yields full evidence.
+**Honeycomb 98, J2 = 0.2.** The [earlier run](https://github.com/jjoshua2/open-problems/blob/eca522e56b9162e0cd37b5ed3b242692e04d5749/log/2026-12-28-X-j1j2-sq144-frust-044-046-Hubbard.md) reached 512 of 4096 burn sweeps in 36,698.3 s and drew zero samples. A [first CPU build](https://github.com/jjoshua2/verifier/commit/bdadca9e3ee498940103e5d6e3e5cf3fced178de) running the archived C state, seed 1, 256 chains × 16 replicas, 8 h cap and 8192 requested samples, warned on sweep 1 and stopped on sweep 4 in 282.89 s. The fastest warm interval implied 78.36 h to finish burn alone. This took 99.23% less elapsed time than the historical failure, across different runs. The 209-sweep or smaller second-sampler pilot suggestions need their own timing. Neither yields full evidence.
 
 See the [log](honeycomb/run.log), [report](honeycomb/watch.json), [failed screen](honeycomb/score.json) and [256 × 98 physical spins](honeycomb/watch.json.npz). The screen exited 3 and reported no energy. The original time cap and full budget are unchanged for standard runs.
 
 I also [reloaded the checkpoint](honeycomb/reload.json) with seed 2, the same inputs, `--spin-warm-start watch.json.npz` and a deliberately tiny cap of 0.00001 h. This tested one synchronized sweep. All 256 physical chains changed configuration, stayed in the zero-magnetization sector and were [saved again](honeycomb/reload.json.npz). The [new screen](honeycomb/reload-score.json) stopped on the time cap without any production samples. Even a tiny cap can overrun by one synchronous sweep.
+
+After revising the spike rule I repeated the same pilot under concurrent CPU load. The [new report](honeycomb/revised-watch.json) projects 87.75 h of burn. The [score](honeycomb/revised-score.json) and [log](honeycomb/revised.log) confirm the stop in 322.53 s, again after four sweeps. The checkpoint is byte-identical to watch.json.npz (SHA-256 `88b69ad26091fab085afe2e52e2632cf14f7c96c0cc878ae2bd7f133c0aa7d38`). This repeat illustrates timing sensitivity to load.
 
 **Square 196, J2 = 0.6.** I ran the archived two-step solver with its original shared library at POLY = 0.85. Each run used 16 stored and 16 random chains, 200 host burn sweeps, one host draw, 40 dressed burn sweeps, then 200 draws per chain at stride two. The table uses unchanged full arrays. SE is the sample standard deviation of chain means divided by √32. The heavy tails make these SEs unreliable.
 
@@ -40,9 +42,23 @@ The dressing factor at the trapped point was about 620,123. A small floor under 
 ## Controls and cost
 
 - Square 100 at J2 = 0.44, refit, seeds 11 and 22, 32 × 400 draws. Both survived, final Hill pairs 2.25 / 2.32 and 2.53 / 2.33. All eight archived honeycomb solver traces survived as well. **Eight of these ten** crossed below 2 transiently. Stopping on that estimate alone would be unsafe.
-- 100 independent Gaussian and 100 stationary Gaussian AR(1) trials at lag coefficient 0.95, each 32 × 256, gave zero stops. This cannot bound the risk on other states. Median diagnostic computation over five trials for 65,536 draws was 122 ms (256 chains) and 70 ms (1024 chains) on this CPU, excluding file writes and sampling.
+- 100 independent Gaussian and 100 stationary Gaussian AR(1) trials at lag coefficient 0.95, each 32 × 256, gave zero stops. This cannot bound the risk on other states. Median diagnostic computation over five trials for 65,536 draws was 149 ms (256 chains) and 148 ms (1024 chains) on this CPU, excluding file writes and sampling.
 - [TFIsing 10 parity](parity.json) used 4096 burn sweeps, 65,536 draws on **each** sampler and seeds 134 and 135. The two versions had exactly equal combined summaries. Only runtime metadata, time and diagnostics differed on individual cards. The first sampler temporarily reported a tied 1% tail. The combined energy per site was −1.17989301 ± 0.00047097 in both runs. The unit tests also compare raw energy, amplitude and move arrays on the two J1J2 samplers.
-- 164 focused tests passed, including the full Hubbard pair. See the commands below.
+- 166 focused tests passed, including the full Hubbard pair. The CLI, combination and optional MPS regression tests also passed on rerun after installing the pinned h5py dependency and adjusting the CPU test allowance. See the commands below.
+- The original J1J2 square 16 CLI fixture hit its six-minute cap in burn-in. I raised the **test-only** allowance to twelve minutes per score and added assertions for full burn and production. With seeds 5 and 6, both first-sampler runs on the revised default path [exactly matched the earlier passive runs](rbm-match.json) on all listed fields. Different concurrent workloads and CPU affinities make these wall times unsuitable for benchmarking. Both scores qualified individually. Combining two first samplers still fails the required variant check.
+
+### Why a single extreme now warns
+
+I stressed the rule on four independent-draw distributions, 100 runs each, 256 chains × 256 steps. Each Student t stream used location −0.47 and scale 0.002. The bounded mixture used uniform noise ±0.002 around −0.47 with an independent +3 event at probability 1/65536 per draw. Every event in this experiment is valid. The initial single-draw rule stopped 63 of 100 bounded trials. The revised rule requires four consecutive extremes on one chain on the same side of the median. In the [same trials](stress.json) the counts were as follows.
+
+| Distribution | Hill ever below 2 | Final Hill below 2 | Extreme warning | New stops |
+| --- | ---: | ---: | ---: | ---: |
+| t, 1.8 degrees of freedom | 100 | 99 | 11 | 0 |
+| t, 2.1 degrees of freedom | 76 | 29 | 2 | 0 |
+| t, 3 degrees of freedom | 1 | 0 | 0 | 0 |
+| Bounded mixture | 0 | 0 | 63 | 0 |
+
+Either tail fit counts. A run can survive with infinite variance. Inspect the warnings even after a completed pilot. These same draws informed the threshold change, so this is regression evidence. Rare **correlated** physical events can still trigger a false abort. The square trap still tripped in block 1, with the first four extreme samples on chain 26 at draws 1–4.
 
 ## Reproduce
 
@@ -59,6 +75,8 @@ H=research/x-j1j2-honeycomb98-cpu
   cd "$V" && QMBL_FULL_PAIR=1 python -m pytest -q tests/test_spin_watch.py tests/test_spin_batch.py \
     tests/test_invalid_lattice.py tests/test_research.py tests/test_pair.py tests/test_heg_workers.py \
     tests/test_heg_bands.py tests/test_heg_diagnostics.py tests/test_stats.py
+  python -m pytest -q tests/test_score.py::test_cli tests/test_score.py::test_combine_rules \
+    tests/test_research.py::test_mps_complex_local_energy
 )
 python "$V/op_verify.py" score --instance-file "$V/instances/J1J2/honeycomb-7x7_98_P_0.2.json" \
   --state "c:$H/entry_hc/libfast.so" --params "$H/entry_hc/state.bin" --host-chunk 256 --seed 1 \
@@ -82,6 +100,7 @@ do
 done
 PYTHONPATH="$V" python "$D/replay.py" --sq196 archived-*.npy --sq100 control-*.npy \
   --hc98 "$H"/runs/meas*.npy --calibrate > replay.json
+PYTHONPATH="$V" python "$D/stress.py" > stress.json
 g++ -O3 -march=native -fopenmp -shared -fPIC -I "$A/code" "$D/exchanges.cpp" -o exchanges.so
 PYTHONPATH="$A/code" OMP_NUM_THREADS=2 python "$D/exchanges.py" "$A/runs/two_0.6_bc11.npz" \
   "$D/trap.json" ./exchanges.so > exchanges.json

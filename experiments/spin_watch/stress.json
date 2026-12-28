@@ -1,0 +1,32 @@
+{
+  "seed": 817031,
+  "trials_per_law": 100,
+  "chains": 256,
+  "steps": 256,
+  "stats": {
+    "t1.8": {
+      "hard": 0,
+      "ever_below_two": 100,
+      "final_below_two": 99,
+      "ever_extreme": 11
+    },
+    "t2.1": {
+      "hard": 0,
+      "ever_below_two": 76,
+      "final_below_two": 29,
+      "ever_extreme": 2
+    },
+    "t3.0": {
+      "hard": 0,
+      "ever_below_two": 1,
+      "final_below_two": 0,
+      "ever_extreme": 0
+    },
+    "bounded_mixture": {
+      "hard": 0,
+      "ever_below_two": 0,
+      "final_below_two": 0,
+      "ever_extreme": 63
+    }
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "equal": [
+    "energy_total",
+    "energy_per_site",
+    "sigma_total",
+    "sigma_per_site",
+    "variance_total",
+    "kernel_checks",
+    "repeat_check",
+    "values",
+    "gates",
+    "n_steps",
+    "n_chains",
+    "n_burn",
+    "qualified",
+    "status",
+    "n_samples",
+    "state_hash",
+    "seed"
+  ],
+  "results": {
+    "5": {
+      "default": "b887ac24e86d1f7599ae70bd3965151732e5af61",
+      "observed": "57a9c7ffd74a430a2812d120712cd2ae6acc3aff",
+      "samples": 65536,
+      "burn": 4096,
+      "energy": 0.5997489293963637,
+      "sigma": 1.7707156579477352e-05,
+      "default_wall_s": 482.69881314700024,
+      "observed_wall_s": 692.0177513359997
+    },
+    "6": {
+      "default": "b887ac24e86d1f7599ae70bd3965151732e5af61",
+      "observed": "57a9c7ffd74a430a2812d120712cd2ae6acc3aff",
+      "samples": 65536,
+      "burn": 4096,
+      "energy": 0.5997508057512799,
+      "sigma": 1.783835528864475e-05,
+      "default_wall_s": 363.76864423300003,
+      "observed_wall_s": 689.123815998
+    }
+  }
+}
