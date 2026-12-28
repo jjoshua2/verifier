@@ -1,0 +1,80 @@
+{
+ "spin_screen": true,
+ "aborted": true,
+ "abort_report": "watch.json",
+ "spin_advisories": [
+  "burn_over_cap"
+ ],
+ "incomplete": true,
+ "stop": "infeasible_burn",
+ "n_chains": 256,
+ "n_steps": 0,
+ "n_samples": 0,
+ "n_burn": 4,
+ "seed": 1,
+ "wall_s": 282.892738087,
+ "kernel_checks": [],
+ "repeat_check": {
+  "n": 0,
+  "max_diff": 0.0,
+  "tol": 1e-08,
+  "pass": true
+ },
+ "instance_id": "J1J2/honeycomb-7x7_98_P_0.2",
+ "state_hash": "f1cab3f8a2eab582",
+ "variant": "first",
+ "budget_samples": 8192,
+ "gates": [
+  {
+   "name": "infeasible_burn",
+   "status": "fail",
+   "detail": "measurement stopped without an estimate"
+  }
+ ],
+ "energy_total": null,
+ "energy_per_site": null,
+ "sigma_total": null,
+ "sigma_per_site": null,
+ "status": "fail",
+ "qualified": false,
+ "__METRIC__": null,
+ "beats_qmbl_bar": false,
+ "beats_project_bar": false,
+ "verifier": "research-stable 2.7.0rc1 (based on QMBL v1.14.3)",
+ "research": {
+  "instance_sha256": "e6635fde5f0282edd2f451cbc48b2cf795c78881db02f329a44144850eecf026",
+  "verifier_sha256": "12efa077cd16b5a05ead973acef9bf690c3cd2c4c7af12d7d1b3b3ee3d66b914",
+  "verifier_commit": "bdadca9e3ee498940103e5d6e3e5cf3fced178de",
+  "dependencies": {
+   "python": "3.13.5",
+   "numpy": "2.5.3",
+   "scipy": "1.18.1",
+   "netket": "3.23.0",
+   "jax": "0.8.3",
+   "jaxlib": "0.8.3",
+   "flax": "0.12.6",
+   "h5py": "3.16.0"
+  },
+  "early_abort": true,
+  "framework": "c",
+  "entry_point": null,
+  "state_file_sha256": "d4d9c64c8c0eec1c7b1b1e3208dff8d037e3dded9b027d059f22b4171f8c3cd5",
+  "checkpoint_sha256": "fd8decc63f5a5cdf487889967605cd6c78342fb6e0a7463560a581e7ea75b502",
+  "kernel_sha256": null,
+  "refresh": false,
+  "spin_burn": null,
+  "spin_chains": null
+ },
+ "full_budget": false,
+ "evidence": "screen",
+ "state_spec": "c:../research/x-j1j2-honeycomb98-cpu/entry_hc/libfast.so",
+ "state_framework": "c",
+ "isolation": {
+  "isolation": "child process in its own user, mount, network and PID namespaces (unshare -rmnpf); the scorer's files read-only to it",
+  "transport": "log psi over a pipe"
+ },
+ "host_calls": {
+  "calls": 6336,
+  "configurations": 1622016
+ }
+}
