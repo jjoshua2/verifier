@@ -71,6 +71,25 @@ def test_discrete_and_constant():
         next(replay(x))
 
 
+def test_isolated_draw_warns_and_excursion_can_span_blocks():
+    x = np.random.default_rng(211).normal(-.47, .002, (32, 32))
+    x[0, 0] = -100.  # The largest isolated draw must not mask a smaller trap elsewhere.
+    x[1, 3:7] = [3., -3., 3., -3.]
+    x[4, 13:17] = [3., 4., 5., 6.]
+    first, second = [row for row, _ in replay(x)]
+    assert "extreme_draw" in first["warnings"] and first["would_stop"] is None
+    assert second["would_stop"] == "extreme_local_energy"
+    assert second["pooled"]["excursion"] == dict(chain=4, start="random", first_draw=14, fourth_draw=17)
+
+
+def test_four_isolated_chains_never_form_one_excursion():
+    x = np.random.default_rng(88).normal(-.47, .002, (32, 32))
+    x[:4, 1] = 6.
+    x[4, -2:] = x[5, :2] = 6.
+    for row, _ in replay(x):
+        assert "extreme_draw" in row["warnings"] and row["would_stop"] is None
+
+
 @pytest.mark.parametrize("field", ["mean", "variance"])
 def test_separate_blocks_require_persistence_and_direction(field):
     x = np.random.default_rng(54).normal(0, .001, size=(48, 80))

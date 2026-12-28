@@ -137,11 +137,23 @@ def inspect_block(prefix, width, labels, previous=()):
     # a tiny MAD and a substantial second mode.
     q90 = np.quantile(np.abs(x - pool["median"]), 0.90)
     pool["q90_deviation"] = q90
-    large = pool["max_deviation"] > max(0.5, 1000 * 1.4826 * pool["mad"], 20 * q90)
+    threshold = max(0.5, 1000 * 1.4826 * pool["mad"], 20 * q90)
+    pool["extreme_threshold"] = threshold
     reason = None
-    if x.size >= 256 and large:
-        reason = "extreme_local_energy"
-    elif len(previous) >= 2 and flags.intersection(*previous[-2:]):
+    if pool["max_deviation"] > threshold:
+        # A single rare, legitimate draw can be arbitrarily far from the bulk.
+        # Warn immediately, but require a sustained excursion on one chain.
+        warnings.append("extreme_draw")
+        if x.size >= 256 and x.shape[1] >= 4:
+            delta = x - pool["median"]
+            windows = np.lib.stride_tricks.sliding_window_view(delta, 4, axis=1)
+            sustained = (windows > threshold).all(axis=-1) | (windows < -threshold).all(axis=-1)
+            if sustained.any():
+                chain, start = np.unravel_index(sustained.argmax(), sustained.shape)
+                pool["excursion"] = dict(chain=int(chain), start=str(labels[chain]),
+                                         first_draw=int(start + 1), fourth_draw=int(start + 4))
+                reason = "extreme_local_energy"
+    if reason is None and len(previous) >= 2 and flags.intersection(*previous[-2:]):
         reason = "persistent_start_disagreement"
     return dict(samples=x.size, steps=x.shape[1], pooled=pool, warnings=warnings,
                 block_groups=groups, comparisons=comparisons, would_stop=reason), rows, flags
