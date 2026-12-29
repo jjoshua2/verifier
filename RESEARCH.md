@@ -21,6 +21,7 @@ What leaves every number as it is happens by itself, for `pair` and `score` alik
 | Reuse of repeated inputs (`--spin-host-dedup`) | spins with a `c:` state, first sampler | evaluates runs of identical configurations once per energy call | if the first call with repeats differs in any bit, all calls are ordinary from then on. `spin_host_fallback` on the card says why |
 | Spin report (`--spin-diagnostics`) | spins, both samplers | writes `*.diagnostics.json` and prints warnings | it never stops a run, because its signs can be wrong |
 | Stop of a run that can't finish | Hubbard, t-J, spins | ends burn-in or sampling once the rest would miss `--max-hours` even at twice the best speed measured so far | time alone decides, never an energy. While other work keeps the machine busy it only warns. The card is unqualified with `stop: cannot_finish_in_time`, and the log suggests a longer limit |
+| Energy check without padding | Hubbard, t-J, spins, impurities, hydrogen in a basis, both samplers | leaves out rows that only fill up a sample, and evaluates more rows per call | if log psi of the same rows depends on the batch, the check starts again with 64 rows per call. `speedups` on the card says how many rows it used and why not more |
 
 `--plain` turns all of them off. An option given by hand still counts next to it.
 
@@ -88,21 +89,17 @@ python -m pytest -q tests/test_resume.py                   # small runs for both
 QMBL_FULL_PAIR=1 python -m pytest -q tests/test_resume.py  # and a full pair killed twice
 ```
 
-## Not yet released
-
-### The independent local-energy check
+## The independent local-energy check
 
 `score` recomputes some local energies in every block with code of its own (32 samples in the first block, 4 in
 every later one). It asked for log psi on every row of `get_conn_padded`, 64 rows per call, and that includes the rows
 that only fill a sample up to `max_conn_size`: x itself with matrix element 0. On hydrogen chains in STO-6G these are
 two rows in three at 16 atoms and five in six at 70, where one sample has two million rows.
 
-The filled-in rows are now left out, and the number of rows per call grows from 64 as long as this pays
-(`qrec_verify/rowbatch.py`). No option is needed. The batch stops growing, and the log and the card's `energy_check`
-say why, when a doubled batch is less than 10% faster, when it may not fit into the memory that is free, at
-`--chunk-size` (or `--spin-batch`) if one is given, or if log psi of the same rows depends on the batch. In that last
-case the check goes back to 64 rows and repeats what it had done. Samples, matrix elements and tolerances are the
-same. `--no-fast` on `score` and `run_pair.py` evaluates every padded row, 64 per call, as QMBL's verifier does.
+The filled-in rows are now left out, and the number of rows per call grows from 64 to at most 1,024
+(`qrec_verify/rowbatch.py`). It stops earlier at `--chunk-size` or `--spin-batch` if one is given, and when a doubled
+batch might not fit the free memory. Samples, matrix elements and tolerances are the same, and no decision reads a
+clock, so a continued run makes the same calls as an unbroken one.
 
 ## Research-stable 2.9.1
 

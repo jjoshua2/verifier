@@ -258,9 +258,6 @@ def main(argv=None):
         p.add_argument("--min-samples", type=int, default=None)
         p.add_argument("--sigma-target", type=float, default=None)
         if name == "score":
-            p.add_argument("--no-fast", action="store_true",
-                           help="(lattices, hydrogen in a basis) evaluate the independent local-energy check as QMBL's "
-                                "verifier does: every padded row, 64 per call. Same energies, for comparisons only")
             p.add_argument("--second", action="store_true",
                            help="the second measurement: another sampler and another local-energy code (DESIGN.md)")
             p.add_argument("--early-abort", action="store_true",
@@ -286,7 +283,8 @@ def main(argv=None):
                            help="diagnostic only: change chain count for --second on a spin lattice")
             p.add_argument("--plain", action="store_true",
                            help="ordinary code only: turn off everything that happens by itself (saved progress, "
-                                "faster spin estimator, spin report, stop of a run that can't finish in time)")
+                                "faster spin estimator, spin report, stop of a run that can't finish in time, energy check "
+                                "without padding)")
             p.add_argument("--heg-workers", type=int,
                            help="concurrent HEG local-energy chunks on CPU (default one)")
             p.add_argument("--heg-residuals", action="store_true",

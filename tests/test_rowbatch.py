@@ -38,32 +38,40 @@ def test_generic_local_energy_without_padding():
 
 def test_row_batch_grows_and_falls_back(monkeypatch):
     rows = np.arange(40000.)[:, None]
-    clock = [0.]
-    monkeypatch.setattr(RB.time, "perf_counter", lambda: clock[0])
     monkeypatch.setattr(RB, "_peak", lambda: 10)
     monkeypatch.setattr(RB, "free_memory", lambda: 100)
+    asked = []
 
-    def state(call=1., row=1e-3, limit=None, shift=0.):
+    def state(limit=None, shift=0.):
         def f(y):
-            clock[0] += call + row * len(y)
+            asked.append(len(y))
             if limit and len(y) > limit:
                 raise RuntimeError("RESOURCE_EXHAUSTED: out of memory")
             return 1e-3 * y[:, 0] + shift * (len(y) > 64)
         return f
 
     def run(f, cap=None, on_cpu=True):
+        asked.clear()
         b = RB.RowBatch(cap)
         assert np.allclose(b.map(f, rows, on_cpu=on_cpu), 1e-3 * rows[:, 0], rtol=0, atol=1e-12)
         return b
     b = run(state())
-    assert b.rows > 512 and not b.reason, b.report()                 # still growing: too few rows for more
-    size = b.rows
+    assert b.rows == RB.TOP == max(asked) and b.reason == "largest batch"
+    calls = list(asked)
+    run(state())
+    assert asked == calls                                            # nothing depends on the time a call takes
     b.map(state(), rows[:300])                                       # a later, small block keeps the size
-    assert b.rows == size
-    b = run(state(call=1e-6))
-    assert b.rows == 64 and "not faster" in b.reason
+    assert b.rows == RB.TOP and asked[-1] == 512
+    b = RB.RowBatch()
+    b.map(state(), rows[:2000])
+    assert b.rows == 128 and b.growing and "too few rows" in b.report()["stopped_growing"]
+    c = RB.RowBatch()
+    c.restore(b.state())                                             # as after a stopped run
+    assert c.report() == b.report() and c.growing
     b = run(state(), cap=100)
     assert b.rows == 64 and b.reason == "largest batch"
+    b = run(state(), cap=10)
+    assert b.rows == 10 == max(asked)
     b = run(state(shift=1e-3))
     assert b.rows == 64 and "depends on the batch size" in b.reason
     b = run(state(limit=300), on_cpu=False)                          # as on a GPU: the failed allocation decides

@@ -1,24 +1,23 @@
 """Rows per log psi call of the independent local-energy check (score.generic_local_energy).
 
 The check used to ask for 64 configurations per call. That is far below what a machine can take, and on hydrogen in
-a Gaussian basis one sample has up to two million rows. RowBatch starts at 64 and doubles while each step pays:
+a Gaussian basis one sample has up to two million rows. RowBatch starts at 64 and doubles up to 1,024 while
 
-- log psi of the first 64 rows must not depend on the batch size (else: back to 64, and the reason is kept);
-- a doubled batch must do at least 10% more rows per second;
-- on a CPU, a doubled batch may need at most as much again as the whole process has used, and that must fit into half
-  of the free memory. On a GPU, an allocation that fails halves the batch. If the memory
-  can't be read, the batch stays.
+- enough rows are left for it to pay (16 batches of the present size);
+- log psi of the first 64 rows does not depend on the batch size (else: back to 64, and the check starts again);
+- the memory allows it. On a CPU a doubled batch may need as much again as the whole process has used, and that has
+  to fit into half of the free memory. On a GPU an allocation that fails halves the batch.
 
-Only the number of rows per call changes. The rows, matrix elements and sums are the caller's."""
+No decision reads a clock, so a repeated or continued run makes the same calls on the same machine. Only the number of
+rows per call changes. The rows, matrix elements and sums are the caller's."""
 
 from __future__ import annotations
 
 import pathlib
-import time
 
 import numpy as np
 
-START, TOP, FASTER, TOL = 64, 1 << 14, 1.1, 1e-8
+START, TOP, TOL = 64, 1024, 1e-8
 
 
 def free_memory(root="/") -> int | None:
@@ -39,14 +38,8 @@ def free_memory(root="/") -> int | None:
     return free
 
 
-def _reset_peak():
-    try:
-        pathlib.Path("/proc/self/clear_refs").write_text("5")
-    except OSError:
-        pass                                     # the peak then covers the whole run: larger, so still safe
-
-
 def _peak() -> int | None:
+    """The most memory this process has used so far."""
     try:
         lines = pathlib.Path("/proc/self/status").read_text().splitlines()
         return next(int(q.split()[1]) * 1024 for q in lines if q.startswith("VmHWM"))
@@ -65,14 +58,20 @@ class RowBatch:
         self.top = min(TOP, int(cap)) if cap else TOP
         if self.top < 1:
             raise ValueError("expected a positive batch")
-        self.rows, self.calls = min(START, self.top), 0
-        self.growing, self.reason, self._rate = True, None, (0, 0.)
+        self.rows, self.growing, self.reason = min(START, self.top), True, None
+
+    def report(self) -> dict:
+        return {"rows_per_call": self.rows, "stopped_growing": self.reason or "too few rows for a larger batch"}
+
+    def state(self) -> list:
+        """What a checkpoint keeps, for `restore`."""
+        return [self.rows, self.growing, self.reason]
+
+    def restore(self, state):
+        self.rows, self.growing, self.reason = state
 
     def _stop(self, reason):
         self.growing, self.reason = False, reason
-
-    def report(self) -> dict:
-        return {"rows_per_call": self.rows, "reason": self.reason or "too few rows to try a larger batch"}
 
     def _call(self, f, rows, size):
         """f on `rows`, filled up to a power of two times 64 (at most `size`), so that few shapes are compiled."""
@@ -80,7 +79,6 @@ class RowBatch:
         while n < m:
             n = min(2 * n, size)
         part = rows if n == m else np.concatenate([rows, np.repeat(rows[:1], n - m, axis=0)])
-        self.calls += 1
         return np.asarray(f(part))[:m]
 
     def _may_double(self, on_cpu) -> bool:
@@ -94,49 +92,33 @@ class RowBatch:
                 self._stop("memory")
         return self.growing
 
+    def _same_when_doubled(self, f, rows) -> bool:
+        """The first 64 rows alone and at the head of a doubled batch."""
+        head = rows[:min(START, self.rows)]
+        a, b = self._call(f, head, len(head)), self._call(f, rows[:2 * self.rows], 2 * self.rows)[:len(head)]
+        with np.errstate(invalid="ignore"):      # -inf - (-inf)
+            return bool(np.all((a == b) | (np.abs(np.exp(b - a) - 1) <= TOL) | (np.isnan(a) & np.isnan(b))))
+
     def map(self, f, rows, *, on_cpu=True) -> np.ndarray:
         """f(rows), a vector, in batches."""
         out, k = [], 0
         while k < len(rows):
-            size = self.rows
-            part = rows[k:k + size]
-            _reset_peak()
             try:
-                y = self._call(f, part, size)
+                if self.growing and len(rows) - k >= 16 * self.rows and self._may_double(on_cpu):
+                    if not self._same_when_doubled(f, rows):
+                        self.rows = min(START, self.top)
+                        self._stop("log psi depends on the batch size")
+                        return self.map(f, rows, on_cpu=on_cpu)
+                    self.rows *= 2
+                y = self._call(f, rows[k:k + self.rows], self.rows)
             except Exception as exc:             # XlaRuntimeError has no stable import path
-                if not _out_of_memory(exc) or size == 1:
+                if not _out_of_memory(exc) or self.rows == 1:
                     raise
-                self.rows = max(1, size // 2)
-                self._stop("memory")
+                if self.growing:                 # the trial of a doubled batch, or the first batch of its size
+                    self._stop("memory")
+                else:
+                    self.rows //= 2
                 continue
             out.append(y)
-            k += len(part)
-            if not self.growing or len(part) < size or len(rows) - k < size:
-                continue
-            start = time.perf_counter()          # a size is timed on its second call, after compilation
-            out.append(self._call(f, rows[k:k + size], size))
-            rate = size / max(time.perf_counter() - start, 1e-9)
-            k += size
-            if size > self._rate[0] > 0 and rate < FASTER * self._rate[1]:
-                self.rows = size // 2
-                self._stop("a larger batch is not faster")
-                continue
-            self._rate = (size, rate)
-            if len(rows) - k < 16 * size or not self._may_double(on_cpu):
-                continue
-            head = rows[:min(START, size)]       # the same rows, alone and at the head of a doubled batch
-            try:
-                a, b = self._call(f, head, len(head)), self._call(f, rows[:2 * size], 2 * size)[:len(head)]
-            except Exception as exc:
-                if not _out_of_memory(exc):
-                    raise
-                self._stop("memory")
-                continue
-            same = (a == b) | (np.abs(np.exp(b - a) - 1) <= TOL) | (np.isnan(a) & np.isnan(b))
-            if same.all():
-                self.rows = 2 * size
-            else:
-                self.rows = min(START, self.top)
-                self._stop("log psi depends on the batch size")
-                return self.map(f, rows, on_cpu=on_cpu)
+            k += len(y)
         return np.concatenate(out) if out else np.zeros(0)

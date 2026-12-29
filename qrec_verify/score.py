@@ -383,7 +383,7 @@ def generic_local_energy(system, model, variables, x, chunk: int | None = None, 
     fixed = chunk is not None
     batch = batch or RowBatch(chunk)
     if fixed:
-        batch.rows, batch.growing, batch.reason = int(chunk), False, "set by the caller"
+        batch.restore([int(chunk), False, "set by the caller"])
     on_cpu = jax.default_backend() == "cpu"
     n_conn = max(1, int(getattr(system.hamiltonian, "max_conn_size", 1) or 1))
     per = max(1, (1 << 16) // n_conn)                      # samples per get_conn_padded call
@@ -650,7 +650,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
                            host=[host.n_calls, host.n_configs] if host is not None else None,
                            fallback=getattr(kernel, "fallback", None), pace=pace,
                            energy_host=[energy_host.work, energy_host.fallback, energy_host._check]
-                           if energy_host is not None else None)
+                           if energy_host is not None else None,
+                           row_batch=batch.state() if batch is not None else None)
             arrays = dict(e_b=e_b, l_b=l_b, a_b=a_b, z_b=z_b, prev_last=prev_last, rep_x=rep_x, rep_l=rep_l)
             if guided is not None or spin_watch is not None:
                 from . import spin_resume
@@ -691,6 +692,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             kernel.compact_work.update(old["compact_work"])
         elif old["fallback"] is not None:
             kernel.use_ordinary(old["fallback"])
+        if old["row_batch"] is not None:
+            batch.restore(old["row_batch"])
         if old["host"] is not None:
             host.n_calls, host.n_configs = old["host"]
         if old["energy_host"] is not None:
@@ -804,7 +807,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         checks.append(c)
         if b == 0 or not c["pass"]:
             log(f"[score] local-energy check (block {b}): max |dE| {c['max_abs_diff']:.2e}, pass {c['pass']}"
-                + (f", {batch.rows} rows per call ({batch.report()['reason']})" if fast else ", --no-fast"))
+                + (f", {batch.rows} rows per call ({batch.report()['stopped_growing']})" if fast else ", every padded row"))
         if not c["pass"]:
             stop = stop or ("kernel_mismatch" if kernel is not None and not own else "local_energy_mismatch")
         if stop_invalid:
@@ -911,8 +914,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             "imag_max": float(np.max(np.abs(np.imag(e_all)))) if np.iscomplexobj(e_all) else 0.0,
             "wall_s": time.perf_counter() - t0, "n_blocks": b, "block": block, "n_burn": done,
             "seed": seed, "stop": stop, "kernel_checks": checks,
-            "energy_check": ({"rows": "without padding", **batch.report()} if fast else
-                             {"rows": "every padded row", "rows_per_call": 64, "reason": "--no-fast"}),
+            "speedups": {"energy_check": {"used": True, **batch.report()}} if fast else "off",
             "repeat_check": {"n": rep_n, "max_diff": rep_worst, "tol": REPEAT_CHECK["tol"],
                              "pass": bool(rep_worst <= REPEAT_CHECK["tol"])},
             "device": str(jax.devices()[0]), "netket": nk.__version__, "jax": jax.__version__}
@@ -998,7 +1000,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     card["kernel_checks"] = ser["kernel_checks"]          # since v1.11 also without a kernel: NetKet's values
     card["repeat_check"] = ser["repeat_check"]
     if not getattr(system.hamiltonian, "factorised", False):
-        card["energy_check"] = ser["energy_check"]        # how the independent local energies were evaluated
+        card["speedups"] = ser["speedups"]                # how the independent local energies were evaluated
     card["local_energy"] = (le_desc if second else "submitted kernel, cross-checked" if kernel is not None
                             else "netket generic, cross-checked")
     if spin_guide is not None:

@@ -109,9 +109,6 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     p.add_argument("--spin-batch", type=int,
                    help="bound proposal evaluation batches without changing the spin protocol")
     p.add_argument("--host-chunk", type=int)
-    p.add_argument("--no-fast", action="store_true",
-                   help="sampled lattice or basis states: the independent local-energy check as in QMBL's verifier, "
-                        "for comparisons only")
     p.add_argument("--heg-workers", type=int, help="concurrent HEG local-energy chunks on CPU")
     p.add_argument("--heg-residuals", action="store_true",
                    help="report held-out HEG local-energy residuals on both scorecards")
@@ -120,7 +117,7 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     p.add_argument("--max-hours", type=float, default=4, help="per score, as in remeasure.sh")
     p.add_argument("--plain", action="store_true",
                    help="ordinary code only: turn off everything that happens by itself (saved progress, faster spin "
-                        "estimator, spin report, stop of a run that can't finish in time)")
+                        "estimator, spin report, stop of a run that can't finish in time, energy check without padding)")
     p.add_argument("--dir", required=True, type=Path,
                    help="a NEW directory for the plan, logs and scorecards, or that of the same pair if it was killed")
     a = p.parse_args(argv)
@@ -284,8 +281,6 @@ def main(argv=None, *, scorer=HERE, upstream=False):
             args.extend(["--max-hours", str(a.max_hours), "--progress", str(a.dir / (label + ".progress"))])
             if i:
                 args.append("--second")
-            if a.no_fast:
-                args.append("--no-fast")
             if a.heg_workers is not None:
                 args.extend(["--heg-workers", str(a.heg_workers)])
             if a.heg_residuals:
