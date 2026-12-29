@@ -44,7 +44,7 @@ do
   do
     python experiments/impurity/compare.py "$nb" 64 8 "$kind"
   done
-  for kind in real wings
+  for kind in real wings arms
   do
     python experiments/impurity/compare.py "$nb" 192 12 "$kind"
   done
@@ -53,7 +53,13 @@ for layout in original wings strong alternate energy
 do
   python experiments/impurity/compare.py 9 64 8 "$layout" --no-soc
 done
+for layout in original wings
+do
+  python experiments/impurity/compare.py 19 64 8 "$layout" --no-soc
+done
 python experiments/impurity/profiles.py
+python experiments/impurity/score_trial.py pilot/19-192-12-wings.h5 check.json
+python experiments/impurity/score_trial.py pilot/19-192-12-wings.h5 extended.json --seed 7346 --samples 4096
 ```
 
 The last two numeric arguments are the bond dimension and maximum sweeps. Each trial starts from a filled product state. For SOC, `plain` uses complex tensors and charge alone, `complex` adds the starting block parity, `real` adds the phase convention below and `odd` changes the parity. Other SOC layouts use the same real search and starting parity. For plain TB-DMFT the solver conserves both spin populations. The final comparison uses the reloaded state, original full Hamiltonian, correct site order and charge contraction. The solver's internal energy, variance and number diagnostics can differ at finite truncation. Inspect the exported tensor train first.
@@ -66,3 +72,9 @@ The last two numeric arguments are the bond dimension and maximum sweeps. Each t
 For real SOC the same phase i multiplies the two modes of orbital 1 and all its bath levels. Rotate the one-body matrix and flip the pair-hopping sign on edges incident to orbital 1. For real vectors only the real symmetric part contributes. Restore the phases in the exported state before evaluating the full complex Hamiltonian. This is a variational restriction. The imaginary residue is small but nonzero. Block parity is exact because a spin-flip term can transfer two electrons between blocks, never one. TeNPy encodes it as twice the spin projection modulo four at fixed total charge. Always compare competing parities before drawing a conclusion about the physical sector.
 
 The profile script reports entropy in nats at each cut and the sum of the squared Schmidt values after ranks 32 and 64. Those are the tails of the exported state. They cannot recover weight discarded when making that state. Do not interpret a shorter entropy profile as proof of lower energy or reduced wall time.
+
+### Memory and calibration
+
+The comparison driver skips TeNPy's optional second moment after export. For a wide operator the second moment can run out of memory even when the energy is cheap. The TeNPy test script still computes it by default. Keep the energy, sector and sampling checks. If giving a timing, say whether it includes the second moment.
+
+For exact calibration rows this research branch reuses the [research-stable combined-energy check](https://github.com/jjoshua2/verifier/blob/9d3ac1701450cee06016a8e7cb9c863ca7537dc0/qrec_verify/instance.py). A 4×4 J1J2 state previously failed combine by two floating-point steps. The zero-error allowance is 16 steps, covered by a boundary regression in `tests/test_mps.py`. Exact targets remain ineligible for a record. No impurity reference in this experiment is an exact row.

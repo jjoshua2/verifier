@@ -29,7 +29,8 @@ sys.path.insert(0, str(ROOT))
 def run(inst: dict, chi: int = 400, sweeps: int = 20, hyb: str = "plain", log=print, par: dict | None = None,
         n_el: int | None = None, roles: str = "forktps", return_objects: bool = False,
         save_mps: str | None = None, real_soc: bool = False,
-        block_parity: bool = False, opposite: bool = False, layout: str = "original") -> dict:
+        block_parity: bool = False, opposite: bool = False, layout: str = "original",
+        compute_variance: bool = True) -> dict:
     """DMRG of the instance's impurity Hamiltonian built in TeNPy (or of `par`, e.g. a truncated bath, with the
     instance's electron number, or n_el). roles: 'forktps' (forkTPS's Kanamori roles with spin-orbit coupling, the
     default) or 'blocks' (ud_1 = up, ud_0 = down for every orbital: v1.9's refused construction)."""
@@ -190,7 +191,7 @@ def run(inst: dict, chi: int = 400, sweeps: int = 20, hyb: str = "plain", log=pr
         write_tenpy(save_mps, psi, perm, energy=E, instance_id=inst["instance_id"],
                     producer=f"TeNPy DMRG chi{chi}, {sweeps} sweeps, xcheck_impurity_tenpy.py")
         log(json.dumps({"instance": inst["instance_id"], "stage": "mps written", "path": save_mps}))
-    H2 = model.H_MPO.variance(psi) if hasattr(model.H_MPO, "variance") else None
+    H2 = model.H_MPO.variance(psi) if compute_variance and hasattr(model.H_MPO, "variance") else None
     out = {"instance": inst["instance_id"], "energy": E, "chi": chi, "variance": None if H2 is None else float(np.real(H2)),
            "N": float(np.sum(psi.expectation_value("Ntot"))), "Sz": float(np.real(np.sum(psi.expectation_value("Sz")))),
            "hyb": hyb, "roles": roles if par["soc"] else "spin", "wall_s": time.perf_counter() - t0,

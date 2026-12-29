@@ -27,7 +27,7 @@ def run(nb, chi, sweeps, kind, soc):
     if any(Path(name + ext).exists() for ext in ('.json','.h5')):
         raise FileExistsError(name)
     np.random.seed(7290)
-    X.run(inst,chi,sweeps,save_mps=name+'.h5',**kwargs)
+    X.run(inst,chi,sweeps,save_mps=name+'.h5',compute_variance=False,**kwargs)
     m = M.load(name+'.h5',inst)
     h = M.build_mpo(inst,m.order)
     c = B.contract(B.Plan(m.tensor,m.n_sites,h.W,m.basis))
