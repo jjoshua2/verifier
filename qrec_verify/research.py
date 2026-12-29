@@ -72,10 +72,11 @@ def provenance(inst, args):
             meta["impurity_mps"] = "endpoint-v1"
             meta["variance"] = getattr(args, "variance", "auto")
         return dict(meta, checkpoint_sha256=file_digest(args.mps))
-    if getattr(args, "heg_workers", None) is not None:
-        meta["heg_workers"] = args.heg_workers
-    if getattr(args, "heg_kernel", False):
-        meta["heg_kernel"] = True
+    # --plain: no speed-up at all. Otherwise the run picks, and the card says which it used (card["speedups"]).
+    if getattr(args, "plain", False):
+        meta["speedups"] = "off"
+    elif hasattr(args, "plain") and inst["model"] in I.HEG_MODELS:
+        meta.update(speedups="auto", heg_workers=getattr(args, "heg_workers", None) or "auto")
     if getattr(args, "spin_guide", None) is not None:
         meta["spin_guide_sha256"] = file_digest(args.spin_guide)
     if getattr(args, "spin_compact", False):
@@ -338,15 +339,29 @@ def valid_guide_report(inst, card, meta):
 
 def accelerated(card):
     """Did a compiled kernel take part? Such a card is never standard evidence."""
-    meta = card.get("research")
-    return bool("heg_kernel" in card or (isinstance(meta, dict) and meta.get("heg_kernel")))
+    used = card.get("speedups")
+    used = used.get("heg_kernel") if isinstance(used, dict) else None
+    return bool("heg_kernel" in card or (isinstance(used, dict) and used.get("used")))
+
+
+def speedup_problem(inst, c):
+    """The card must say which speed-ups its run used, in agreement with its plan."""
+    plan, used = (c.get("research") or {}).get("speedups"), c.get("speedups")
+    if plan != "auto":
+        return None if used is None and not accelerated(c) and plan in (None, "off") else "speed-ups outside the plan"
+    k = used.get("heg_kernel") if isinstance(used, dict) else None
+    if (inst["model"] not in I.HEG_MODELS or not isinstance(k, dict) or type(k.get("used")) is not bool
+            or k["used"] != ("heg_kernel" in c) or not (k["used"] or (isinstance(k.get("why_not"), str) and k["why_not"]))
+            or used.get("heg_workers") != c.get("heg_workers")):
+        return "missing or inconsistent record of the speed-ups"
+    return None
 
 
 def kernel_problem(inst, c):
     """The comparison with the packaged state must be on the card, complete and passed."""
     k = c.get("heg_kernel")
     check = k.get("check") if isinstance(k, dict) else None
-    if (inst["model"] not in I.HEG_MODELS or (c.get("research") or {}).get("heg_kernel") is not True
+    if (inst["model"] not in I.HEG_MODELS or (c.get("research") or {}).get("speedups") != "auto"
             or not isinstance(check, dict) or not all(isinstance(k.get(x), str) and k[x] for x in ("name", "form", "sources_sha256"))):
         return "missing or malformed kernel record"
     rows, worst = check.get("rows"), check.get("worst")
@@ -380,11 +395,13 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
             "different or missing verifier version or source")
     require(bool(meta.get("dependencies")), "missing dependency versions")
     if "heg_workers" in meta or "heg_workers" in c:
-        count = meta.get("heg_workers")
+        count, used = meta.get("heg_workers"), c.get("heg_workers")
         require(inst["model"] in I.HEG_MODELS and c.get("kind") != "mps"
-                and type(count) is int and count > 0
-                and type(c.get("heg_workers")) is int and c["heg_workers"] == count,
+                and (count == "auto" or (type(count) is int and count > 0))
+                and type(used) is int and used > 0 and (count == "auto" or used == count or accelerated(c)),
                 "invalid or missing HEG worker count")
+    problem = speedup_problem(inst, c)
+    require(problem is None, problem)
     groups = c.get("kernel_checks")
     compact_checks = isinstance(groups, list) and any(
         isinstance(g, dict) and "control_check" in g for g in groups)

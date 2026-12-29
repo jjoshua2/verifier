@@ -229,15 +229,60 @@ def test_every_fault_is_seen(fault, names, small):
     assert not names or check.problem.split(" differs from the packaged state")[0] in names
 
 
-@needs_kernel
-@pytest.mark.parametrize("fault,stage", [("phase", "start"), ("late", "sampling")])
-def test_a_wrong_kernel_stops_the_run(fault, stage, small):
+def same_run(a, b, *leave):
+    """Two scorecards of the same samples, energies and gates"""
+    leave = {"wall_s", "speedups", "heg_workers", "timing", *leave}
+    assert a.keys() - leave == b.keys() - leave
+    assert a["energy_total"] == b["energy_total"] and a["sigma_total"] == b["sigma_total"] and a["n_samples"] == b["n_samples"]
+    assert [(g["name"], g.get("status"), g.get("pass"), g.get("value")) for g in a["gates"] + a["physics_gates"]] == [
+        (g["name"], g.get("status"), g.get("pass"), g.get("value")) for g in b["gates"] + b["physics_gates"]]
+
+
+@pytest.fixture(scope="module")
+def plain_card(small):
     inst, st = small[:2]
-    r = C.collect(st.model, st.variables, C.cell_from_instance(inst), seed=1, n_chains=16, n_burn=50, thin=5, block=8,
-                  method="revrev", min_samples=128, max_seconds=600, log=lambda *_: None,
-                  kernel=Wrong(HK.select(inst, st.variables), fault))
-    assert r["incomplete"] and r["stop"] == "kernel_mismatch" and r["failed_stage"] == stage
-    assert not r["kernel_check"]["pass"] and "differs from the packaged state" in r["kernel_check"]["problem"]
+    return C.evaluate(inst, st.model, st.variables, seed=1, log=lambda *_: None, **SHORT)
+
+
+SHORT = dict(min_samples=2048, max_hours=1, n_burn=60, burn_paths=0, thin=5, block=8, chunk=64, method="revrev")
+
+
+@needs_kernel
+@pytest.mark.parametrize("fault,when", [("phase", "start"), ("late", "sampling")])
+def test_a_wrong_kernel_leaves_the_ordinary_run(fault, when, small, plain_card):
+    """Whenever the kernel is dropped, the run is the ordinary one with this seed, and the card says why."""
+    inst, st = small[:2]
+    said = []
+    c = C.evaluate(inst, st.model, st.variables, seed=1, log=said.append, kernel=Wrong(HK.select(inst, st.variables), fault), **SHORT)
+    same_run(c, plain_card)
+    k = c["speedups"]["heg_kernel"]
+    assert not k["used"] and "differs from the packaged state" in k["why_not"] and (when == "start") == ("seen after" not in k["why_not"])
+    assert "heg_kernel" not in c and not R.accelerated(c) and any(k["why_not"] in line for line in said)
+
+
+def test_a_state_without_a_kernel_runs_as_ever(tmp_path):
+    inst, model = instance("HEG2D", 5, 0, 10), None
+    model = C.slater_model(C.cell_from_instance(inst))
+    said = []
+    auto = C.evaluate(inst, model, {}, seed=2, kernel="auto", heg_workers="auto", log=said.append, **SHORT)
+    same_run(auto, C.evaluate(inst, model, {}, seed=2, log=lambda *_: None, **SHORT))
+    assert not auto["speedups"]["heg_kernel"]["used"] and auto["speedups"]["heg_kernel"]["why_not"]
+    assert auto["speedups"]["heg_workers"] == auto["heg_workers"] >= 1 and any("no compiled kernel" in line for line in said)
+
+
+def test_automatic_choice_gives_its_reason(small, monkeypatch):
+    import jax
+    inst, st = small[:2]
+    assert HK.automatic(inst, st.variables)[1].startswith("with 14 electrons")
+    monkeypatch.setattr(HK, "FEWEST", 14)
+    assert "redraw" in HK.automatic(inst, st.variables, True)[1]
+    if HK.available() is None:
+        assert HK.automatic(inst, st.variables)[0].name == "pair2d"
+    monkeypatch.setattr(HK, "available", lambda: "no such CPU")
+    monkeypatch.setattr(HK, "_built", {})
+    assert HK.automatic(inst, st.variables) == (None, "no such CPU")
+    monkeypatch.setattr(jax, "default_backend", lambda: "gpu")
+    assert "gpu" in HK.automatic(inst, st.variables)[1]
 
 
 @needs_kernel
@@ -289,7 +334,8 @@ def test_card_is_labelled_accelerated(second, tmp_path):
     assert k["name"] == kernel.name and k["sources_sha256"] == HK.digest(kernel.sources) and "verifier_commit" in k
     assert k["form"] == kernel.form and k["check"]["pass"] and k["check"]["rows"]["recorded_t_lap"] > 0
     assert next(g for g in c["physics_gates"] if g["name"] == "heg_kernel")["pass"]
-    R.stamp(inst, c, {"heg_kernel": True})
+    assert c["speedups"] == {"heg_kernel": {"used": True, "why_not": None}, "heg_workers": 1}
+    R.stamp(inst, c, {"speedups": "auto"})
     assert c["evidence"] == "screen"            # 4,096 samples are no full budget
 
 
@@ -342,7 +388,8 @@ def accelerated_cards():
                             variant=variant))
         c["heg_kernel"] = copy.deepcopy(record)
         c["physics_gates"].append({"name": "heg_kernel", "pass": True})
-        R.stamp(inst, c, dict(c["research"], heg_kernel=True))
+        c.update(heg_workers=1, speedups={"heg_kernel": {"used": True, "why_not": None}, "heg_workers": 1})
+        R.stamp(inst, c, dict(c["research"], speedups="auto", heg_workers="auto"))
         out.append(c)
     return inst, out
 
@@ -357,8 +404,37 @@ def test_accelerated_pair_has_its_own_verdict():
     assert any("accelerated HEG" in e for e in R.audit(inst, a, b))      # never a standard pair
     standard = card(inst, dict(energy_per_site=-0.1, sigma_per_site=.01, status="warn", seed=7, qualified=True, state_hash="x",
                                variant="second"))
-    mixed = combine(inst, a, standard)
-    assert not mixed["verified"] and "accelerated_pair" not in mixed
+    mixed = combine(inst, a, standard)                      # another plan (--plain)
+    assert not mixed["verified"] and not mixed["accelerated_pair"]
+
+
+def fallen_back(c):
+    c = copy.deepcopy(c)
+    del c["heg_kernel"]
+    c["physics_gates"] = [g for g in c["physics_gates"] if g["name"] != "heg_kernel"]
+    c.update(heg_workers=4, speedups={"heg_kernel": {"used": False, "why_not": "r"}, "heg_workers": 4}, evidence="research")
+    return c
+
+
+def test_a_run_that_fell_back_still_makes_a_pair():
+    from op_verify import combine
+    inst, (a, b) = accelerated_cards()
+    one = combine(inst, a, fallen_back(b))
+    assert one["accelerated_pair"] and one["heg_kernel"]["name"] == "pair2d" and not one["verified"], one["problems"]
+    both = combine(inst, fallen_back(a), fallen_back(b))
+    assert both["verified"] and "accelerated_pair" not in both and both["evidence"] == "research only", both["problems"]
+
+
+@pytest.mark.parametrize("change", [dict(heg_workers=2), dict(speedups=None), dict(evidence="accelerated"),
+                                    dict(speedups={"heg_kernel": {"used": False, "why_not": None}, "heg_workers": 4}),
+                                    dict(speedups={"heg_kernel": {"used": True, "why_not": None}, "heg_workers": 4})])
+def test_the_card_must_say_what_was_used(change):
+    inst, (a, b) = accelerated_cards()
+    c = fallen_back(b)
+    assert not R.audit_card(inst, c, "B", kernels=True)
+    assert R.audit_card(inst, dict(c, **change), "B", kernels=True)
+    c["research"] = dict(c["research"], speedups="off")
+    assert R.audit_card(inst, c, "B", kernels=True)
 
 
 @pytest.mark.parametrize("spoil", ["check", "row", "gate", "record", "other"])
@@ -379,13 +455,45 @@ def test_accelerated_pair_needs_the_comparison(spoil):
     assert not r["accelerated_pair"] and not r["verified"] and r["problems"]
 
 
-@pytest.mark.parametrize("upstream,model,more", [(True, "HEG3D", []), (False, "Hubbard", []), (False, "HEG2D", ["--heg-burnin-refresh"]),
-                                                 (False, "HEG2D", ["--heg-workers", "2"])])
-def test_pair_refuses_the_option_elsewhere(tmp_path, upstream, model, more):
+@pytest.mark.parametrize("more,plan,passed", [([], dict(speedups="auto", heg_workers="auto"), []),
+                                              (["--plain"], dict(speedups="off"), ["--plain"]),
+                                              (["--heg-workers", "3"], dict(speedups="auto", heg_workers=3), ["--heg-workers", "3"])])
+def test_pair_plans_the_speedups(tmp_path, monkeypatch, more, plan, passed):
+    import subprocess
+
+    import run_pair
+    path, code = tmp_path / "i.json", tmp_path / "s.py"
+    path.write_text(json.dumps(instance("HEG2D", 5, 5, 10)))
+    code.write_text("# test fixture")
+    seen = []
+    monkeypatch.setattr(subprocess, "call", lambda cmd, **k: seen.append(cmd) or -9)
+    assert run_pair.main(["--instance-file", str(path), "--state", f"jax:{code}:build", "--dir", str(tmp_path / "p"), *more]) == 1
+    meta = json.loads((tmp_path / "p" / "plan.json").read_text())["provenance"]
+    assert {k: meta[k] for k in ("speedups", "heg_workers") if k in meta} == plan
+    assert [w for w in seen[0] if w in ("--plain", "--heg-workers", "3")] == passed
+
+
+def test_plain_and_workers_exclude_each_other(tmp_path):
     import run_pair
     path = tmp_path / "i.json"
-    path.write_text(json.dumps(dict(model=model)))
+    path.write_text(json.dumps(dict(model="HEG2D")))
     with pytest.raises(SystemExit, match="2"):
-        run_pair.main(["--instance-file", str(path), "--state", "s", "--dir", str(tmp_path / "scores"), "--heg-kernel", *more],
-                      upstream=upstream)
-    assert not (tmp_path / "scores").exists()
+        run_pair.main(["--instance-file", str(path), "--state", "s", "--dir", str(tmp_path / "p"), "--plain", "--heg-workers", "2"])
+    assert not (tmp_path / "p").exists()
+
+
+def test_number_of_workers(small, monkeypatch):
+    """One worker a core, no more than the block holds, and fewer where memory is short"""
+    import os
+    inst, st, x, _, parts = small
+    n = x.shape[1]
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: set(range(6)), raising=False)
+    f, most = C.auto_workers(parts, 4, n, 4096)
+    assert 1 <= most <= 6 and C.auto_workers(parts, 4, n, 12)[1] <= 3 and C.auto_workers(parts, 4, n, 4) == (parts, 1)
+    for a, b in zip(f(x[:4]), parts(x[:4])):
+        np.testing.assert_array_equal(a, b)
+    f(x[:3])                                                # a last, shorter chunk
+    import re
+    real = re.search
+    monkeypatch.setattr(C.re, "search", lambda p, t: real(r"(\d+)", "1") if "MemAvailable" in p else real(p, t))
+    assert C.auto_workers(parts, 4, n, 4096)[1] == 1

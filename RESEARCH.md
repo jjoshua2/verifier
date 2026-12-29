@@ -5,41 +5,55 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
-## Compiled HEG kernels (opt-in, accelerated evidence)
+## Speed-ups are on by default
 
-`--heg-kernel` on `op_verify.py score` and `run_pair.py` evaluates the sampler's
-log|psi| and the recorded local energies of a covered state in C++. It is off by
-default. Without the flag nothing changes.
+`op_verify.py score` and `run_pair.py` use every speed-up that fits the run. There is
+nothing to ask for. Where one does not fit, the ordinary code runs, the log says why, and
+the card records it in `speedups` (a pair's summary lists both runs):
 
-```sh
-python run_pair.py --instance-file "$INSTANCE" --state jax:state.py:build \
-  --params params.npz --chunk-size 4 --heg-kernel --dir results/accelerated
+```json
+"speedups": {"heg_kernel": {"used": false, "why_not": "no compiled kernel covers this state (...)"}, "heg_workers": 4}
 ```
 
-Two state forms are covered, on the CPU, at the Gamma point. A state is recognised by
-its instance and by the names and shapes of its numbers. Anything else is refused
-before a move is made. No submitted code is loaded in the scorer for this.
+`--plain`, on both commands, turns all of them off: only the packaged state is evaluated,
+by one worker. Use it for a standard measurement of a state that a compiled kernel covers.
+The plan and the card then say `speedups: off`.
+
+For the electron gas these are the compiled kernels and the local-energy workers. Neither
+changes the sampling: the same seed visits the same configurations with and without them.
+
+### Compiled HEG kernels (accelerated evidence)
+
+A kernel evaluates the sampler's log|psi| and the recorded local energies of a covered
+state in C++.
 
 | Kernel | State form | Tested |
 |---|---|---|
 | `capped3d` | HEG3D, fcc cell: Slater-Jastrow-backflow with a capped three-electron term | both spins, one down spin, polarized |
 | `pair2d` | HEG2D, square cell, closed shells: iterated backflow, with or without spin waves, pair motion, lifts and their law. No crystals | one to three stages, each optional part, polarized |
 
+A state is recognised by its instance and by the names and shapes of its numbers. No
+submitted code is loaded in the scorer for this. The ordinary code runs if no kernel
+covers the state, off the Gamma point, on a GPU, with `--heg-burnin-refresh`, or on a
+machine without g++ or AVX-512. It also runs below 16 electrons: there it needs less than
+an hour a run (0.1 h for 10 electrons in 2D, 0.4 h for 14 in 3D, 1.8 h for 26 in 2D, 110 h
+for 184 in 3D), and its pair can be `verified`.
+
 **The protocol stays.** Both samplers, the step tuning, the warm-up, thinning, budget and
 gates are those of `continuum.py`. JAX draws the same proposals and uniform numbers from
-the same keys, so a run visits the same configurations as the ordinary run with this
-seed. The tests compare whole chains.
+the same keys. The tests compare whole chains.
 
-**The packaged state stays the reference.** Every gate still asks it. A run also compares
-the kernel with it, and a mismatch ends the run as `kernel_mismatch` or fails the gate
-`heg_kernel`:
+**The packaged state stays the reference.** Every gate still asks it, and a run compares
+the kernel with it:
 
 - before the first move: log|psi| and the phase of all chains, and the total energy
-  and both kinetic energies of two configurations;
+  and both kinetic energies of two configurations. If they differ the ordinary code
+  runs instead;
 - in every block: log|psi| and the phase of the samples of the repeat check, and in the
-  first block the energies of eight samples;
+  first block the energies of eight samples. If they differ, the samples are dropped and
+  the run starts again with the ordinary code and the same seed, in the time that is left;
 - at the end: the recorded kinetic energies of the 256 `kinetic_paths` samples against
-  automatic differentiation of the state.
+  automatic differentiation of the state. A difference here fails the gate `heg_kernel`.
 
 The limits are 1e-7 on log|psi| and the phase, and 1e-7 + 1e-7 |E| hartree on energies, as in
 `compare-evaluators`. One row in a hundred may differ in an energy by up to 1e-3: next
@@ -47,17 +61,24 @@ to a zero of a determinant both codes lose digits (`LOOSE` in `heg_kernels/__ini
 
 **The evidence is separate.** Cards say `evidence: accelerated` and hold the kernel's
 name, form, source hash, origin and verifier commit, and the comparison (`heg_kernel`).
-A pair gets `accelerated_pair`. It is never `verified` or `claim_ready`, and it can't be
-mixed with a standard card. The two runs share the energy code, so they check the
-sampling and not that code. The comparison above does that.
+A pair with a kernel in one or both runs gets `accelerated_pair`. It is never `verified`
+or `claim_ready`. The two runs share the energy code, so they check the
+sampling and not that code. The comparison above does that. A pair in which no kernel
+ran is an ordinary research pair.
 
 The second measurement ordinarily takes finite differences of psi. With a kernel both
 runs record its forward Laplacian. Finite differences of the packaged state are still taken
 on the 256 samples of `kinetic_paths`.
 
-The kernels need g++ and a CPU with AVX-512, and `capped3d` links the OpenBLAS in
-numpy's wheel. They are compiled in a private temporary directory at every start (4 and
-8 seconds). `--heg-workers` and `--heg-burnin-refresh` are refused beside them.
+`capped3d` links the OpenBLAS in numpy's wheel. The kernels are compiled in a private
+temporary directory at every start (4 and 8 seconds).
+
+### Local-energy workers
+
+The ordinary code works out several chunks of local energies at a time on the CPU: one per
+core, no more than a block holds, and no more than fit in 60 % of the free memory by XLA's
+own count for one chunk. `--heg-workers N` fixes the number. The energies are the same for
+every number. With a kernel there is one worker, since the kernel runs its own threads.
 
 ## Research-stable 2.8.0
 
@@ -236,9 +257,9 @@ The first estimator, burn and chain counts are unchanged.
 
 ## Research-stable 2.6.2
 
-For slow CPU measurements of exported HEG states, try `--heg-workers 4
---chunk-size 4` on a fresh run. Both `pair` and `score` accept the option.
-Start with one worker (the default) on a machine low on memory.
+For slow CPU measurements of exported HEG states, try `--chunk-size 4` on a fresh run.
+The number of workers is now chosen from the cores and the free memory
+(see Local-energy workers above). `--heg-workers N` on `pair` and `score` fixes it.
 Multiple workers need the CPU backend. Keep BLAS threads at one and
 benchmark on your hardware. The benefit depends on the state, chunk size,
 available cores and how much of the run is spent on local energies.

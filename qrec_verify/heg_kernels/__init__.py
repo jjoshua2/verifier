@@ -1,9 +1,10 @@
-"""Compiled CPU kernels for some electron-gas state forms, off unless asked for (score --heg-kernel).
+"""Compiled CPU kernels for some electron-gas state forms, used by default (score --plain turns them off).
 
 A kernel evaluates one state form in C++: log|psi|, its sign, the two parts of the kinetic energy and the Ewald energy.
 The sampler keeps its protocol and its random numbers: JAX draws the same proposals and uniform numbers from the same
 keys, only their evaluation is compiled. The packaged state stays the reference. It answers every gate, and
-continuum.collect and continuum.evaluate compare the kernel with it in every run (Check below) and fail on a mismatch.
+continuum.collect and continuum.evaluate compare the kernel with it in every run (Check below). Before the first move, or
+in a block, a mismatch makes the run go on with the ordinary code. In the closing gate it fails the run.
 The scorecard is labelled accelerated and never counts as a standard measurement.
 
 A state form is recognised by the names and shapes of its numbers and by its instance. Everything else is refused, and
@@ -31,6 +32,7 @@ START_RTOL = 1e-6           # the first configurations are uniform random: crowd
 # puts another term there). Both codes then lose digits in the kinetic energy. One row in a hundred, or a single one, may
 # differ by up to LOOSE * max(1, |reference|). kinetic_paths bounds the mean of the recorded energies separately.
 LOOSE, SPARE = 1e-3, 100
+FEWEST = 16         # electrons. Below, the ordinary code needs less than an hour a run and its pair can be verified
 CHECK_ROWS = dict(start=2, first=8)
 _built = {}
 
@@ -152,6 +154,22 @@ def select(inst: dict, variables) -> Kernel:
             return module.make(inst, p)
         why.append(f"{module.NAME}: {reason}")
     raise Unsupported("no compiled kernel covers this state (" + "; ".join(why) + ")")
+
+
+def automatic(inst: dict, variables, refresh_burnin=False):
+    """(kernel, None), or (None, why the ordinary code should run)"""
+    import jax
+    if jax.default_backend() != "cpu":
+        return None, f"the run is on a {jax.default_backend()}, the kernels are for the CPU"
+    n = int(inst["n_sites"])
+    if n < FEWEST:
+        return None, f"with {n} electrons the ordinary code is quick, and its pair can be verified"
+    if refresh_burnin:
+        return None, "the burn-in redraw has no compiled version"
+    try:
+        return select(inst, variables), None
+    except (Unsupported, RuntimeError, OSError) as exc:        # OSError: a compiled file that does not load here
+        return None, str(exc)
 
 
 def make_draws(n_chains, n, dim, moves):
