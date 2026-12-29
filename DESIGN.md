@@ -303,7 +303,7 @@ string; the scorer's version, `score`, `mps-score`, `combine` and their outputs 
 A term that grows with the square of the local density, such as a three-electron factor without a limit, can give a tight
 cluster a larger |psi|^2 than any ordinary configuration. The chains start from uniform positions and rarely meet it, and
 the compression maps shrink too many electrons at once. The first state of Open Problems #158 (HEG2D square_114, rs 50)
-passed all other gates that way.
+hid most of its weight that way.
 
 `qrec_verify/heg_crowding.py` runs after the measurement, on both samplers. 128 recorded samples each get one cluster of
 4 to N electrons, squeezed to 0.6, 0.4, 0.25 or 0.12 of its size. Each becomes a Metropolis chain in |psi|^2 with a step
@@ -327,7 +327,7 @@ no other region exists.
 ## Open: ways not closed yet
 
 - **Weight the compression maps do not reach** (v1.13 sees only what its maps reach). Continuous space: for the
-  electron gas the research fork starts chains in crowded configurations at the end of every score (below). A region
+  electron gas the research fork starts chains in crowded configurations at the end of every score (above). A region
   that no squeezed cluster leads to stays open, and so do hydrogen and quantum dots; a general check is tempering in
   \|psi\|^(2 beta), whose chains at beta near 0 cover the whole cell. Lattices: weight in configurations the moves
   rarely connect (fermions and t-J have no tempering in the first measurement); the compression gate's Markov test
