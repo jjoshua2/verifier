@@ -287,7 +287,7 @@ def main(argv=None):
             p.add_argument("--spin-chains", type=int,
                            help="diagnostic only: change chain count for --second on a spin lattice")
             p.add_argument("--heg-workers", type=int,
-                           help="concurrent HEG local-energy chunks on CPU (default one)")
+                           help="concurrent HEG CPU chunks for local energies or, with --heg-kernel, only the packaged kinetic checks (default one)")
             p.add_argument("--heg-kernel", action="store_true",
                            help="(opt-in HEG only) run the moves and local energies in a compiled CPU kernel if one covers the "
                                 "state, compared with the state in every run. The card is accelerated, not standard evidence")
@@ -563,8 +563,8 @@ def main(argv=None):
         ap.error("--heg-residuals is only supported for HEG2D and HEG3D")
     if a.heg_burnin_refresh and inst["model"] not in I.HEG_MODELS:
         ap.error("--heg-burnin-refresh is only supported for HEG2D and HEG3D")
-    if a.heg_kernel and (inst["model"] not in I.HEG_MODELS or a.heg_burnin_refresh or (a.heg_workers or 1) > 1):
-        ap.error("--heg-kernel needs HEG2D or HEG3D, without --heg-burnin-refresh or --heg-workers")
+    if a.heg_kernel and (inst["model"] not in I.HEG_MODELS or a.heg_burnin_refresh):
+        ap.error("--heg-kernel needs HEG2D or HEG3D, without --heg-burnin-refresh")
     from qrec_verify import progress
     meta = R.provenance(inst, a)
     watch = None

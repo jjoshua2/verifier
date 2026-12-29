@@ -918,6 +918,13 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     from .molecule import kinetic_methods, _METHOD_NAMES
     cell = cell_from_instance(inst)
     cfg = dict(HEG, **overrides)
+    workers = cfg.get("heg_workers", 1)
+    if kernel is not None:
+        import jax
+        if type(workers) is not int or workers < 1:
+            raise ValueError("expected a positive number of HEG workers")
+        if workers > 1 and jax.default_backend() != "cpu":
+            raise ValueError("multiple HEG workers require the CPU backend")
     cfg["thin"] = max(cfg["thin"], cell.n)
     cfg["n_burn"] = max(cfg["n_burn"], 20 * cell.n)
     method = method or kinetic_methods(model, second)[0]
@@ -940,13 +947,16 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                   thin=cfg["thin"], block=cfg["block"], min_samples=budget, max_seconds=max_hours * 3600,
                   method=method, target_acc=cfg["target_acc"], log=log, moves=moves, chunk=chunk,
                   burn_paths=cfg["burn_paths"], refresh_burnin=refresh_burnin, band_probe=band_probe,
-                  heg_workers=cfg.get("heg_workers", 1), kernel=kernel)
+                  # A compiled kernel owns mutable state and already uses OpenMP.
+                  heg_workers=1 if kernel is not None else workers, kernel=kernel)
     accelerated = {}
     if kernel is not None:
         from . import research as R
         accelerated = {"evidence": "accelerated", "evaluator": f"compiled kernel {kernel.name}",
                        "heg_kernel": dict(kernel.describe(), verifier_commit=R.revision())}
         desc += f", log|psi| and local energy by the compiled kernel {kernel.name}"
+        if workers > 1:
+            accelerated["heg_kernel"]["kinetic_path_workers"] = workers
     if ser.get("incomplete"):
         if kernel is not None:
             accelerated["heg_kernel"]["check"] = ser.pop("kernel_check")
@@ -965,7 +975,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                             spread_pick(ser["compression_samples"], KINETIC_PATHS_SAMPLES), methods,
                             chunk=min(chunk, 64), sigma=card["sigma_total"],
                             primary=ser["energy_fn"] if getattr(model, "exported", False) else None,
-                            recorded=spread_pick(ser["compression_t_lap"], KINETIC_PATHS_SAMPLES)[:, 0], capture=captured),
+                            recorded=spread_pick(ser["compression_t_lap"], KINETIC_PATHS_SAMPLES)[:, 0], capture=captured,
+                            workers=workers if kernel is not None else 1),
               kinetic_estimators_gate(ser["t_lap"], ser["t_grad"]),
               *continuity_gates(ser["logpsi"], ser["gate_samples"], cell.n, cell.dim, heg_path_vector(cell),
                                 length=spacing(cell), seed=seed, what=" along a cell diagonal"),

@@ -57,7 +57,15 @@ on the 256 samples of `kinetic_paths`.
 
 The kernels need g++ and a CPU with AVX-512, and `capped3d` links the OpenBLAS in
 numpy's wheel. They are compiled in a private temporary directory at every start (4 and
-8 seconds). `--heg-workers` and `--heg-burnin-refresh` are refused beside them.
+8 seconds). The kernels still refuse `--heg-burnin-refresh`.
+
+With `--heg-kernel`, CPU `--heg-workers` applies only to the two packaged calculations
+of the closing kinetic check. The compiled sampler and energy calls use OpenMP and
+are never run concurrently by Python. The default is one worker. For large states try
+`--heg-kernel --heg-workers 4 --chunk-size 1` on a test fixture first. Keep identical
+chunk sizes for comparisons. Each worker needs memory for a full chunk. Both methods
+still check every selected row in order. Without a kernel the option continues to
+control just the local-energy batches. See the [CPU replay](experiments/heg_replay/closing-workers.md).
 
 ## Research-stable 2.8.0
 
