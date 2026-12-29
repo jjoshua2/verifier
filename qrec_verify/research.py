@@ -30,6 +30,7 @@ def file_digest(path):
 def source_digest():
     h = hashlib.sha256()
     files = [ROOT / "op_verify.py", ROOT / "qrec_verify/guide.cpp"]
+    files.extend(sorted(p for p in (ROOT / "qrec_verify/heg_kernels").rglob("*") if p.suffix in (".cpp", ".hpp")))
     for directory in ("qrec_verify", "adapters"):
         files.extend(sorted((ROOT / directory).rglob("*.py")))
     for path in files:
@@ -73,6 +74,8 @@ def provenance(inst, args):
         return dict(meta, checkpoint_sha256=file_digest(args.mps))
     if getattr(args, "heg_workers", None) is not None:
         meta["heg_workers"] = args.heg_workers
+    if getattr(args, "heg_kernel", False):
+        meta["heg_kernel"] = True
     if getattr(args, "spin_guide", None) is not None:
         meta["spin_guide_sha256"] = file_digest(args.spin_guide)
     if getattr(args, "spin_compact", False):
@@ -188,7 +191,7 @@ def stamp(inst, card, meta):
                 and w["sweeps"] >= SC.SPIN["n_burn"] and w.get("ordinary_extra") == EXTRA
                 and card.get("n_burn") == w["sweeps"] + EXTRA)
     card.update(verifier=VERSION, research=meta, full_budget=full,
-                evidence="research" if full else "screen")
+                evidence="screen" if not full else "accelerated" if accelerated(card) else "research")
 
 
 def finite_number(value):
@@ -333,8 +336,35 @@ def valid_guide_report(inst, card, meta):
                     for k in ("max_final_error", "repeat_max")))
 
 
-def audit_card(inst, c, tag, *, digest=None):
-    """Check the evidence from a single research measurement independently."""
+def accelerated(card):
+    """Did a compiled kernel take part? Such a card is never standard evidence."""
+    meta = card.get("research")
+    return bool("heg_kernel" in card or (isinstance(meta, dict) and meta.get("heg_kernel")))
+
+
+def kernel_problem(inst, c):
+    """The comparison with the packaged state must be on the card, complete and passed."""
+    k = c.get("heg_kernel")
+    check = k.get("check") if isinstance(k, dict) else None
+    if (inst["model"] not in I.HEG_MODELS or (c.get("research") or {}).get("heg_kernel") is not True
+            or not isinstance(check, dict) or not all(isinstance(k.get(x), str) and k[x] for x in ("name", "form", "sources_sha256"))):
+        return "missing or malformed kernel record"
+    rows, worst = check.get("rows"), check.get("worst")
+    names = {"log_abs", "phase", "energy", "t_lap", "t_grad", "recorded_t_lap"}
+    if (check.get("pass") is not True or not isinstance(rows, dict) or not isinstance(worst, dict)
+            or set(rows) != names or set(worst) != names or not all(type(n) is int and n > 0 for n in rows.values())
+            or not all(finite_number(w) and w >= 0 for w in worst.values())):
+        return "missing, incomplete or failed comparison with the packaged state"
+    gates = c.get("physics_gates")
+    if not isinstance(gates, list) or not any(isinstance(g, dict) and g.get("name") == "heg_kernel" and g.get("pass") is True
+                                              for g in gates):
+        return "missing or failed kernel gate"
+    return None
+
+
+def audit_card(inst, c, tag, *, digest=None, kernels=False):
+    """Check the evidence from a single research measurement independently. kernels: judge an accelerated card
+    by everything else. The caller must keep its verdict apart from the standard one."""
     errors = []
     digest = digest or source_digest()
 
@@ -387,7 +417,9 @@ def audit_card(inst, c, tag, *, digest=None):
     require(isinstance(c.get("state_hash"), str) and c.get("state_hash"), "missing state hash")
     require(type(c.get("seed")) is int and 0 <= c["seed"] < 2**32, "missing or invalid seed")
     require(c.get("qualified") is True and c.get("status") in ("pass", "warn"), "unqualified score")
-    require(c.get("full_budget") is True and c.get("evidence") == "research" and full_budget(inst, c),
+    kernels = kernels and accelerated(c)
+    require(c.get("full_budget") is True and full_budget(inst, c)
+            and c.get("evidence") == ("accelerated" if kernels else "research"),
             "full budget not established")
     if c.get("kind") == "mps":
         require(c.get("state_hash") == meta.get("checkpoint_sha256"), "MPS checksum mismatch")
@@ -403,8 +435,11 @@ def audit_card(inst, c, tag, *, digest=None):
         require(c.get("variant") in ("first", "second"), "unknown sampler")
         # Q-04's accelerated cards carry the original scorer's name. Prefer
         # the stronger evidence in those cards over a version label.
-        if inst["model"] in I.HEG_MODELS:
-            require("C++ kernel" not in str(c.get("evaluator", "")) and
+        if kernels:
+            problem = kernel_problem(inst, c)
+            require(problem is None, problem)
+        elif inst["model"] in I.HEG_MODELS:
+            require(not accelerated(c) and "C++ kernel" not in str(c.get("evaluator", "")) and
                     "compression_kernel" not in c and "kernel_check" not in c,
                     "accelerated HEG card, keep separate from standard pairs")
         require(c.get("n_chains") in standard_chains(inst, c.get("variant")) and meta.get("spin_chains") is None,
@@ -433,10 +468,14 @@ def audit_card(inst, c, tag, *, digest=None):
     return errors
 
 
-def audit(inst, a, b):
+def audit(inst, a, b, *, kernels=False):
     """Check both cards before a research verdict."""
     digest = source_digest()
-    errors = audit_card(inst, a, "A", digest=digest) + audit_card(inst, b, "B", digest=digest)
+    errors = (audit_card(inst, a, "A", digest=digest, kernels=kernels)
+              + audit_card(inst, b, "B", digest=digest, kernels=kernels))
+    if kernels and any(a["heg_kernel"].get(k) != b["heg_kernel"].get(k) for k in ("name", "form", "sources_sha256")
+                       if isinstance(a.get("heg_kernel"), dict) and isinstance(b.get("heg_kernel"), dict)):
+        errors.append("different kernels")
     if a.get("kind") != b.get("kind"):
         errors.append("mixed measurement types")
     elif a.get("kind") != "mps" and (a.get("variant"), b.get("variant")) not in (

@@ -129,9 +129,14 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
     variants = [c.get("variant") or "first" for c in (a, b)]
     out["variants"] = variants
     out["second_sampler"] = variants in (["first", "second"], ["second", "first"])
-    problems = R.audit(inst, a, b)
-    out.update(evidence="research only", research=a.get("research"), problems=problems,
-               verified=False, claim_ready=False, new_record=False)
+    accelerated = [R.accelerated(c) for c in (a, b)]
+    problems = R.audit(inst, a, b, kernels=all(accelerated))
+    out.update(evidence="accelerated" if any(accelerated) else "research only", research=a.get("research"),
+               problems=problems, verified=False, claim_ready=False, new_record=False)
+    if all(accelerated):
+        kernel = a.get("heg_kernel") if isinstance(a.get("heg_kernel"), dict) else {}
+        out.update(accelerated_pair=False,
+                   heg_kernel={k: kernel.get(k) for k in ("name", "form", "sources_sha256", "verifier_commit")})
     out["unreliable_sigma_seeds"] = [c.get("seed") for c in (a, b) if R.unreliable_sigma(c)]
     if any(R.spin_screen(c) for c in (a, b)):
         problems.append("spin screens cannot contribute to a pair")
@@ -199,6 +204,11 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
         out["first_state_candidate"] = False
     if problems and out["new_record"]:
         out["new_record"] = False          # a flagged entry is listed, never marked
+    if all(accelerated):
+        # A verdict of its own: everything a pair needs, with the kernel's code in place of the state's in the
+        # sampler and the recorded energies. Never a verified pair, a claim or a record.
+        out.update(accelerated_pair=not problems, verified=False, claim_ready=False, new_record=False)
+        out.pop("first_state_candidate", None)
     return out
 
 
@@ -278,6 +288,9 @@ def main(argv=None):
                            help="diagnostic only: change chain count for --second on a spin lattice")
             p.add_argument("--heg-workers", type=int,
                            help="concurrent HEG local-energy chunks on CPU (default one)")
+            p.add_argument("--heg-kernel", action="store_true",
+                           help="(opt-in HEG only) run the moves and local energies in a compiled CPU kernel if one covers the "
+                                "state, compared with the state in every run. The card is accelerated, not standard evidence")
             p.add_argument("--heg-residuals", action="store_true",
                            help="report held-out HEG local-energy residuals, diagnostic only")
             p.add_argument("--heg-burnin-refresh", action="store_true",
@@ -351,7 +364,7 @@ def main(argv=None):
         if a.out:
             pathlib.Path(a.out).write_text(txt)
         print(txt)
-        return 0 if r["verified"] else 1
+        return 0 if r["verified"] or r.get("accelerated_pair") else 1
 
     if a.cmd == "mps-score":
         from qrec_verify import mps as MPS
@@ -550,6 +563,8 @@ def main(argv=None):
         ap.error("--heg-residuals is only supported for HEG2D and HEG3D")
     if a.heg_burnin_refresh and inst["model"] not in I.HEG_MODELS:
         ap.error("--heg-burnin-refresh is only supported for HEG2D and HEG3D")
+    if a.heg_kernel and (inst["model"] not in I.HEG_MODELS or a.heg_burnin_refresh or (a.heg_workers or 1) > 1):
+        ap.error("--heg-kernel needs HEG2D or HEG3D, without --heg-burnin-refresh or --heg-workers")
     from qrec_verify import progress
     meta = R.provenance(inst, a)
     watch = None
@@ -581,11 +596,20 @@ def main(argv=None):
     if EX.continuous(inst):
         ev, unit = ((CT.evaluate, "E/electron") if inst["model"] in I.HEG_MODELS else
                     (QD.evaluate, "E (total)") if inst["model"] == "QDot2D" else (MOL.evaluate, "E/atom"))
+        compiled = None
+        if a.heg_kernel:
+            from qrec_verify import heg_kernels as HK
+            try:
+                compiled = HK.select(inst, variables)
+            except HK.Unsupported as exc:
+                st.close()
+                ap.error(f"--heg-kernel: {exc}. Nothing was run.")
         card = ev(inst, model, variables, seed=a.seed, max_hours=a.max_hours,
                   min_samples=a.min_samples, state_id=str(pathlib.Path(a.params or a.state)), second=a.second,
                   chunk=a.chunk_size or 64,    # (v1.14.2) --chunk-size bounds the local-energy batches here too
                   **({"heg_workers": a.heg_workers} if a.heg_workers is not None else {}),
                   **({"heg_residuals": True} if a.heg_residuals else {}),
+                  **({"kernel": compiled} if compiled is not None else {}),
                   **({"refresh_burnin": True} if a.heg_burnin_refresh else {}))
         card["seed"] = a.seed
         R.stamp(inst, card, meta)

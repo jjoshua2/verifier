@@ -1,0 +1,350 @@
+"""Compiled HEG kernels: every state form against the packaged state, the same chains in both samplers, refusals, evidence."""
+import copy
+import importlib.util
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from qrec_verify import continuum as C, external as EX, heg_kernels as HK, research as R
+from research_cards import card
+
+DATA = Path(__file__).parent / "data" / "heg_kernels"
+needs_kernel = pytest.mark.skipif(HK.available() is not None, reason=str(HK.available()))
+
+
+def instance(model, nu, nd, rs):
+    lattice = "fcc" if model == "HEG3D" else "square"
+    return dict(instance_id=f"{model}/{lattice}_{nu + nd}_P_{nu}_{nd}_{rs}", model=model, lattice=lattice, boundary="P",
+                n_sites=nu + nd, params=dict(N_up=nu, N_dn=nd, rs=rs, twist="Gamma"), rows=[])
+
+
+def capped3d(nu, nd, seed=0):
+    r = np.random.default_rng(seed)
+    waves = np.array([(0, 0, 1), (0, 1, 0), (1, 0, 0), (1, 1, 1), (0, 1, 1), (1, 0, 1)], float)
+    lc = 0.4 * (nu + nd) ** (1 / 3) * 10
+    a = r.normal(size=(8, 8)) * 1e-4
+    p = dict(u_same=r.normal(size=9) * 0.3, u_opp=r.normal(size=9) * 0.3, pc=r.normal(size=8) * 0.01,
+             ps=r.normal(size=8) * 0.01 * bool(nd), eta_same=r.normal(size=8) * 0.1, eta_opp=r.normal(size=8) * 0.1,
+             T=a + a.T, cap=np.array(2.0), m_up=waves[:(nu - 1) // 2], m_dn=waves[:max(nd - 1, 0) // 2])
+    p["u_same"][:2] = 1, 3 - lc / 4
+    p["u_opp"][:2] = 1, 3 - lc / 2
+    return p
+
+
+def pair2d(nu, nd, parts=(), layers=2, seed=0):
+    r = np.random.default_rng(seed)
+    K, As, Av, At, Mv, Mt, Mx, H, w = 6, 3, 4, 2, 3, 2, 2, 5, 3
+    p = dict(u=r.normal(size=(2, K)) * 0.05, pw=r.normal(size=w) * 0.05, pwb=r.normal(size=w) * 0.02)
+    for i in range(layers):
+        nin = As + Mv + Mt + Mx + (H if i else 0)
+        for k, s, a in (("ws", (2, K, As), .3), ("wv", (2, K, Av), .3), ("wt", (2, K, At), .3), ("eta", (2, K), .02),
+                        ("P", (Mv, Av), .5), ("Q", (Mv, Av), .5), ("Pt", (Mt, At), .5), ("Qt", (Mt, At), .5),
+                        ("X1", (Mx, Av), .5), ("X2", (Mx, Av), .5), ("X3", (Mx, At), .5), ("W", (H, nin), .2),
+                        ("b", (H,), .5), ("uh", (H,), .05), ("cv", (Av, H), .02), ("ct", (Av, At), .02)):
+            p[f"{k}{i}"] = r.normal(size=s) * a
+        if i:
+            p[f"u{i}"] = r.normal(size=(2, K)) * 0.05
+    if "spin" in parts:
+        p.update(sw=r.normal(size=w) * 0.05, swb=r.normal(size=w) * 0.02)
+    if "pair" in parts:
+        p.update({k: r.normal(size=K) * 0.02 for k in ("f0", "f2", "e0", "e2")})
+    if "lifts" in parts:
+        p["cl"] = r.normal(size=7) * 0.02
+    if "law" in parts:
+        p["cq"] = r.normal(size=(3, 4)) * 0.1
+    return p
+
+
+FORMS = {
+    "capped3d-both-spins": ("HEG3D", 7, 5, capped3d),
+    "capped3d-one-down": ("HEG3D", 9, 1, capped3d),
+    "capped3d-polarized": ("HEG3D", 13, 0, capped3d),
+    "pair2d-backflow": ("HEG2D", 5, 5, lambda u, d: pair2d(u, d)),
+    "pair2d-one-stage": ("HEG2D", 9, 5, lambda u, d: pair2d(u, d, layers=1)),
+    "pair2d-polarized": ("HEG2D", 9, 0, lambda u, d: pair2d(u, d, layers=3)),
+    "pair2d-spin-waves": ("HEG2D", 9, 5, lambda u, d: pair2d(u, d, ("spin",))),
+    "pair2d-pair-motion": ("HEG2D", 5, 5, lambda u, d: pair2d(u, d, ("pair",))),
+    "pair2d-lifts": ("HEG2D", 5, 5, lambda u, d: pair2d(u, d, ("pair", "lifts"))),
+    "pair2d-lifts-unequal": ("HEG2D", 9, 5, lambda u, d: pair2d(u, d, ("spin", "pair", "lifts"))),
+    "pair2d-law": ("HEG2D", 5, 5, lambda u, d: pair2d(u, d, ("pair", "law"))),
+    "pair2d-everything": ("HEG2D", 9, 5, lambda u, d: pair2d(u, d, ("spin", "pair", "lifts", "law"), layers=3)),
+}
+
+
+def state(form, tmp_path, isolated=False):
+    import jax
+    jax.config.update("jax_enable_x64", True)
+    model, nu, nd, make = FORMS[form]
+    inst, p = instance(model, nu, nd, 10), make(nu, nd)
+    source = DATA / (form.split("-")[0] + "_state.py")
+    if isolated:                                # as op_verify.py loads a submitted state
+        np.savez(tmp_path / "params.npz", **p)
+        return inst, EX.load_state(f"jax:{source}:build", str(tmp_path / "params.npz"), inst)
+    spec = importlib.util.spec_from_file_location(source.stem, source)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    f = module.build(inst)
+    return inst, SimpleNamespace(model=SimpleNamespace(apply=lambda v, x: f(v, x)), variables=p)
+
+
+@needs_kernel
+@pytest.mark.parametrize("form", FORMS)
+def test_kernel_equals_the_packaged_state(form, tmp_path):
+    import jax
+    import jax.numpy as jnp
+    inst, st = state(form, tmp_path)
+    k = HK.select(inst, st.variables)
+    assert k.name == form.split("-")[0]
+    cell = C.cell_from_instance(inst)
+    x = (np.random.default_rng(3).uniform(size=(40, cell.n, cell.dim)) @ cell.A).reshape(40, -1)
+    f = jax.jit(C.logpsi_fn(st.model, st.variables))
+    parts = jax.jit(C.local_energy_parts_fn(st.model, st.variables, cell, C.Ewald.build(cell.A), "revrev"))
+    # Keep off the zeros of psi and of the bare determinants, where rounding decides.
+    bare = {a: b for a, b in st.variables.items() if a not in ("f0", "f2", "e0", "e2", "cl", "cq")}
+    la = np.minimum(np.real(f(jnp.asarray(x))), np.real(C.logpsi_fn(st.model, bare)(jnp.asarray(x))))
+    x = x[np.argsort(la)[8:]]
+    ref = np.asarray(f(jnp.asarray(x)))
+    sign, la = k.logpsi(x)
+    np.testing.assert_allclose(la, ref.real, atol=1e-9)
+    assert np.array_equal(sign < 0, np.abs(ref.imag) > 1)
+    assert set(sign) == {-1.0, 1.0}
+    e = k.energy(x)
+    for got, want in zip(e[:3], parts(jnp.asarray(x))):
+        np.testing.assert_allclose(got, np.real(want), rtol=1e-7, atol=1e-7)
+    np.testing.assert_allclose(e[3], la, atol=1e-9)
+    check = HK.Check(k, f, parts)
+    assert check.amplitudes(x) and check.energies(x, 16) and check.report()["pass"]
+
+
+@pytest.mark.parametrize("moves", ["all", "one"])
+def test_draws_are_the_samplers_own(moves):
+    import jax
+    import jax.numpy as jnp
+    from qrec_verify.molecule import _displacement
+    jax.config.update("jax_enable_x64", True)
+    key, count, shape = jax.random.PRNGKey(5), 70, (4, 6 * 3)
+    got = [np.concatenate(a) for a in zip(*HK.make_draws(4, 6, 3, moves)(key, count))]
+    for t, kk in enumerate(jax.random.split(key, count)):
+        k1, k2 = jax.random.split(kk)
+        d = np.asarray(_displacement(k1, shape, 6, 3, moves))
+        if moves == "one":
+            mine = np.zeros((4, 6, 3))
+            mine[np.arange(4), got[0][t]] = got[1][t]
+            assert np.array_equal(mine.reshape(shape), d)
+        else:
+            assert np.array_equal(got[0][t], d)
+        assert np.array_equal(got[-1][t], np.asarray(jnp.log(jax.random.uniform(k2, (4,)))))
+
+
+@needs_kernel
+@pytest.mark.parametrize("form", ["capped3d-both-spins", "pair2d-everything"])
+@pytest.mark.parametrize("method,moves", [("revrev", "all"), ("fdpsi", "one")])
+def test_same_chains_as_the_ordinary_run(form, method, moves, tmp_path):
+    inst, st = state(form, tmp_path)
+    cell = C.cell_from_instance(inst)
+    n = cell.n if moves == "one" else 1
+    opts = dict(seed=11, n_chains=16, n_burn=200 * n, thin=5 * n, block=8, method=method, moves=moves, min_samples=256,
+                chunk=64, max_seconds=600, log=lambda *_: None)
+    a = C.collect(st.model, st.variables, cell, **opts)
+    b = C.collect(st.model, st.variables, cell, **opts, kernel=HK.select(inst, st.variables))
+    assert not a.get("incomplete") and not b.get("incomplete")
+    assert (a["n_burn"], a["thin"], a["e_loc"].shape) == (b["n_burn"], b["thin"], b["e_loc"].shape)
+    assert a["step"] == pytest.approx(b["step"], rel=1e-12)
+    assert np.array_equal(a["acc"], b["acc"])
+    np.testing.assert_allclose(b["logabs"], a["logabs"], atol=1e-7)
+    # the ordinary second measurement takes finite differences of psi
+    np.testing.assert_allclose(b["e_loc"], a["e_loc"], rtol=1e-7 if method == "revrev" else 1e-3, atol=1e-6)
+    np.testing.assert_allclose(b["t_grad"], a["t_grad"], rtol=1e-6 if method == "revrev" else 1e-3, atol=1e-6)
+    report = b["kernel_check"].report()
+    assert report["pass"] and report["rows"]["phase"] > 16
+
+
+class Wrong:
+    """A kernel with one planted fault"""
+
+    def __init__(self, kernel, fault):
+        self.k, self.fault, self.calls = kernel, fault, 0
+
+    def __getattr__(self, name):
+        return getattr(self.k, name)
+
+    def logpsi(self, x):
+        sign, la = self.k.logpsi(x)
+        return (-sign if self.fault == "phase" else sign), la + (1e-5 if self.fault == "log_abs" else 0)
+
+    def energy(self, x):
+        self.calls += 1
+        e, t, g, la = self.k.energy(x)
+        if self.fault in ("t_lap", "late") and (self.fault == "t_lap" or self.calls > 1):
+            e, t = e + 1e-4, t + 1e-4
+        if self.fault == "potential":
+            e = e + 1e-4
+        if self.fault == "t_grad":
+            g = g * (1 + 1e-4)
+        return e, t, g, la
+
+
+@needs_kernel
+@pytest.mark.parametrize("fault,stage", [("phase", "start"), ("log_abs", "start"), ("t_lap", "start"), ("t_grad", "start"),
+                                         ("potential", "start"), ("late", "sampling")])
+def test_a_wrong_kernel_stops_the_run(fault, stage, tmp_path):
+    inst, st = state("pair2d-backflow", tmp_path)
+    r = C.collect(st.model, st.variables, C.cell_from_instance(inst), seed=1, n_chains=16, n_burn=50, thin=5, block=8,
+                  method="revrev", min_samples=128, max_seconds=600, log=lambda *_: None,
+                  kernel=Wrong(HK.select(inst, st.variables), fault))
+    assert r["incomplete"] and r["stop"] == "kernel_mismatch" and r["failed_stage"] == stage
+    assert not r["kernel_check"]["pass"] and "differs from the packaged state" in r["kernel_check"]["problem"]
+
+
+@needs_kernel
+def test_recorded_energies_are_checked_at_the_end(tmp_path):
+    """A fault in the energies that enter the average, away from the compared rows, fails the closing gate."""
+    inst, st = state("pair2d-backflow", tmp_path)
+
+    class Late(Wrong):
+        def energy(self, x):
+            e, t, g, la = self.k.energy(x)
+            if len(x) > 100:
+                t = t + 1e-5 * np.abs(t)
+            return e, t, g, la
+    c = C.evaluate(inst, st.model, st.variables, seed=1, min_samples=4096, max_hours=1, n_burn=100, burn_paths=0, chunk=64,
+                   method="revrev", kernel=Late(HK.select(inst, st.variables), ""), log=lambda *_: None)
+    gate = next(g for g in c["physics_gates"] if g["name"] == "heg_kernel")
+    assert not gate["pass"] and "recorded_t_lap" in gate["detail"] and c["status"] == "fail" and not c["qualified"]
+
+
+def test_one_row_at_a_zero_is_spared_and_two_are_not():
+    c = HK.Check(None, None, None)
+    ok = np.zeros(256)
+    assert c._note("t_lap", np.where(np.arange(256) < 2, 5e-4, ok), 1e-7, 1e-3) and c.spared == {"t_lap": 2}
+    assert not HK.Check(None, None, None)._note("t_lap", np.where(np.arange(256) < 3, 5e-4, ok), 1e-7, 1e-3)
+    assert not HK.Check(None, None, None)._note("t_lap", np.where(np.arange(256) < 1, 5e-3, ok), 1e-7, 1e-3)
+    assert not HK.Check(None, None, None)._note("phase", np.where(np.arange(256) < 1, 1e-6, ok), 1e-7)
+    assert not HK.Check(None, None, None)._note("t_lap", np.array([1e-6]), 1e-7, 1e-3)
+    assert not HK.Check(None, None, None)._note("t_lap", np.array([np.nan, 0]), 1e-7, 1e-3)
+
+
+@needs_kernel
+def test_a_state_loaded_in_the_child_is_recognised(tmp_path):
+    inst, st = state("capped3d-both-spins", tmp_path, isolated=True)
+    k = HK.select(inst, st.variables)
+    x = (np.random.default_rng(1).uniform(size=(4, 12, 3)) @ k.cell.A).reshape(4, -1)
+    ref = np.asarray(C.logpsi_fn(st.model, st.variables)(x))
+    np.testing.assert_allclose(k.logpsi(x)[1], ref.real, atol=1e-9)
+
+
+@needs_kernel
+@pytest.mark.parametrize("second", [False, True])
+def test_card_is_labelled_accelerated(second, tmp_path):
+    inst, st = state("pair2d-pair-motion", tmp_path)
+    kernel = HK.select(inst, st.variables)
+    c = C.evaluate(inst, st.model, st.variables, seed=1, min_samples=4096, max_hours=1, burn_paths=0, chunk=64, second=second,
+                   kernel=kernel, log=lambda *_: None)
+    assert c["evidence"] == "accelerated" and "compiled kernel pair2d" in c["evaluator"] and "pair2d" in c["sampler"]
+    k = c["heg_kernel"]
+    assert k["name"] == "pair2d" and k["sources_sha256"] == HK.digest(kernel.sources) and "verifier_commit" in k
+    assert "pair motion" in k["form"] and k["check"]["pass"] and k["check"]["rows"]["recorded_t_lap"] > 0
+    assert next(g for g in c["physics_gates"] if g["name"] == "heg_kernel")["pass"]
+    R.stamp(inst, c, {"heg_kernel": True})
+    assert c["evidence"] == "screen"            # 4,096 samples are no full budget
+
+
+def changed(p, **k):
+    return dict(p, **{a: np.asarray(b, float) for a, b in k.items()})
+
+
+def without(p, *names):
+    return {k: v for k, v in p.items() if k not in names}
+
+
+@pytest.mark.parametrize("inst,p,reason", [
+    (instance("HEG3D", 7, 5, 10), dict(capped3d(7, 5), more=np.zeros(3)), "other names"),
+    (instance("HEG3D", 7, 5, 10), without(capped3d(7, 5), "cap"), "other names"),
+    (instance("HEG3D", 7, 5, 10), changed(capped3d(7, 5), u_same=np.zeros(8)), "other shapes"),
+    (instance("HEG3D", 7, 5, 10), changed(capped3d(7, 5), cap=0.0), "positive"),
+    (instance("HEG3D", 9, 5, 10), capped3d(7, 5), "do not fill"),
+    (dict(instance("HEG3D", 7, 5, 10), lattice="cubic"), capped3d(7, 5), "fcc"),
+    (instance("HEG2D", 5, 5, 10), dict(pair2d(5, 5), gk=np.zeros(3), site=np.zeros((5, 2))), "gk"),
+    (instance("HEG2D", 5, 5, 10), dict(pair2d(5, 5, ("pair",)), ex=np.zeros(6)), "ex"),
+    (instance("HEG2D", 5, 5, 10), without(pair2d(5, 5, ("pair",)), "e0"), "needs f0"),
+    (instance("HEG2D", 5, 5, 10), without(pair2d(5, 5, ("pair", "law")), "f0", "f2", "e0", "e2"), "lifts need"),
+    (instance("HEG2D", 5, 5, 10), changed(pair2d(5, 5), W1=np.zeros((5, 9))), "other shapes"),
+    (instance("HEG2D", 7, 5, 10), pair2d(7, 5), "closed shells"),
+    (instance("HEG2D", 5, 5, 10), {"w": np.zeros(3)}, "other names"),
+])
+def test_other_states_are_refused(inst, p, reason):
+    with pytest.raises(HK.Unsupported, match=reason):
+        HK.select(inst, p)
+
+
+def test_twists_and_complex_numbers_are_refused():
+    inst = instance("HEG2D", 5, 5, 10)
+    inst["params"]["twist"] = [0.5, 0.5]
+    with pytest.raises(HK.Unsupported, match="Gamma"):
+        HK.select(inst, pair2d(5, 5))
+    for bad in ({"u": np.ones(3) * 1j}, {"u": np.array([np.nan])}, {"a": {"b": np.ones(2)}, "c": np.ones(1)}):
+        with pytest.raises(HK.Unsupported):
+            HK.select(instance("HEG2D", 5, 5, 10), bad)
+
+
+def accelerated_cards():
+    inst = instance("HEG2D", 5, 5, 10)
+    names = ("log_abs", "phase", "energy", "t_lap", "t_grad", "recorded_t_lap")
+    record = dict(name="pair2d", form="f", sources_sha256="s", verifier_commit="c",
+                  check={"pass": True, "rows": {k: 5 for k in names}, "worst": {k: 0.0 for k in names}})
+    out = []
+    for i, variant in enumerate(("first", "second")):
+        c = card(inst, dict(energy_per_site=-0.1, sigma_per_site=.01, status="warn", seed=i, qualified=True, state_hash="x",
+                            variant=variant))
+        c["heg_kernel"] = copy.deepcopy(record)
+        c["physics_gates"].append({"name": "heg_kernel", "pass": True})
+        R.stamp(inst, c, dict(c["research"], heg_kernel=True))
+        out.append(c)
+    return inst, out
+
+
+def test_accelerated_pair_has_its_own_verdict():
+    from op_verify import combine
+    inst, (a, b) = accelerated_cards()
+    assert a["evidence"] == b["evidence"] == "accelerated"
+    r = combine(inst, a, b)
+    assert r["accelerated_pair"] and r["evidence"] == "accelerated" and r["heg_kernel"]["name"] == "pair2d", r["problems"]
+    assert not r["verified"] and not r["claim_ready"] and not r["new_record"]
+    assert any("accelerated HEG" in e for e in R.audit(inst, a, b))      # never a standard pair
+    standard = card(inst, dict(energy_per_site=-0.1, sigma_per_site=.01, status="warn", seed=7, qualified=True, state_hash="x",
+                               variant="second"))
+    mixed = combine(inst, a, standard)
+    assert not mixed["verified"] and "accelerated_pair" not in mixed
+
+
+@pytest.mark.parametrize("spoil", ["check", "row", "gate", "record", "other"])
+def test_accelerated_pair_needs_the_comparison(spoil):
+    from op_verify import combine
+    inst, (a, b) = accelerated_cards()
+    if spoil == "check":
+        b["heg_kernel"]["check"]["pass"] = False
+    elif spoil == "row":
+        del b["heg_kernel"]["check"]["rows"]["recorded_t_lap"]
+    elif spoil == "gate":
+        b["physics_gates"] = [g for g in b["physics_gates"] if g["name"] != "heg_kernel"]
+    elif spoil == "record":
+        del b["heg_kernel"]
+    else:
+        b["heg_kernel"]["sources_sha256"] = "t"
+    r = combine(inst, a, b)
+    assert not r["accelerated_pair"] and not r["verified"] and r["problems"]
+
+
+@pytest.mark.parametrize("upstream,model,more", [(True, "HEG3D", []), (False, "Hubbard", []), (False, "HEG2D", ["--heg-burnin-refresh"]),
+                                                 (False, "HEG2D", ["--heg-workers", "2"])])
+def test_pair_refuses_the_option_elsewhere(tmp_path, upstream, model, more):
+    import run_pair
+    path = tmp_path / "i.json"
+    path.write_text(json.dumps(dict(model=model)))
+    with pytest.raises(SystemExit, match="2"):
+        run_pair.main(["--instance-file", str(path), "--state", "s", "--dir", str(tmp_path / "scores"), "--heg-kernel", *more],
+                      upstream=upstream)
+    assert not (tmp_path / "scores").exists()
