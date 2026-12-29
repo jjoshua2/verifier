@@ -41,9 +41,12 @@ the kernel with it, and a mismatch ends the run as `kernel_mismatch` or fails th
 - at the end: the recorded kinetic energies of the 256 `kinetic_paths` samples against
   automatic differentiation of the state.
 
-The limits are 1e-7 on log|psi| and the phase, and 1e-7 + 1e-7 |E| hartree on energies, as in
-`compare-evaluators`. One row in a hundred may differ in an energy by up to 1e-3: next
-to a zero of a determinant both codes lose digits (`LOOSE` in `heg_kernels/__init__.py`).
+Limits are 1e-7 on log|psi| and phase, and 1e-7 + r |E| hartree on energies.
+The relative tolerance r is 1e-6 on crowded starts and 1e-7 thereafter. The two start
+and eight first-block energies must all pass their limits. Near determinant zeros the
+two calculations can lose digits. For the closing comparison allow one finite
+outlier per complete hundred rows up to 1e-3 × max(1, |reference|) hartree, counted
+in `spared`. All independent `kinetic_paths` limits still apply.
 
 **The evidence is separate.** Cards say `evidence: accelerated` and hold the kernel's
 name, form, source hash, origin and verifier commit, and the comparison (`heg_kernel`).

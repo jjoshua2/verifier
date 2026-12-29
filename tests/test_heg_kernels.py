@@ -389,3 +389,48 @@ def test_pair_refuses_the_option_elsewhere(tmp_path, upstream, model, more):
         run_pair.main(["--instance-file", str(path), "--state", "s", "--dir", str(tmp_path / "scores"), "--heg-kernel", *more],
                       upstream=upstream)
     assert not (tmp_path / "scores").exists()
+
+
+@pytest.mark.parametrize("count", [2, 8, 99])
+def test_small_energy_sets_have_no_spare_row(count):
+    c = HK.Check(None, None, None)
+    t = np.zeros(count)
+    t[0] = 1e-5
+    assert not c.recorded(t, np.zeros_like(t))
+    assert c.spared == {}
+
+
+def test_nonfinite_reference_and_invalid_sign_fail():
+    r = np.zeros(256)
+    r[0] = np.inf
+    assert not HK.Check(None, None, None).recorded(np.zeros_like(r), r)
+    for sign in [np.nan, np.inf, 0., 2.]:
+        k = SimpleNamespace(logpsi=lambda x: (np.array([sign]), np.zeros(1)))
+        assert not HK.Check(k, None, None).amplitudes(None, reference=np.zeros(1))
+
+
+@needs_kernel
+@pytest.mark.parametrize("nu,nd", [(17, 9), (31, 0), (161, 23)])
+def test_capped3d_pivoted_panels_and_remainders(nu, nd):
+    # Zero correlation and backflow. Compare both determinants against LAPACK.
+    inst = instance("HEG3D", nu, nd, 80)
+    p = capped3d(7, 5)
+    for key in p:
+        if key != "cap":
+            p[key] = np.zeros_like(p[key])
+    m = np.mgrid[-4:5, -4:5, -4:5].reshape(3, -1).T
+    m = np.array([q for q in m if tuple(q) > (0, 0, 0)])
+    m = m[np.argsort((m*m).sum(1))]
+    p.update(m_up=m[:nu//2], m_dn=m[:nd//2])
+    k = HK.select(inst, p)
+    frac = np.random.default_rng(31).random((8, nu+nd, 3))
+    sign, lp = np.ones(8), np.zeros(8)
+    for pos, waves in [(frac[:, :nu], p["m_up"]), (frac[:, nu:], p["m_dn"])]:
+        if pos.shape[1]:
+            a = (2*np.pi*pos)@waves.T
+            sg, l = np.linalg.slogdet(np.concatenate([np.ones_like(pos[:, :, :1]), np.cos(a), np.sin(a)], axis=2))
+            sign *= sg
+            lp += l
+    got, la = k.logpsi((frac@k.cell.A).reshape(len(frac), -1))
+    np.testing.assert_array_equal(got, sign)
+    np.testing.assert_allclose(la, lp, rtol=0, atol=1.e-8)

@@ -34,3 +34,28 @@ OMP_NUM_THREADS=8 python "$e/sweep.py" "$d" > eight.json
 - `components.py` isolates the first 16 ordinary configurations, compares packaged gradients, recomputes verifier Ewald energies and subtracts those from archived reverse-mode energies. Only the Ewald splitting parameter varies. The two older timing JSONs supply the matched totals. `steps.py` includes four more crowded configurations. It reports a step sweep and the fourth-order combination [4T(h) − T(2h)]/3 indexed by the larger step. `transfer.py` freezes the 2h and 4h combination and checks other perturbed and compressed geometries. These are dependent diagnostics.
 - `sweep.py` measures a complete 184-move interval for 128 chains plus one energy per chain, with splitting parameter 5.25. The gradient and potential function never calls the analytic Laplacian. `reference.py` uses the current JAX move operations and the ordinary independent second energy on the same machine. It compares the median transition time of three single JAX calls with three amortized 184-step cached intervals. Energy timing uses 16 identical warm inputs, chunk one and four workers for JAX. Random streams across languages differ. Use the within-C++ replay for exact trajectory comparisons.
 - Report costs separately. The 771,358-transition model assumes minimum burn and 65,536 energies. It omits compilation, adaptation overhead, gate tests, persistence and any additional burn. A matched replay cannot qualify a verification or relax a tolerance.
+
+## Paired PR 14 CPU benchmark
+
+On an AVX-512 system with glibc libmvec, use the extracted fcc folder d from above.
+Set BASE to a separate trusted checkout of the verifier at
+`000addfeac7da9a668db3205ef08de0a3c0e1bcb`. Run from the candidate verifier root.
+
+```sh
+export PYTHONPATH="$PWD" OMP_WAIT_POLICY=passive OMP_NUM_THREADS=8
+export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 JAX_PLATFORMS=cpu JAX_ENABLE_X64=true
+python experiments/heg_replay/draft_bench.py "$d" "$BASE" > draft.json
+python experiments/heg_replay/adaptive_bench.py "$d" > adaptive.json
+```
+
+The comparison loads trusted C++ and Python from both checkouts in one process.
+It tests 20 signed amplitudes and kinetic energies, including four compressed
+positions, and 16 ordinary total energies. Variant 0 is the base and 1 the candidate.
+For each move type, first compare 64 individual proposals on each of 128 chains
+from tiled starts with a rebuild between proposals. Separately time 50 and 184
+consecutive moves with the normal batched call boundaries and the same JAX keys.
+Compare final positions exactly, acceptance counts per chain and local energies.
+Each `move_s` covers random draws and the move across all chains. Each `energy_s` is
+per configuration. The second program measures 16 consecutive step adaptations
+starting from uniform positions. It drops the first window from the timing mean.
+Neither program runs to equilibrium, evaluates the closing gates, or qualifies a card.
