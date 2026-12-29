@@ -11,7 +11,7 @@ reads the tensors, builds the instance's Hamiltonian itself and contracts the en
 |---|---|---|
 | `/` attribute `format` | string | `"qmbl-mps"` |
 | `/` attribute `format_version` | integer | `1` |
-| `/` attribute `local_basis` | string | `"spin-half"` (J1-J2, Heisenberg) or `"electron"` (Hubbard) |
+| `/` attribute `local_basis` | string | `"spin-half"` (J1-J2, Heisenberg) or `"electron"` (Hubbard, t-J, Impurity) |
 | `/` attribute `n_sites` | integer | N, the number of lattice sites |
 | `/` attribute `instance_id` | string, optional | the QMBL instance, e.g. `"Hubbard/square_16_P_4_8"`; checked when present |
 | `/` attribute `energy` | float, optional | the energy of these tensors as the producing code computes it, total, in QMBL's units (below); checked when present |
@@ -34,6 +34,18 @@ reads the tensors, builds the instance's Hamiltonian itself and contracts the en
 - **Sector.** The state must lie in the instance's sector: total S^z = 0 for spins; N_up = N_dn =
   `Nf` for Hubbard. The verifier measures `<(Q - Q0)^2>` summed over the conserved charges and fails
   the state above 1e-8. DMRG with conserved quantum numbers gives 0 to rounding.
+
+## Impurity (research preview)
+
+Use one electron site per spatial orbital. The file length is the orbital count
+from the Hamiltonian fixture, not the bath count in the instance name. For the
+three-orbital TB-DMFT series it is three times (bath count + 1). Canonical order
+places impurities first, then bath levels grouped by orbital. File position k
+represents canonical orbital `site_order[k]`. For the SOC models encode ud_1 as
+up and ud_0 as down. The orbital-0 Kanamori role swap is in the Hamiltonian,
+not a swap of the file's basis. SOC fixes total charge only, whereas the plain
+models fix both populations. Supply tensors after restoring any solver phases.
+Both the claimed energy and the returned energy are **totals**.
 
 ## Local bases
 
