@@ -68,6 +68,8 @@ def n_dof(inst: dict) -> int:
     n = int(inst["n_sites"])
     if inst["model"] in I.HEG_MODELS:
         return n * (2 if inst["model"] == "HEG2D" else 3)   # electron coordinates
+    if inst["model"] == "QDot2D":                           # (v1.15) electron coordinates in the plane
+        return 2 * n
     if inst["model"] == "Impurity":                         # (v1.9) 2 x (impurity + bath orbitals)
         from . import impurity
         p = impurity.read(impurity.file_for(inst))
@@ -208,9 +210,9 @@ class LoadedState:
 
 
 def continuous(inst: dict) -> bool:
-    """A state of electron positions: the electron gas, or (v1.10) hydrogen with basis none."""
+    """A state of electron positions: the electron gas, (v1.10) hydrogen with basis none or (v1.15) a quantum dot."""
     from . import instance as I, molecule
-    return inst["model"] in I.HEG_MODELS or molecule.is_continuum_hydrogen(inst)
+    return inst["model"] in I.HEG_MODELS or inst["model"] == "QDot2D" or molecule.is_continuum_hydrogen(inst)
 
 
 def load_state(spec: str, params: str | None, inst: dict, *, chunk: int | None = None, kernel: str | None = None,
@@ -224,7 +226,7 @@ def load_state(spec: str, params: str | None, inst: dict, *, chunk: int | None =
     chunk = chunk or int(os.environ.get("QMBL_HOST_CHUNK", DEFAULT_CHUNK))
     d = n_dof(inst)
     if continuous(inst) and kind not in ("flax", "jax"):
-        raise ValueError("a state in continuous space (electron gas, hydrogen with basis none) must be a flax module "
+        raise ValueError("a state in continuous space (electron gas, hydrogen with basis none, quantum dot) must be a flax module "
                          "or a JAX function: the kinetic energy needs derivatives of log psi, which a host state does "
                          "not provide")
     if kernel and kind != "flax":

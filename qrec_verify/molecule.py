@@ -224,7 +224,8 @@ def kinetic_parts_fn(logpsi_single: Callable, ncoord: int, method: str = "fwdlap
 FD_STEP_BOHR = 1e-4                  # (v1.12) step of the finite-difference Laplacian (method 'fdpsi')
 
 
-def kinetic_parts_batched(lp: Callable, ncoord: int, method: str = "fwdlap", h: float = FD_STEP_BOHR) -> Callable:
+def kinetic_parts_batched(lp: Callable, ncoord: int, method: str = "fwdlap",
+                          h: float | Callable = FD_STEP_BOHR) -> Callable:
     """Batched x (batch, ncoord) -> (T_lap complex, T_grad real) from a batched log psi lp(x) -> (batch,) complex.
 
     - 'fwdlap', 'hessian': forward mode per configuration (kinetic_parts_fn under vmap), for states the scorer
@@ -236,7 +237,7 @@ def kinetic_parts_batched(lp: Callable, ncoord: int, method: str = "fwdlap", h: 
       itself, step h: sum_j [psi(x + h e_j) + psi(x - h e_j) - 2 psi(x)] / (h^2 psi(x)), from log psi values alone
       (nothing shared with 'revrev'). psi is smooth through its nodes, where log psi is not, so the error, O(h^2)
       in psi's fourth derivative over psi, stays finite in the |psi|^2-weighted mean; T_grad from the exact
-      reverse-mode gradient."""
+      reverse-mode gradient. h may be a function of x giving each configuration its own step (v1.15)."""
     import jax
     import jax.numpy as jnp
     if method in ("fwdlap", "hessian"):
@@ -268,12 +269,13 @@ def kinetic_parts_batched(lp: Callable, ncoord: int, method: str = "fwdlap", h: 
         def parts(x):
             gr, gi = grads(x)
             l0 = lp(x)
+            step = h(x) if callable(h) else h
 
             def body(j, acc):
-                dx = jnp.zeros_like(x).at[:, j].set(h)
+                dx = jnp.zeros_like(x).at[:, j].set(step)
                 return acc + jnp.exp(lp(x + dx) - l0) + jnp.exp(lp(x - dx) - l0) - 2.0
             s = jax.lax.fori_loop(0, ncoord, body, jnp.zeros(x.shape[0], jnp.complex128))
-            return -0.5 * s / h ** 2, 0.5 * jnp.sum(gr ** 2 + gi ** 2, -1)
+            return -0.5 * s / step ** 2, 0.5 * jnp.sum(gr ** 2 + gi ** 2, -1)
         return parts
     raise ValueError(f"unknown kinetic method {method!r}")
 
@@ -326,37 +328,36 @@ def start_positions(rng: np.random.Generator, mol: Molecule, n_conf: int, width:
     return out.reshape(n_conf, -1)
 
 
-def state_gates(lp: Callable, mol: Molecule, x: np.ndarray, seed: int = 0, tol: float = 1e-6) -> list[dict]:
-    """Antisymmetry (every adjacent same-spin pair and random pairs) and decay far out, on configurations x."""
-    rng = np.random.default_rng(seed)
-    n = mol.n
-    x = np.asarray(x)
-    base = np.asarray(lp(x))
-    gates = []
+def antisymmetry_gate(lp: Callable, n_up: int, n: int, dim: int, x: np.ndarray, base: np.ndarray, rng,
+                      tol: float = 1e-6) -> dict:
+    """log psi + i pi after swapping two electrons of the same spin: every adjacent pair and four random ones."""
     pairs = []
-    for lo, hi in ((0, mol.n_up), (mol.n_up, n)):
+    for lo, hi in ((0, n_up), (n_up, n)):
         if hi - lo >= 2:
             pairs += [(i, i + 1) for i in range(lo, hi - 1)]
             pairs += [tuple(rng.choice(np.arange(lo, hi), 2, replace=False)) for _ in range(4)]
     worst = 0.0
     for i, j in pairs:
-        y = x.reshape(len(x), n, 3).copy()
+        y = x.reshape(len(x), n, dim).copy()
         y[:, [i, j]] = y[:, [j, i]]
         d = np.asarray(lp(y.reshape(len(x), -1))) - base
         worst = float(np.max([worst, np.max(np.abs(np.real(d))),
                               np.max(np.abs(_wrap_angle(np.imag(d) - np.pi)))]))
-    gates.append({"name": "antisymmetry", "value": worst, "pass": bool(np.isfinite(worst) and worst <= tol),
-                  "detail": f"log psi after swapping two electrons of the same spin = log psi + i pi ({len(pairs)} pairs)"})
-    centre = mol.atoms.mean(axis=0)
-    reach = float(np.max(np.linalg.norm(mol.atoms - centre, axis=1)))
+    return {"name": "antisymmetry", "value": worst, "pass": bool(np.isfinite(worst) and worst <= tol),
+            "detail": f"log psi after swapping two electrons of the same spin = log psi + i pi ({len(pairs)} pairs)"}
+
+
+def decay_gate(lp: Callable, n: int, dim: int, x: np.ndarray, base: np.ndarray, rng, *, centre: np.ndarray,
+               reach: float, distances: tuple, detail: str) -> dict:
+    """log|psi| falls strictly as one electron moves to the distances (bohr) beyond reach from the centre."""
     ok, worst_drop = True, float("inf")
     for c in range(min(8, len(x))):
         i = int(rng.integers(n))
-        u = rng.standard_normal(3)
+        u = rng.standard_normal(dim)
         u /= np.linalg.norm(u)
         vals = [float(np.real(base[c]))]
-        for dist in (20.0, 40.0, 80.0):
-            y = x[c].reshape(n, 3).copy()
+        for dist in distances:
+            y = x[c].reshape(n, dim).copy()
             y[i] = centre + (reach + dist) * u
             vals.append(float(np.real(np.asarray(lp(y.reshape(1, -1)))[0])))
         # strictly falling; -inf (psi underflows, e.g. Gaussian orbitals far out) counts as fallen
@@ -365,9 +366,19 @@ def state_gates(lp: Callable, mol: Molecule, x: np.ndarray, seed: int = 0, tol: 
         fin = [v for v in vals if np.isfinite(v)]
         if len(fin) >= 2:
             worst_drop = min(worst_drop, float(-np.max(np.diff(fin))))
-    gates.append({"name": "decay", "value": worst_drop, "pass": bool(ok),
-                  "detail": "log|psi| falls as one electron moves 20, 40, 80 bohr beyond the molecule (8 samples)"})
-    return gates
+    return {"name": "decay", "value": worst_drop, "pass": bool(ok), "detail": detail}
+
+
+def state_gates(lp: Callable, mol: Molecule, x: np.ndarray, seed: int = 0, tol: float = 1e-6) -> list[dict]:
+    """Antisymmetry (every adjacent same-spin pair and random pairs) and decay far out, on configurations x."""
+    rng = np.random.default_rng(seed)
+    x = np.asarray(x)
+    base = np.asarray(lp(x))
+    centre = mol.atoms.mean(axis=0)
+    reach = float(np.max(np.linalg.norm(mol.atoms - centre, axis=1)))
+    return [antisymmetry_gate(lp, mol.n_up, mol.n, 3, x, base, rng, tol),
+            decay_gate(lp, mol.n, 3, x, base, rng, centre=centre, reach=reach, distances=(20.0, 40.0, 80.0),
+                       detail="log|psi| falls as one electron moves 20, 40, 80 bohr beyond the molecule (8 samples)")]
 
 
 KINETIC_PATHS_RTOL_FD = 1e-3        # (v1.14.1; 1e-5 from v1.12) when one side is the finite-difference Laplacian
@@ -386,14 +397,15 @@ def paths_methods(model, method: str) -> tuple[str, str]:
 
 
 def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int = 64,
-                  sigma: float = 0.0, *, primary: Callable | None = None,
+                  sigma: float = 0.0, *, unit: float = 1.0, primary: Callable | None = None,
                   recorded: np.ndarray | None = None, capture: dict | None = None) -> dict:
     """T_lap of methods[0] and methods[1] on the samples x; parts_for(method) is the batched (E_loc, T_lap, T_grad).
     Two rules (v1.14.1): each sample within rtol (relative to max(1, |T_lap|)), and the two means within
     KINETIC_PATHS_MEAN of sigma, the measurement's error bar on the total energy. Finite differences of psi lose
     digits on samples near a node of psi (up to 2.4e-5 on Open Problems states, 2026-12-17), so the rule on each
     sample is loose; the rule on the mean catches a small shift on every sample, which at low density is many error
-    bars below a total kinetic energy under 1 hartree."""
+    bars below a total kinetic energy under 1 hartree. unit (v1.15): the energy that takes the place of the 1 hartree in
+    max(1, |T|), for systems with a scale of their own (the quantum dots' omega)."""
     import jax
     import jax.numpy as jnp
     # Reuse only the compiled callable for immutable HEG exports. Keep
@@ -409,12 +421,12 @@ def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int
                 "detail": "expected one kinetic energy per configuration"}
     if capture is not None:
         capture.update(fresh=a, independent=b)
-    rel = np.abs(a - b) / np.maximum(1.0, np.abs(b))
+    rel = np.abs(a - b) / np.maximum(unit, np.abs(b))
     worst = float(np.max(rel)) if np.all(np.isfinite(rel)) else float("inf")
     tol = KINETIC_PATHS_RTOL_FD if "fdpsi" in methods else KINETIC_PATHS_RTOL
     ma, mb = float(np.mean(np.real(a))), float(np.mean(np.real(b)))
     gap = abs(ma - mb) if np.isfinite(ma - mb) else float("inf")
-    limit = KINETIC_PATHS_MEAN * sigma + KINETIC_PATHS_MEAN_FLOOR * max(1.0, abs(mb))
+    limit = KINETIC_PATHS_MEAN * sigma + KINETIC_PATHS_MEAN_FLOOR * max(unit, abs(mb))
     result = {"name": "kinetic_paths", "value": worst, "pass": bool(worst <= tol and gap <= limit),
               "mean_gap": gap, "mean_limit": limit,
               "detail": f"{_METHOD_NAMES[methods[0]]} vs {_METHOD_NAMES[methods[1]]} on {len(x)} samples: each within "
@@ -427,7 +439,7 @@ def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int
         if t.shape != b.shape or not np.all(np.isfinite(t)):
             result.update({"pass": False, "detail": result["detail"] + "; invalid recorded kinetic energies"})
             return result
-        drift = float(np.max(np.abs(t - b) / np.maximum(1.0, np.abs(b))))
+        drift = float(np.max(np.abs(t - b) / np.maximum(unit, np.abs(b))))
         bias = abs(float(np.mean(np.real(t))) - mb)
         ok = np.isfinite(drift) and np.isfinite(bias) and drift <= tol and bias <= limit
         result.update(recorded_max_diff=drift, recorded_mean_gap=bias)
@@ -441,8 +453,13 @@ def kinetic_paths_gate(model, variables, mol: Molecule, x: np.ndarray, methods: 
     return kinetic_paths(lambda m: local_energy_fn(model, variables, mol, m), x, methods, chunk=chunk, sigma=sigma)
 
 
-def kinetic_estimators_gate(t_lap: np.ndarray, t_grad: np.ndarray) -> dict:
-    """<T_lap> = <T_grad> (integration by parts for a normalisable state); sigma of the difference by stats."""
+def kinetic_estimators_gate(t_lap: np.ndarray, t_grad: np.ndarray, one_sided: bool = False) -> dict:
+    """<T_lap> = <T_grad> (integration by parts for a normalisable state); sigma of the difference by stats.
+
+    one_sided (v1.15, the quantum dots): only <T_lap> below <T_grad> can fail; above it, the gate warns. A kink that
+    hides kinetic energy puts <T_lap> below. Near a node T_grad ~ 1 / d^2 has an infinite variance (tail index 3/2),
+    so a finite sample usually misses its largest values and <T_grad> comes out low, with too small an error bar:
+    correct states reach z = 3 to 4.4 on that side (DESIGN.md)."""
     from . import stats as S
     d = np.real(t_lap) - t_grad
     if np.ptp(d) == 0:                      # the same value on every sample (a constant state): no spread to estimate
@@ -450,7 +467,7 @@ def kinetic_estimators_gate(t_lap: np.ndarray, t_grad: np.ndarray) -> dict:
     else:
         sig = S.sigma_estimates(d)["sigma"]
     z = float(abs(d.mean()) / sig) if sig > 0 else (0.0 if abs(d.mean()) < 1e-12 else float("inf"))
-    status = "pass" if z < 3 else "warn" if z < KINETIC_Z_FAIL else "fail"
+    status = "pass" if z < 3 else "warn" if z < KINETIC_Z_FAIL or (one_sided and d.mean() > 0) else "fail"
     return {"name": "kinetic_estimators", "value": z, "pass": status != "fail", "status": status,
             "detail": f"mean -1/2 (lap + grad^2) log psi {float(np.real(t_lap).mean()):.8f} vs mean 1/2 |grad log psi|^2 "
                       f"{float(t_grad.mean()):.8f} (difference {float(d.mean()):+.2e} +- {sig:.2e})"}
@@ -474,17 +491,20 @@ def _displacement(key, shape, n: int, dim: int, moves: str):
 
 def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn: int, thin: int, block: int,
             min_samples: int, max_seconds: float, chunk: int = 64, method: str = "fwdlap",
-            cfg: dict | None = None, log: Callable = print, moves: str = "all") -> dict:
+            cfg: dict | None = None, log: Callable = print, moves: str = "all", local_energy: Callable | None = None,
+            start: Callable | None = None, tag: str = "hydrogen", bounded: bool = False) -> dict:
     """Chains from the verifier's starts; e_loc, t_lap, t_grad, logabs (n_chains, n_steps), the fraction of
-    recorded samples that moved per chain and quarter block, the step and the gate samples."""
+    recorded samples that moved per chain and quarter block, the step and the gate samples.
+    Another system with an open boundary (v1.15: quantum_dot.py) gives mol (n, dim), its local_energy (as
+    local_energy_fn), its start (as start_positions) and the first step (cfg first_step)."""
     import jax
     import jax.numpy as jnp
-    from .continuum import logpsi_fn, _spread
+    from .continuum import logpsi_fn, _spread, _compression_columns, _energy_batches
     jax.config.update("jax_enable_x64", True)
     cfg = dict(MOLECULE, **(cfg or {}))
-    n = mol.n
+    n, dim = mol.n, mol.dim
     lp = jax.jit(logpsi_fn(model, variables))
-    eloc = jax.jit(local_energy_fn(model, variables, mol, method))
+    eloc = jax.jit((local_energy or local_energy_fn)(model, variables, mol, method))
 
     def logabs(x):
         return jnp.real(logpsi_fn(model, variables)(x))
@@ -493,7 +513,7 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
         def body(c, kk):
             x, la = c
             k1, k2 = jax.random.split(kk)
-            y = x + step * _displacement(k1, x.shape, n, 3, moves)
+            y = x + step * _displacement(k1, x.shape, n, dim, moves)
             lb = logabs(y)
             acc = jnp.log(jax.random.uniform(k2, la.shape)) < 2 * (lb - la)
             return (jnp.where(acc[:, None], y, x), jnp.where(acc, lb, la)), acc
@@ -502,12 +522,21 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
     run = jax.jit(run, static_argnums=4)
 
     rng = np.random.default_rng(seed)
-    x = jnp.asarray(start_positions(rng, mol, n_chains, cfg["start_width"]))
+    x = jnp.asarray((start or start_positions)(rng, mol, n_chains, cfg["start_width"]))
     key = jax.random.PRNGKey(seed)
     la = logabs(x)
-    step = 0.3 if moves == "all" else 1.0
+    step = cfg.get("first_step") or (0.3 if moves == "all" else 1.0)
     t0 = time.perf_counter()
     done = 0
+    completed = 0
+
+    def expired():
+        return time.perf_counter() - t0 > max_seconds
+
+    def incomplete(stop, stage, rows=0):
+        return dict(incomplete=True, stop=stop, failed_stage=stage, n_samples=completed, n_burn=done,
+                    partial_energy_rows=rows, wall_s=time.perf_counter() - t0)
+
     while done < n_burn:                     # step tuned in the first 80 % of the burn-in, then frozen
         k = min(100, n_burn - done)
         key, kk = jax.random.split(key)
@@ -516,19 +545,26 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
         if done < 0.8 * n_burn:
             step = min(step * math.exp(1.5 * (a - cfg["target_acc"])), cfg["max_step"])
         done += k
-    log(f"[hydrogen] burn-in {n_burn} moves, step {step:.4g} bohr, {time.perf_counter() - t0:.1f} s")
+        if bounded and expired():
+            return incomplete("time", "burn")
+    log(f"[{tag}] burn-in {n_burn} moves, step {step:.4g} bohr, {time.perf_counter() - t0:.1f} s")
 
     def eval_e(xs):
         outs = [jax.tree_util.tree_map(np.asarray, eloc(xs[i:i + chunk])) for i in range(0, len(xs), chunk)]
         return [np.concatenate([o[k] for o in outs]) for k in range(3)]
 
     e_b, tl_b, tg_b, l_b, m_b = [], [], [], [], []
-    comp = []                                   # samples for the compression gate (v1.13)
+    comp = []
+    if bounded:
+        cols = _compression_columns(n_chains, block, min_samples)
+        positions = np.empty((n_chains, len(cols), n*dim), dtype=x.dtype)
     prev = np.asarray(x)
     stop = "budget"
     while sum(b.shape[1] for b in e_b) * n_chains < min_samples:
         xs, ls = [], []
         for _ in range(block):
+            if bounded and expired():
+                return incomplete("time", "sampling")
             key, kk = jax.random.split(key)
             x, la, _ = run(kk, x, la, step, thin)
             xs.append(np.asarray(x))
@@ -538,9 +574,21 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
         moved = np.any(seq[:, 1:] != seq[:, :-1], axis=-1)
         q = max(block // 4, 1)
         m_b.extend(moved[:, i:i + q].mean(1) for i in range(0, block, q))
-        prev = xs[:, -1]
-        comp.append(xs[:, ::max(1, block // 4)])
-        e, tl, tg = eval_e(xs.reshape(-1, n * 3))
+        prev = xs[:, -1].copy()
+        if bounded:
+            if not np.isfinite(xs).all() or not np.isfinite(ls).all():
+                return incomplete("nonfinite_sample", "sampling")
+            first = completed // n_chains
+            lo, hi = np.searchsorted(cols, [first, first + block])
+            for dest in range(lo, hi):
+                positions[:, dest] = xs[:, cols[dest] - first]
+            energies, reason, rows = _energy_batches(xs.reshape(-1, n * dim), eloc, chunk, 1, expired)
+            if reason:
+                return incomplete(reason, "local_energy", rows)
+            e, tl, tg = energies
+        else:
+            comp.append(xs[:, ::q])
+            e, tl, tg = eval_e(xs.reshape(-1, n * dim))
         e_b.append(e.reshape(n_chains, block))
         tl_b.append(tl.reshape(n_chains, block))
         tg_b.append(tg.reshape(n_chains, block))
@@ -550,15 +598,20 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
             break
         from . import progress
         progress.report(sum(b.shape[1] for b in e_b) * n_chains, min_samples, time.perf_counter() - t0)
-        if time.perf_counter() - t0 > max_seconds:
+        completed += n_chains * block
+        if expired():
+            if bounded:
+                return incomplete("time", "block")
             stop = "time"
             break
     e = np.concatenate(e_b, 1)
-    return {"e_loc": np.real(e), "t_lap": np.concatenate(tl_b, 1), "t_grad": np.concatenate(tg_b, 1),
+    tl = np.concatenate(tl_b, 1)
+    return {"e_loc": np.real(e), "t_lap": tl, "t_grad": np.concatenate(tg_b, 1),
             "logabs": np.concatenate(l_b, 1), "acc": np.stack(m_b, 1),
             "imag_max": float(np.max(np.abs(np.imag(e)))), "wall_s": time.perf_counter() - t0, "step": step,
             "stop": stop, "seed": seed, "n_burn": n_burn, "thin": thin, "block": block,
-            "gate_samples": prev[: min(16, n_chains)], "compression_samples": _spread(comp), "logpsi": lp,
+            "gate_samples": prev[: min(16, n_chains)], "compression_samples": positions if bounded else _spread(comp),
+            **({"compression_t_lap": tl[:, cols, None]} if bounded else {}), "logpsi": lp,
             "device": str(jax.devices()[0]), "jax": jax.__version__}
 
 
