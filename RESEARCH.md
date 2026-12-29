@@ -5,6 +5,16 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
+## Hybrid spin production preview
+
+For a **new** research pair on a costly projected spin state, see the
+[hybrid PT protocol and checks](experiments/spin_production/README.md).
+`--spin-guide FILE --spin-hybrid` retains a full ordinary exchange sweep at
+physical temperature on the first score. The other temperatures use corrected
+determinant proposals. The second sampler's production stays unchanged.
+The swap schedule changes, so compare mixing and uncertainty on fresh runs.
+The preview is opt-in for review. It does not update the research index pin.
+
 ## Research-stable 2.8.0
 
 ### Harmonic quantum dots
@@ -162,7 +172,7 @@ The optional determinant guide now also supports 196 sites.
 
 For an expensive projected-pair wavefunction, try [determinant-guided
 burn](experiments/lanczos_burn/README.md) with `--spin-guide weights.npz`.
-The full state corrects the guide on every sweep. Production uses the
+The full state corrects the guide on every sweep. By default production uses the
 normal exchange samplers. This opt-in research protocol changes warm-up
 and records the guide hash and actual proposal counts on each card.
 Keep guided results distinct from ordinary and official measurements.

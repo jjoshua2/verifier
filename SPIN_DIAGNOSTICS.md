@@ -8,6 +8,7 @@ Use a pilot to find an impractical budget, an extreme local energy or a persiste
 | --- | --- | --- |
 | No diagnostic flags | Existing sampler and checks | Under the usual rules |
 | [`--spin-guide FILE`](experiments/lanczos_burn/README.md) | Correct determinant proposals with the full state in burn only | As a distinct research protocol |
+| [`--spin-guide FILE --spin-hybrid`](experiments/spin_production/README.md) | Also use corrected PT plus a full physical sweep on the first score | Distinct research preview, ordinary second production |
 | [`--spin-compact`](experiments/compact_spin/README.md) | Accelerate the second local-energy calculation and check its control | Under the usual rules |
 | `score --abort-report PATH` | Observe existing burn chunks and production blocks | Under the usual rules |
 | `run_pair.py --spin-diagnostics` | Observe both runs, keeping one JSON file per sampler | Under the usual rules |

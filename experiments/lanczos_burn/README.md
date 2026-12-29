@@ -43,7 +43,9 @@ common invariant measure. There is no claim of equal mixing after a
 finite burn. The default remains unchanged.
 
 The budget is 4,096 such sweeps per replica followed by 16 extra ordinary
-NetKet sweeps. All production moves run through the ordinary sampler.
+NetKet sweeps. By default all production moves run through the ordinary sampler.
+See the separate [hybrid production preview](../spin_production/README.md)
+for the additional `--spin-hybrid` flag.
 No warm-up draws enter measurements. There is no sample clipping,
 importance weighting, seed replacement or condition on an observed energy.
 Use fresh seeds and keep all warnings. A reduced budget, custom starts or
