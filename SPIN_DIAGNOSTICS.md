@@ -1,4 +1,4 @@
-# Spin diagnostics for research-stable 2.7.0rc2
+# Spin diagnostics for research-stable 2.7.0rc4
 
 Use a pilot to find an impractical budget, an extreme local energy or a persistent dependence on the initial configurations. For a measurement, choose fresh seeds before sampling and keep both complete runs. Selecting successful pilots, discarding warnings or retrying seeds until the results agree can bias an energy.
 
@@ -7,9 +7,11 @@ Use a pilot to find an impractical budget, an extreme local energy or a persiste
 | Option on this branch | Behavior | Eligible for a research pair |
 | --- | --- | --- |
 | No diagnostic flags | Existing sampler and checks | Under the usual rules |
+| [`--spin-guide FILE`](experiments/lanczos_burn/README.md) | Correct determinant proposals with the full state in burn only | As a distinct research protocol |
 | [`--spin-compact`](experiments/compact_spin/README.md) | Accelerate the second local-energy calculation and check its control | Under the usual rules |
 | `score --abort-report PATH` | Observe existing burn chunks and production blocks | Under the usual rules |
 | `run_pair.py --spin-diagnostics` | Observe both runs, keeping one JSON file per sampler | Under the usual rules |
+| `--spin-trace` on score or pair | Include passive diagnostics and save energy histories and replay configurations | Under the usual rules |
 | `score --early-abort` | Probe the burn rate and stop on severe problems | Never, including survivors |
 | `score --spin-starts FILE` or `--spin-warm-start FILE` | Change initial spins, optionally with early stops | Never |
 
@@ -41,3 +43,54 @@ For mixed starts, supply a numeric NPZ with `x` (stored) and optional `crowded` 
 Before a diagnostic or time-cap abort, the pilot saves physical spins in the report path plus `.npz`. Pass that file to `score --spin-warm-start` with a new report path, a new seed and a revised cap. Omit `--early-abort` to observe through the original alert. This starts a new screen and repeats burn-in. It does not resume the old RNG, other replicas, statistics or budget. Instance, model and parameter identity and spin shape must match. Existing invalid-kernel and state failures remain failures.
 
 [Replay results, timing, false alarms and reproducible commands](experiments/spin_watch/README.md)
+
+## Tail stability and replay
+
+A passive report ends with `tail_stability`. All calculations use the actual
+production histories. None of the new warnings stops the sampler, changes the
+SE, promotes a screen or removes an observation.
+
+* After at least 4,096 draws, flag one observation contributing ≥5% of the
+  centered sum of squares, or one chain contributing ≥max(10%, 4/M), where
+  M is the chain count. The reported draw and chain maxima can be different.
+* With at least 16 chains and 4,096 draws in each half, make 16 fixed
+  permutations of the chain indices with a separate RNG. Keep both halves
+  of each partition. Refit Hill on absolute deviations from each half's
+  median with the square-root tail size. Also use 0.1% when both halves
+  have at least 50,000 observations. Report the 10th, 50th and 90th
+  percentiles of finite fits, and flag eight or more sub-2 fits or eight
+  or more unresolved fits out of 32 for either tail size. The subsets
+  overlap and are dependent. Interpret this as sensitivity to chain
+  membership. These percentiles cannot be used as a confidence interval
+  or a probability of infinite variance.
+* [Controls](experiments/lanczos_burn/stress.json) use 96 seeded arrays
+  per case, each 64 × 1,024. The new diagnostics warned on 0/96 normal
+  and 0/96 Gaussian AR(1) arrays at correlation 0.93. All 96 isolated
+  100-unit spikes and all 96 sustained clusters were flagged. The isolated
+  spikes passed the full-sample Hill threshold of 2 in all 96 cases.
+  Student t with 2.4 degrees of freedom has finite variance, yet elicited
+  41 warnings, mostly from influential draws. This is why the new flags
+  remain descriptive. Reproduce with
+  `PYTHONPATH=. python experiments/lanczos_burn/stress.py`.
+
+Use `--spin-trace` only when retaining sampled configurations is appropriate.
+It implies reporting and adds an NPZ next to each report, e.g.
+`first.diagnostics.json.trace.npz`. For a score, use `--abort-report PATH`
+to select the report path. The NPZ stores real local energies per site in
+`energy[chain,step]`, the per-site divisor and exact real totals if needed
+for roundoff. Each block has two rows in `x` and `logpsi`, with zero-based
+`chain` and `step`. Row one maximizes absolute deviation from that block's
+median. Row two is the first draw of chain zero. They can coincide. The
+rows are selected for diagnostics and cannot estimate the prevalence of
+a feature. Only completed observed blocks are saved. A burn abort has no
+trace. The report records the SHA-256 digest. Keep both files together.
+
+```bash
+python -m qrec_verify.spin_stability runs/first.diagnostics.json
+```
+
+The offline check validates the digest, identity, dimensions and witness
+indices. A traced pair also compares the trace against each card, including
+the mean and SE. The digest detects file mix-ups. Checking the actual
+amplitudes and local energies requires replay with the state. Preserve the
+scorecard, weights, instance, exact verifier revision and all warnings.

@@ -6,6 +6,7 @@ to stop on observed energies makes the entire experiment a screen.
 from __future__ import annotations
 
 from itertools import combinations
+import hashlib
 import json
 import math
 import os
@@ -177,11 +178,13 @@ def _atomic(path, write):
 
 
 class SpinWatch:
-    def __init__(self, report, meta, *, early=False, starts=None, warm=None):
+    def __init__(self, report, meta, *, early=False, starts=None, warm=None, trace=False):
         if starts is not None and warm is not None:
             raise ValueError("choose starts or checkpoint")
         self.report = Path(report)
         self.checkpoint = self.report.with_suffix(self.report.suffix + ".npz")
+        self.trace = Path(str(self.report) + ".trace.npz") if trace else None
+        self.witnesses = []
         self.early = early
         self.starts, self.warm = starts, warm
         self.screen = bool(early or starts or warm)
@@ -242,28 +245,65 @@ class SpinWatch:
         self.report.parent.mkdir(parents=True, exist_ok=True)
         if self.checkpoint.exists():
             raise FileExistsError(self.checkpoint)
+        if self.trace is not None and (self.trace.exists() or self.trace.is_symlink()):
+            raise FileExistsError(self.trace)
         self.report.touch(exist_ok=False)
         self.save()
 
     def burn(self, done, step, seconds, wall):
-        if done > step and seconds > 0:
-            self.durations.append(seconds / step)
-        forecast = burn_forecast(done, self.total, wall, self.durations, self.cap, self.nc, self.budget)
+        guide = self.data.get("guided_burn")
+        extra = guide is not None and guide["ordinary_extra"] > 0
+        # A guided sweep, an ordinary sweep and a scored block have
+        # different costs. Never price the latter two at the guide rate.
+        if extra:
+            forecast = dict(phase="ordinary", burn_finish_s=wall, infeasible=False)
+        else:
+            total = self.total
+            if guide is not None:
+                from .guided import EXTRA
+                total -= EXTRA
+            if done > step and seconds > 0:
+                self.durations.append(seconds / step)
+            forecast = burn_forecast(done, total, wall, self.durations, self.cap, self.nc, self.budget)
+            if guide is not None:
+                forecast.pop("sampling_finish_s", None)
+                forecast["phase"] = "guide"
+                for prefix in ("", "cold_"):
+                    key = prefix + "burn_finish_s"
+                    if key in forecast:
+                        forecast[prefix + "guide_finish_s"] = forecast.pop(key)
         self.data["burn"].append(dict(sweeps=done, seconds=seconds, elapsed_s=wall, **forecast))
-        if forecast.get("cold_burn_finish_s", 0) > self.cap and done < self.total:
+        phase = "guide" if guide is not None else "burn"
+        if forecast.get("cold_" + phase + "_finish_s", 0) > self.cap and done < self.total:
             self.log("[spin] cold burn estimate exceeds the cap, awaiting warm timings")
         if "suggested_screen" in forecast:
             self.warned.add("burn_over_cap")
-            self.log(f"[spin] estimated burn {forecast['burn_finish_s']/3600:.2f} h "
+            finish = forecast[phase + "_finish_s"]
+            self.log(f"[spin] estimated {phase} {finish/3600:.2f} h "
                      f"vs {self.cap/3600:g} h cap, screen options {forecast['suggested_screen']}")
         self.save()
         if self.early and forecast.get("infeasible"):
             self.log("[spin] burn-in infeasible at these settings")
             return "infeasible_burn"
 
-    def block(self, blocks, divisor, wall):
+    def block(self, blocks, divisor, wall, *, samples=None, logpsi=None):
         prefix = np.concatenate(blocks, axis=1).real / divisor
         row, chains, flags = inspect_block(prefix, blocks[-1].shape[1], self.labels, self.previous)
+        if self.trace is not None:
+            # Take the most extreme draw of this block and a predetermined
+            # comparator. Neither changes the energy or consumes sampler RNG.
+            self.trace_divisor = float(divisor)
+            self.trace_blocks = blocks
+            width = blocks[-1].shape[1]
+            recent = prefix[:, -width:]
+            if (np.shape(samples)[:2] != recent.shape or np.shape(logpsi) != recent.shape
+                    or np.ndim(samples) != 3 or not np.isin(samples, (-1, 1)).all()):
+                raise ValueError("trace needs one binary spin configuration and log amplitude per draw")
+            i, j = np.unravel_index(np.abs(recent - np.median(recent)).argmax(), recent.shape)
+            for a, b in ((i, j), (0, 0)):
+                self.witnesses.append((a, prefix.shape[1] - width + b, samples[a, b].astype(np.int8),
+                                       logpsi[a, b]))
+        self.latest = prefix
         self.previous = self.previous[-1:] + [flags]
         row.update(block=len(blocks), elapsed_s=wall)
         self.data["blocks"].append(row)
@@ -286,6 +326,27 @@ class SpinWatch:
             _atomic(self.checkpoint, lambda f: np.savez(f, x=x, identity=json.dumps(self.identity)))
             self.data["checkpoint"] = str(self.checkpoint)
             self.log(f"[spin] screen aborted: {reason}, saved physical starts to {self.checkpoint}")
+        if self.data["blocks"]:
+            from .spin_stability import assess
+            stability = self.data["tail_stability"] = assess(self.latest)
+            for msg in stability["warnings"]:
+                self.warned.add(msg)
+                self.log(f"[spin] final diagnostic: {msg} (see {self.report})")
+        if self.trace is not None and self.witnesses:
+            chain, step, x, lp = zip(*self.witnesses)
+            total = np.concatenate(self.trace_blocks, axis=1).real
+            # Keep the exact totals if per-site rounding would change the
+            # variance checks. Eigenstate and tied-value checks are delicate.
+            extra = {} if np.array_equal(total, self.latest * self.trace_divisor) else {"total": total}
+            with self.trace.open("xb") as f:
+                np.savez(f, energy=self.latest, chain=chain, step=step, x=x, logpsi=lp,
+                         seed=self.data["seed"], identity=json.dumps(self.identity, sort_keys=True),
+                         divisor=self.trace_divisor, **extra)
+            with self.trace.open("rb") as f:
+                digest = hashlib.file_digest(f, "sha256").hexdigest()
+            self.data["trace"] = dict(path=str(self.trace), sha256=digest, samples=self.latest.size,
+                                      rows_per_block=["max_abs_from_block_median", "first"],
+                                      indexing="zero-based chain and step")
         self.data.update(aborted=aborted, stop=reason,
                          status="aborted" if aborted else "incomplete" if incomplete else "finished")
         self.save()

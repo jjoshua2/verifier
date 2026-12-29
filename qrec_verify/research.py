@@ -12,7 +12,7 @@ import subprocess
 
 from . import continuum as CT, instance as I, molecule as MOL, score as SC
 
-VERSION = "research-stable 2.7.0rc2 (based on QMBL v1.14.3)"
+VERSION = "research-stable 2.7.0rc4 (based on QMBL v1.14.3)"
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -29,7 +29,7 @@ def file_digest(path):
 
 def source_digest():
     h = hashlib.sha256()
-    files = [ROOT / "op_verify.py"]
+    files = [ROOT / "op_verify.py", ROOT / "qrec_verify/guide.cpp"]
     for directory in ("qrec_verify", "adapters"):
         files.extend(sorted((ROOT / directory).rglob("*.py")))
     for path in files:
@@ -68,6 +68,8 @@ def provenance(inst, args):
         return dict(meta, checkpoint_sha256=file_digest(args.mps))
     if getattr(args, "heg_workers", None) is not None:
         meta["heg_workers"] = args.heg_workers
+    if getattr(args, "spin_guide", None) is not None:
+        meta["spin_guide_sha256"] = file_digest(args.spin_guide)
     if getattr(args, "spin_compact", False):
         meta["spin_compact"] = True
     if getattr(args, "spin_batch", None) is not None:
@@ -145,6 +147,12 @@ def stamp(inst, card, meta):
             (card.get("n_burn", 0) >= burn_floor(inst, card.get("variant")) and
              card.get("n_chains") in standard_chains(inst, card.get("variant")) and
              meta.get("spin_chains") is None))
+    if "spin_guide_sha256" in meta or "guided_burn" in card:
+        from .guided import EXTRA
+        w = card.get("guided_burn")
+        full = (full and isinstance(w, dict) and type(w.get("sweeps")) is int
+                and w["sweeps"] >= SC.SPIN["n_burn"] and w.get("ordinary_extra") == EXTRA
+                and card.get("n_burn") == w["sweeps"] + EXTRA)
     card.update(verifier=VERSION, research=meta, full_budget=full,
                 evidence="research" if full else "screen")
 
@@ -237,6 +245,51 @@ def gate_evidence(inst, c):
     return None
 
 
+def valid_guide_report(inst, card, meta):
+    """Cross-check workload and movement totals before accepting a guided score."""
+    from .guided import EXTRA
+
+    w = card.get("guided_burn")
+    chains = card.get("n_chains")
+    digest = meta.get("spin_guide_sha256")
+    if (inst.get("model") not in ("Heisenberg", "J1J2") or card.get("kind") == "mps"
+            or not isinstance(w, dict) or type(chains) is not int or chains <= 0
+            or not isinstance(digest, str) or len(digest) != 64
+            or any(ch not in "0123456789abcdef" for ch in digest) or w.get("guide_sha256") != digest):
+        return False
+    counters = ("sweeps", "sites", "replicas", "ordinary_extra", "reference_paths", "replays",
+                "inner_attempts", "inner_accepted", "direct_attempts", "direct_accepted",
+                "outer_accepted", "physical_changed", "physical_accepted", "min_physical_changes",
+                "min_moves", "swaps", "swapped")
+    if any(type(w.get(k)) is not int for k in counters):
+        return False
+    r = SC.SPIN["n_replicas"] if card.get("variant") == "first" else 1
+    physical = chains * w["sweeps"]
+    paths = physical * r
+    # A changed endpoint needs at least one accepted inner exchange. A
+    # physical change is also an outer acceptance. No change can occur
+    # without an accepted outer proposal or direct exchange.
+    return (w["replicas"] == r and w["sites"] == inst.get("n_sites")
+            and w["sites"] in (8, 16, 64, 96, 196) and w["sweeps"] >= SC.SPIN["n_burn"]
+            and w["reference_paths"] == w["sweeps"] and w["ordinary_extra"] == EXTRA
+            and card.get("n_burn") == w["sweeps"] + EXTRA
+            and w["direct_attempts"] == paths and w["inner_attempts"] == paths * w["sites"]
+            and 0 < w["direct_accepted"] <= paths
+            and 0 < w["min_physical_changes"] * chains <= w["physical_changed"]
+            and w["physical_changed"] <= w["inner_accepted"] <= w["inner_attempts"]
+            and w["physical_changed"] <= w["physical_accepted"] <= physical
+            and w["physical_accepted"] <= w["outer_accepted"] <= paths
+            and (r > 1 or w["physical_accepted"] == w["outer_accepted"])
+            and 0 < w["min_moves"] * chains * r <= w["outer_accepted"] + w["direct_accepted"]
+            and w["swaps"] == (paths // 2 if r > 1 else 0)
+            and (0 < w["swapped"] <= w["swaps"] if r > 1 else w["swapped"] == 0)
+            and 0 <= w["replays"] <= paths
+            and finite_number(w.get("max_drift")) and w["max_drift"] >= 0
+            and (w["replays"] > 0 or w["max_drift"] == 0)
+            and all(finite_number(w.get(k)) and 0 <= w[k] <= 1e-8
+                    for k in ("max_final_error", "repeat_max")))
+
+
 def audit_card(inst, c, tag, *, digest=None):
     """Check the evidence from a single research measurement independently."""
     errors = []
@@ -282,6 +335,8 @@ def audit_card(inst, c, tag, *, digest=None):
                         and check.get("n") == n and finite_number(ctrl.get("max_rel"))
                         and 0 <= ctrl["max_rel"] <= SC.KERNEL_CHECK["rtol"],
                         "missing or failed compact spin control check")
+    if "spin_guide_sha256" in meta or "guided_burn" in c:
+        require(valid_guide_report(inst, c, meta), "missing, inconsistent or failed guided burn evidence")
     if "spin_batch" in meta:
         require(SC.is_spin(inst) and c.get("kind") != "mps" and meta.get("framework") in ("jax", "flax")
                 and type(meta["spin_batch"]) is int and meta["spin_batch"] > 0,

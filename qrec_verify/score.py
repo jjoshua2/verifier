@@ -479,7 +479,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
                      max_samples: int | None = None, chunk_size: int | None = None,
                      kernel: Callable | None = None, log: Callable = print, per_site: float = 1.0,
                      own: bool = False, stop_invalid: bool = False, spin_batch: int | None = None,
-                     spin_watch=None) -> dict:
+                     spin_watch=None, spin_guide=None) -> dict:
     """Burn in n_burn sweeps per chain (in chunks of BURN_CHUNK, with progress lines), then run the
     chains block by block until at least min_samples are in and the largest of the three sigma
     estimates reaches the target, or the time cap or max_samples is hit. Returns the per-chain series as measure.collect does, plus
@@ -526,6 +526,12 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
     rng = np.random.default_rng([int(seed), 0x51EC])     # which samples are checked; never shown to the state
     rep_x = rep_l = None
     rep_n, rep_worst = 0, 0.0
+    guided = None
+    guide_sweeps = 0
+    if spin_guide is not None:
+        from .guided import GuidedBurn, EXTRA
+        guide_sweeps = n_burn
+        n_burn += EXTRA
     if spin_watch is not None:
         spin_watch.begin(vs, seed, n_burn, max_seconds, min_samples, log)
     t0 = time.perf_counter()
@@ -544,6 +550,9 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
     # Burn-in in chunks of BURN_CHUNK sweeps (statistically the same as one call), so a long burn-in
     # prints progress instead of hours of silence.
     done = 0
+    if spin_guide is not None:
+        guided = GuidedBurn(vs, spin_guide, seed)
+        log(f"[guide] {guide_sweeps} corrected sweeps plus {EXTRA} ordinary sweeps")
     while done < n_burn:
         step = min(BURN_CHUNK, n_burn - done)
         if spin_watch is not None:
@@ -553,14 +562,28 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             burn_start = time.perf_counter()
         # drawn and dropped, not n_discard_per_chain: NetKet before 3.23.0 ignores that argument of MCState.sample when
         # the state was built with 0 (netket/netket#2292), and the burn-in was then one sweep per chunk
-        discarded = vs.sample(chain_length=step, n_discard_per_chain=0)
-        # Count the returned draws, including a partial final chunk. Synchronize
-        # before timing so an accelerator cannot queue the whole burn past its cap.
-        if discarded.shape[:2] != (nc, step):
-            raise RuntimeError(f"burn-in returned {discarded.shape}, expected {(nc, step)} chains and sweeps")
-        jax.block_until_ready(discarded)
-        done += discarded.shape[1]
-        del discarded
+        if done < guide_sweeps:
+            step = min(step, guide_sweeps - done, 64 if done else 4)
+            guided.advance(step)
+            done += step
+            w = guided.report
+            log(f"[guide] outer {w['outer_accepted'] / w['direct_attempts']:.3f}, "
+                f"direct {w['direct_accepted'] / w['direct_attempts']:.3f}, "
+                f"dense replays {w['replays']}, max checked error {w['max_final_error']:.2e}")
+            if spin_watch is not None:
+                spin_watch.data["guided_burn"] = dict(w)
+        else:
+            discarded = vs.sample(chain_length=step, n_discard_per_chain=0)
+            # Count returned draws and synchronize before timing the ordinary burn.
+            if discarded.shape[:2] != (nc, step):
+                raise RuntimeError(f"burn-in returned {discarded.shape}, expected {(nc, step)} chains and sweeps")
+            jax.block_until_ready(discarded)
+            done += discarded.shape[1]
+            del discarded
+            if guided is not None:
+                guided.report["ordinary_extra"] += step
+                if spin_watch is not None:
+                    spin_watch.data["guided_burn"] = dict(guided.report)
         wall = time.perf_counter() - t0
         log(f"[score] burn-in {done}/{n_burn} sweeps per chain, {wall / 60:.1f} min")
         _progress({"score_burn_in_sweeps": done, "score_wall_min": wall / 60})
@@ -650,7 +673,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             stop = "non_finite_local_energy"
             break
         if spin_watch is not None:
-            reason = spin_watch.block(e_b, per_site, wall)
+            reason = spin_watch.block(e_b, per_site, wall, samples=samples, logpsi=lp)
             if reason:
                 return incomplete(reason, b)
         if b % 4 == 0:
@@ -674,6 +697,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             break
     e_all = np.concatenate(e_b, axis=1)
     diagnostic = spin_watch.finish(vs, stop) if spin_watch is not None else {}
+    if guided is not None:
+        diagnostic["guided_burn"] = dict(guided.report)
     return {**diagnostic, "e_loc": np.real(e_all) if not np.iscomplexobj(e_all) or np.max(np.abs(np.imag(e_all))) < 1e-8
             else e_all,
             "zero_mean": np.concatenate(z_b, axis=1) if z_b else None,
@@ -691,7 +716,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
              min_samples: int | None = None, sigma_target: float | None = None,
              system=None, log: Callable = print, second: bool = False, spin_burn: int | None = None,
              spin_chains: int | None = None, spin_batch: int | None = None,
-             spin_watch=None, spin_compact: bool = False) -> dict:
+             spin_watch=None, spin_compact: bool = False, spin_guide=None) -> dict:
     """Score one state on one instance. Returns the scorecard (dict, JSON-ready).
 
     Since v1.3 (2026-10-08: lowest energy wins, one run per experiment) a score is a FIXED
@@ -702,6 +727,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     jax.config.update("jax_enable_x64", True)
     system = system or Hm.build(inst)
     spin = is_spin(inst)
+    if spin_guide is not None and inst["model"] not in ("Heisenberg", "J1J2"):
+        raise ValueError("expected constrained spin exchange for guided burn")
     if spin_compact and not spin:
         raise ValueError("compact second estimator requires a spin instance")
     if spin_batch is not None:
@@ -736,7 +763,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
                            block=cfg["block"], min_samples=budget,
                            sigma_target_total=(tgt * div if tgt else None), max_seconds=max_hours * 3600,
                            chunk_size=chunk_size, kernel=kernel, log=log, per_site=div, own=own, stop_invalid=True,
-                           spin_batch=spin_batch, spin_watch=spin_watch)
+                           spin_batch=spin_batch, spin_watch=spin_watch, spin_guide=spin_guide)
     if ser.get("incomplete"):
         # Emit the failed gate and raw work counts. There is no usable energy.
         return dict(ser, instance_id=inst["instance_id"], state_hash=Me.state_hash(variables),
@@ -752,6 +779,9 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     card["repeat_check"] = ser["repeat_check"]
     card["local_energy"] = (le_desc if second else "submitted kernel, cross-checked" if kernel is not None
                             else "netket generic, cross-checked")
+    if spin_guide is not None:
+        card["guided_burn"] = ser["guided_burn"]
+        card["sampler"] += " (determinant-guided burn, ordinary production)"
     if spin_compact and second:
         card["compact_work"] = dict(kernel.compact_work)
         card["local_energy"] += " (compact spin padding, checked energy and control)"

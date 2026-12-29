@@ -161,6 +161,25 @@ def test_observation_parity_and_screen_checkpoint(tmp_path, second):
     data = json.loads(path.read_text())
     assert data["blocks"][-1]["pooled"]["median"] == pytest.approx(np.median(ref["e_loc"].real)/64)
     assert not observed["spin_screen"]
+    assert "trace" not in data and not list(tmp_path.glob("*.trace.npz"))
+    traced = SpinWatch(tmp_path / "trace.json", {}, trace=True)
+    result = sample(traced)
+    for key in ("e_loc", "logabs", "acc"):
+        np.testing.assert_array_equal(ref[key], result[key])
+    with np.load(traced.trace, allow_pickle=False) as t:
+        np.testing.assert_array_equal(t["energy"], ref["e_loc"].real / 64)
+        np.testing.assert_array_equal(t["logpsi"].real, ref["logabs"][t["chain"], t["step"]])
+        assert np.all(t["x"].sum(axis=1) == 0)
+        for i in range(t["energy"].shape[1] // 4):
+            block = t["energy"][:, 4*i:4*i+4]
+            a, b = np.unravel_index(np.abs(block - np.median(block)).argmax(), block.shape)
+            assert t["chain"][2*i:2*i+2].tolist() == [a, 0]
+            assert t["step"][2*i:2*i+2].tolist() == [4*i+b, 4*i]
+    import hashlib
+    assert traced.data["trace"]["sha256"] == hashlib.sha256(traced.trace.read_bytes()).hexdigest()
+    traced.report.unlink()
+    with pytest.raises(FileExistsError):
+        sample(SpinWatch(traced.report, {}, trace=True))
     abort = SpinWatch(tmp_path / "abort.json", {}, early=True)
     stopped = sample(abort, cap=1e-12)
     assert stopped["stop"] == "time_cap_in_burn_in" and stopped["aborted"]
