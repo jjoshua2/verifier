@@ -152,6 +152,37 @@ class HostLogPsi:
             self._close = None
 
 
+class SpinEnergyHost:
+    """Evaluate consecutive identical C inputs once within a NetKet energy callback.
+
+    Keep no cache across callbacks. The original model handles all proposals,
+    repeat tests, sampled amplitudes and independent local-energy checks.
+    """
+
+    def __init__(self, host):
+        if not isinstance(host, HostLogPsi) or not host.name.startswith("c:"):
+            raise ValueError("spin energy deduplication needs a C host")
+        self.host = host
+        self.work = dict(calls=0, requested=0, evaluated=0)
+        self._lock = threading.Lock()
+
+    def __call__(self, x):
+        x = np.asarray(x)
+        flat = x.reshape(-1, self.host.n_dof)
+        if (x.shape[-1] != self.host.n_dof or not len(flat)
+                or not np.all((flat == 1) | (flat == -1))):
+            raise ValueError("invalid C host spin energy inputs")
+        first = np.r_[True, np.any(flat[1:] != flat[:-1], axis=1)]
+        distinct = flat[first]
+        values = self.host(distinct)
+        with self._lock:
+            self.work["calls"] += 1
+            self.work["requested"] += len(flat)
+            self.work["evaluated"] += len(distinct)
+        # Restore all multiplicities and order before NetKet sees a log psi.
+        return values[np.cumsum(first)-1].reshape(x.shape[:-1])
+
+
 def _host_module():
     import flax.linen as nn
     import jax

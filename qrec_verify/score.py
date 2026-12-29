@@ -479,7 +479,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
                      max_samples: int | None = None, chunk_size: int | None = None,
                      kernel: Callable | None = None, log: Callable = print, per_site: float = 1.0,
                      own: bool = False, stop_invalid: bool = False, spin_batch: int | None = None,
-                     spin_watch=None, spin_guide=None, spin_hybrid=False) -> dict:
+                     spin_watch=None, spin_guide=None, spin_hybrid=False, energy_host=None) -> dict:
     """Burn in n_burn sweeps per chain (in chunks of BURN_CHUNK, with progress lines), then run the
     chains block by block until at least min_samples are in and the largest of the three sigma
     estimates reaches the target, or the time cap or max_samples is hit. Returns the per-chain series as measure.collect does, plus
@@ -519,7 +519,14 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
     vs = nk.vqs.MCState(sampler, **model_args, variables=variables, sampler_seed=seed,
                         n_samples=sampler.n_chains * block, n_discard_per_chain=0, chunk_size=chunk_size)
     nc = sampler.n_chains
-    streamed = netket_blocks(vs, system.hamiltonian, chunk_size, nc * block) if kernel is None else None
+    energy_vs = vs
+    if energy_host is not None:
+        if kernel is not None or spin_batch is not None or not isinstance(system.hilbert, nk.hilbert.Spin):
+            raise ValueError("spin host deduplication requires the standard NetKet spin estimator")
+        # Separate callback, identical samples. Never modify the sampler model
+        # or the model used by kernel_check, even during JIT tracing.
+        energy_vs = vs._replace_model(model=model.clone(host=energy_host), variables=vs.variables)
+    streamed = netket_blocks(energy_vs, system.hamiltonian, chunk_size, nc * block) if kernel is None else None
     if streamed is not None:
         log("[score] streaming connected configurations through the NetKet kernel")
     e_b, l_b, a_b, z_b = [], [], [], []
@@ -622,10 +629,14 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
                 f"{production.report['physical_attempts']} cumulative")
         samples = np.asarray(samples).reshape(nc, block, -1)
         flat = samples.reshape(nc * block, -1)
+        if energy_host is not None:
+            energy_vs._samples = vs.samples
+            if energy_vs.samples is not vs.samples:
+                raise RuntimeError("NetKet failed to preserve spin energy inputs")
         if streamed is not None:
             e = np.asarray(streamed()).reshape(nc, block)
         elif kernel is None:
-            le = vs.local_estimators(system.hamiltonian, chunk_size=chunk_size)
+            le = energy_vs.local_estimators(system.hamiltonian, chunk_size=chunk_size)
             e = np.asarray(getattr(le, "data", le)).reshape(nc, block)
         else:
             e = np.asarray(kernel(vs.variables, flat)).reshape(nc, block)
@@ -749,7 +760,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
              min_samples: int | None = None, sigma_target: float | None = None,
              system=None, log: Callable = print, second: bool = False, spin_burn: int | None = None,
              spin_chains: int | None = None, spin_batch: int | None = None,
-             spin_watch=None, spin_compact: bool = False, spin_guide=None, spin_hybrid=False) -> dict:
+             spin_watch=None, spin_compact: bool = False, spin_guide=None, spin_hybrid=False,
+             spin_host_dedup=False) -> dict:
     """Score one state on one instance. Returns the scorecard (dict, JSON-ready).
 
     Since v1.3 (2026-10-08: lowest energy wins, one run per experiment) a score is a FIXED
@@ -766,6 +778,13 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
         raise ValueError("hybrid production requires a determinant guide")
     if spin_compact and not spin:
         raise ValueError("compact second estimator requires a spin instance")
+    energy_host = None
+    if spin_host_dedup:
+        from .external import SpinEnergyHost
+        if not spin or kernel is not None or spin_batch is not None:
+            raise ValueError("spin host deduplication needs a spin C host without a custom kernel")
+        if not second:
+            energy_host = SpinEnergyHost(getattr(model, "host", None))
     if spin_batch is not None:
         if not spin or type(spin_batch) is not int or spin_batch < 1:
             raise ValueError("spin batching requires a spin model and positive batch size")
@@ -799,7 +818,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
                            sigma_target_total=(tgt * div if tgt else None), max_seconds=max_hours * 3600,
                            chunk_size=chunk_size, kernel=kernel, log=log, per_site=div, own=own, stop_invalid=True,
                            spin_batch=spin_batch, spin_watch=spin_watch, spin_guide=spin_guide,
-                           spin_hybrid=spin_hybrid and not second)
+                           spin_hybrid=spin_hybrid and not second, energy_host=energy_host)
     if ser.get("incomplete"):
         # Emit the failed gate and raw work counts. There is no usable energy.
         return dict(ser, instance_id=inst["instance_id"], state_hash=Me.state_hash(variables),
@@ -829,6 +848,9 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     if spin_compact and second:
         card["compact_work"] = dict(kernel.compact_work)
         card["local_energy"] += " (compact spin padding, checked energy and control)"
+    if energy_host is not None:
+        card["spin_host_work"] = dict(energy_host.work)
+        card["local_energy"] += " (consecutive identical C host inputs evaluated once per callback)"
     card["variant"] = "second" if second else "first"
     card["budget_samples"] = budget
     card["sigma_target_per_site"] = tgt
