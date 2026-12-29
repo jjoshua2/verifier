@@ -65,6 +65,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     mode = p.add_mutually_exclusive_group(required=True)
     mode.add_argument("--state")
     mode.add_argument("--mps")
+    p.add_argument("--no-mps-variance", action="store_true",
+                   help="research impurity MPS only: skip the optional second moment in both runs")
     p.add_argument("--params")
     p.add_argument("--configs", help="FP64 reference x and logpsi for logpsi-check")
     p.add_argument("--kernel")
@@ -92,6 +94,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     if seeds[0] == seeds[1] or not all(0 <= s < 2**32 for s in seeds):
         p.error("expected two different seeds from 0 to 4294967295")
     inst = json.loads(Path(a.instance_file).read_text())
+    if a.no_mps_variance and (upstream or not a.mps or inst["model"] != "Impurity"):
+        p.error("--no-mps-variance requires a research impurity MPS pair")
     if a.spin_batch is not None:
         from qrec_verify.external import parse_spec
         if (a.spin_batch < 1 or upstream or a.mps or not R.SC.is_spin(inst)
@@ -108,6 +112,9 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         if val is not None:
             inputs.extend(["--" + key.replace("_", "-"), str(val)])
     a.cmd = "mps-score" if a.mps else "score"
+    if a.no_mps_variance:
+        a.variance = "no"
+        inputs.extend(["--variance", a.variance])
     meta = R.provenance(inst, a)
     if upstream:
         for line in (scorer / "requirements.txt").read_text().splitlines():

@@ -65,6 +65,11 @@ def provenance(inst, args):
     meta = dict(instance_sha256=fingerprint(inst), verifier_sha256=source_digest(),
                 verifier_commit=revision(), dependencies=versions())
     if args.cmd == "mps-score":
+        if inst["model"] == "Impurity":
+            from . import impurity as IM
+            meta["hamiltonian_sha256"] = file_digest(IM.file_for(inst))
+            meta["impurity_mps"] = "endpoint-v1"
+            meta["variance"] = getattr(args, "variance", "auto")
         return dict(meta, checkpoint_sha256=file_digest(args.mps))
     if getattr(args, "heg_workers", None) is not None:
         meta["heg_workers"] = args.heg_workers
@@ -90,8 +95,33 @@ def budget(inst):
     return (SC.SPIN if SC.is_spin(inst) else SC.FERMION)["min_samples"]
 
 
+def impurity_cross_check(card):
+    """An exact expectation alone is useful as a screen, not a completed pair."""
+    from .mps import SAMPLING_Z
+    s = card.get("sampling")
+    if not isinstance(s, dict) or not isinstance(card.get("gates"), list):
+        return False
+    checks = [g.get("status") for g in card["gates"] if isinstance(g, dict) and g.get("name") == "sampling"]
+    if (checks != ["pass"] or type(s.get("seed")) is not int or s["seed"] != card.get("seed")
+            or type(s.get("n_samples")) is not int or s["n_samples"] < 512
+            or type(card.get("n_samples")) is not int or s["n_samples"] != card["n_samples"]
+            or not finite_number(card.get("energy_total"))
+            or not all(finite_number(s.get(k)) for k in
+                       ("mean_total", "stderr_total", "imag_mean", "imag_stderr", "imag_max", "z"))):
+        return False
+    e, se = card["energy_total"], s["stderr_total"]
+    if se < 0 or s["imag_stderr"] < 0 or s["imag_max"] < 0:
+        return False
+    delta = s["mean_total"] - e
+    real_ok = (abs(delta) < 1e-9 * max(1., abs(e)) and s["z"] == 0 if se == 0 else
+               abs(s["z"]) <= SAMPLING_Z and math.isclose(delta / se, s["z"], abs_tol=1e-12))
+    return real_ok and abs(s["imag_mean"]) <= max(1e-10 * max(1., abs(e)), SAMPLING_Z * s["imag_stderr"])
+
+
 def full_budget(inst, card):
     if card.get("kind") == "mps":
+        if inst["model"] == "Impurity" and not impurity_cross_check(card):
+            return False
         return (card.get("deterministic") is True and card.get("method") == "exact MPS contraction"
                 and card.get("sigma_per_site") == 0)
     n, requested = card.get("n_samples"), card.get("budget_samples")
@@ -252,6 +282,13 @@ def audit_card(inst, c, tag, *, digest=None):
             "full budget not established")
     if c.get("kind") == "mps":
         require(c.get("state_hash") == meta.get("checkpoint_sha256"), "MPS checksum mismatch")
+        if inst["model"] == "Impurity":
+            from . import impurity as IM
+            require(meta.get("hamiltonian_sha256") == file_digest(IM.file_for(inst)),
+                    "impurity Hamiltonian checksum mismatch")
+            require(meta.get("impurity_mps") == "endpoint-v1", "missing impurity protocol")
+            require(meta.get("variance") in ("auto", "yes", "no"), "missing variance setting")
+            require(impurity_cross_check(c), "missing or invalid impurity sampling cross-check")
     else:
         require(bool(meta.get("state_file_sha256")), "state source missing")
         require(c.get("variant") in ("first", "second"), "unknown sampler")

@@ -5,6 +5,46 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
+## Impurity MPS research preview
+
+This branch adds a research route to the 2.6.2 base. The cards identify it with
+`research.impurity_mps = endpoint-v1`, a source digest, the Hamiltonian parameter
+file hash, and the checkpoint hash. It is separate from official QMBL scoring.
+For reproducibility, use the full verifier checkout with its `instances` folder,
+install `requirements.txt` and `requirements-mps.txt`, and run from the checkout.
+
+```bash
+export JAX_ENABLE_X64=true OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python run_pair.py --instance-file instances/Impurity/TB-DMFT-SOC_19.json \
+  --mps /path/to/state.h5 --dir results/soc19 --no-mps-variance
+```
+
+Use a new directory for every pair. Omitting the last flag restores automatic
+second-moment evaluation. The flag skips only the optional variance on both
+measurements. Neither mode skips the energy, charge or local-energy checks.
+Inspect `summary.json` and both cards. Each full research card needs at least
+512 independent Born draws with the recorded seed and a passing NetKet check.
+The seeds differ but the sampling implementation is the same. The energy itself
+is the deterministic expectation of the input state. A skipped cross-check is
+a screen even when an individual contraction qualifies with a warning.
+
+The implementation follows the [proposed impurity route](https://github.com/quantum-many-body-leaderboard/verifier/pull/3)
+and the [independent replay](https://github.com/jjoshua2/open-problems/tree/b9d512c0609d6ec67a02963678b567167e1f7436/research/impurity-soc-oracle).
+It keeps the stable imaginary-mean and exact-reference tests. In the star geometry
+the coefficient of a bath hop sits at the bath endpoint. Shared impurity endpoints
+need at most four odd channels per orbital. The three-orbital model needs at
+most twelve more even channels and two boundary channels. This width bound
+does not cover bath-bath hopping. Solver-specific layouts and real-subspace
+approximations are outside the verifier.
+
+```bash
+python -m pytest -q tests/test_impurity_oracle.py tests/test_impurity_evidence.py tests/test_research.py tests/test_pair.py
+for name in TB-DMFT_9 TB-DMFT-SOC_9 TB-DMFT_19 TB-DMFT-SOC_19
+do
+  python tests/check_impurity_connections.py "$name"
+done
+```
+
 ## Research-stable 2.6.2
 
 For slow CPU measurements of exported HEG states, try `--heg-workers 4
