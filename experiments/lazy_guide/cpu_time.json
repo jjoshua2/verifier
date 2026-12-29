@@ -1,0 +1,113 @@
+{
+  "start": "2026-12-29T22:05:06.390052+00:00",
+  "duration_s": 60.00923687899922,
+  "load": [
+    14.62158203125,
+    17.26025390625,
+    17.833984375
+  ],
+  "hz": 100,
+  "steal_fraction": 0.5268676516018826,
+  "ticks": {
+    "cpu": {
+      "user": 16784,
+      "nice": 2856,
+      "system": 134,
+      "idle": 6258,
+      "iowait": 0,
+      "irq": 0,
+      "softirq": 4,
+      "steal": 28993
+    },
+    "cpu0": {
+      "user": 2800,
+      "nice": 354,
+      "system": 12,
+      "idle": 792,
+      "iowait": 0,
+      "irq": 0,
+      "softirq": 1,
+      "steal": 2122
+    },
+    "cpu1": {
+      "user": 1695,
+      "nice": 599,
+      "system": 12,
+      "idle": 826,
+      "iowait": 0,
+      "irq": 0,
+      "softirq": 1,
+      "steal": 2969
+    },
+    "cpu2": {
+      "user": 2198,
+      "nice": 162,
+      "system": 22,
+      "idle": 617,
+      "iowait": 0,
+      "irq": 0,
+      "softirq": 0,
+      "steal": 3112
+    },
+    "cpu3": {
+      "user": 1711,
+      "nice": 307,
+      "system": 12,
+      "idle": 721,
+      "iowait": 0,
+      "irq": 0,
+      "softirq": 0,
+      "steal": 3388
+    },
+    "cpu4": {
+      "user": 1888,
+      "nice": 161,
+      "system": 11,
+      "idle": 646,
+      "iowait": 0,
+      "irq": 0,
+      "softirq": 0,
+      "steal": 3414
+    },
+    "cpu5": {
+      "user": 1434,
+      "nice": 576,
+      "system": 18,
+      "idle": 667,
+      "iowait": 0,
+      "irq": 0,
+      "softirq": 1,
+      "steal": 3430
+    },
+    "cpu6": {
+      "user": 1739,
+      "nice": 238,
+      "system": 8,
+      "idle": 755,
+      "iowait": 0,
+      "irq": 0,
+      "softirq": 2,
+      "steal": 3369
+    },
+    "cpu7": {
+      "user": 1705,
+      "nice": 209,
+      "system": 24,
+      "idle": 536,
+      "iowait": 0,
+      "irq": 0,
+      "softirq": 0,
+      "steal": 3648
+    },
+    "cpu8": {
+      "user": 1613,
+      "nice": 252,
+      "system": 16,
+      "idle": 698,
+      "iowait": 0,
+      "irq": 0,
+      "softirq": 0,
+      "steal": 3541
+    }
+  }
+}
