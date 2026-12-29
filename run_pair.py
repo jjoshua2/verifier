@@ -76,6 +76,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     p.add_argument("--spin-trace", action="store_true",
                    help="also retain the spin energy series and two configurations per block on each score")
     p.add_argument("--spin-guide", help="NPZ pairing matrix for corrected determinant-guided burn on both samplers")
+    p.add_argument("--spin-hybrid", action="store_true",
+                   help="with --spin-guide, use corrected PT plus full physical sweeps on the first score")
     p.add_argument("--spin-compact", action="store_true",
                    help="pack zero-weight spin padding on the second sampler only")
     p.add_argument("--spin-batch", type=int,
@@ -109,6 +111,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         p.error("--no-mps-variance requires a research impurity MPS pair")
     if a.spin_guide is not None and (upstream or a.mps or inst["model"] not in ("Heisenberg", "J1J2")):
         p.error("--spin-guide requires a research exchange pair")
+    if a.spin_hybrid and a.spin_guide is None:
+        p.error("--spin-hybrid requires --spin-guide")
     if a.spin_compact and (upstream or a.mps or not R.SC.is_spin(inst)):
         p.error("--spin-compact requires a research spin pair")
     if a.spin_diagnostics and (upstream or a.mps or not R.SC.is_spin(inst)):
@@ -158,6 +162,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
                 mode="local upstream" if upstream else "research", max_hours=a.max_hours)
     if a.spin_guide is not None:
         plan["spin_guide"] = a.spin_guide
+    if a.spin_hybrid:
+        plan["spin_hybrid"] = True
     if a.spin_diagnostics:
         plan["spin_diagnostics"] = True
     if a.spin_trace:
@@ -219,6 +225,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
                 args.append("--heg-burnin-refresh")
             if a.spin_guide is not None:
                 args.extend(["--spin-guide", a.spin_guide])
+            if a.spin_hybrid:
+                args.append("--spin-hybrid")
             if a.spin_compact:
                 args.append("--spin-compact")
             if a.spin_diagnostics:

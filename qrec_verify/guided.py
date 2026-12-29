@@ -1,4 +1,4 @@
-"""Opt-in determinant-guided burn for constrained exchange samplers, with exact outer MH."""
+"""Opt-in determinant-guided exchanges with full-state Metropolis corrections."""
 from __future__ import annotations
 
 import ctypes as C
@@ -12,6 +12,7 @@ import numpy as np
 
 # Ordinary NetKet sweeps in addition to the entire guided budget.
 EXTRA = 16
+HYBRID = "pt-full-physical-v1"
 SOURCE = Path(__file__).with_name("guide.cpp")
 
 
@@ -60,6 +61,23 @@ def exchange_temperatures(beta, lp, rng):
 
 class GuidedBurn:
     def __init__(self, vs, path, seed):
+        self._start(vs)
+        data = Path(path).read_bytes()
+        with np.load(io.BytesIO(data), allow_pickle=False) as guide:
+            matrix = guide["f"]
+            if matrix.dtype.kind != "f":
+                raise ValueError("expected real floating-point pairing matrix")
+            self.f = np.array(matrix, dtype=float, order="C")
+        if (self.f.shape != (self.n, self.n) or not np.array_equal(self.f, self.f.T)
+                or not np.isfinite(self.f).all()):
+            raise ValueError("guide needs a real, finite, symmetric pairing matrix")
+        self.rng = np.random.default_rng([seed, 0x47D31])
+        self.probes = np.random.default_rng([seed, 0xA0D17])
+        self.engine = load_engine()
+        self.report["guide_sha256"] = hashlib.sha256(data).hexdigest()
+        self.lp = self.target(self.x)
+
+    def _start(self, vs):
         self.vs = vs
         s = vs.sampler
         r = getattr(s, "n_replicas", 1)
@@ -77,31 +95,17 @@ class GuidedBurn:
             raise ValueError("invalid physical replica")
         self.ladder = np.sort(self.beta, axis=1)
         self.edges = np.asarray(s.rule.clusters, dtype=np.int32)
-        data = Path(path).read_bytes()
-        with np.load(io.BytesIO(data), allow_pickle=False) as guide:
-            matrix = guide["f"]
-            if matrix.dtype.kind != "f":
-                raise ValueError("expected real floating-point pairing matrix")
-            self.f = np.array(matrix, dtype=float, order="C")
-        if (self.f.shape != (self.n, self.n) or not np.array_equal(self.f, self.f.T)
-                or not np.isfinite(self.f).all()):
-            raise ValueError("guide needs a real, finite, symmetric pairing matrix")
-        self.rng = np.random.default_rng([seed, 0x47D31])
-        self.probes = np.random.default_rng([seed, 0xA0D17])
-        self.engine = load_engine()
-        self.lp = self.target(self.x)
         self.moved = np.zeros(self.k, dtype=np.int64)
         self.changes = np.zeros(s.n_chains, dtype=np.int64)
         self.report = dict(sweeps=0, physical_accepted=0, physical_changed=0, inner_attempts=0, inner_accepted=0, direct_attempts=0,
                            direct_accepted=0, outer_accepted=0, swaps=0, swapped=0, replays=0,
                            max_drift=0., max_final_error=0., reference_paths=0,
-                           repeat_max=0., replicas=r, sites=self.n, ordinary_extra=0,
-                           guide_sha256=hashlib.sha256(data).hexdigest())
+                           repeat_max=0., replicas=r, sites=self.n, ordinary_extra=0)
 
     def target(self, x):
         lp = np.asarray(self.vs.log_value(x))
         if lp.shape != (len(x),) or not np.isfinite(lp).all():
-            raise ValueError("invalid full-state log amplitude during guided burn")
+            raise ValueError("invalid full-state log amplitude during guided exchange")
         return 2. * lp.real
 
     def step(self):
@@ -149,19 +153,105 @@ class GuidedBurn:
         w["sweeps"] += 1
 
     def advance(self, count):
-        import jax.numpy as jnp
         for _ in range(count):
             self.step()
+        self._sync()
+
+    def _sync(self):
+        import jax.numpy as jnp
         # Independently re-evaluate the target on all replicas at each boundary.
         error = float(np.max(np.abs(self.target(self.x) - self.lp)))
-        if error > 1.e-8 or not np.array_equal(np.sort(self.beta, axis=1), self.ladder):
-            raise ValueError("guided burn target repeat or replica check failed")
+        if not error <= 1.e-8 or not np.array_equal(np.sort(self.beta, axis=1), self.ladder):
+            raise ValueError("guided target repeat or replica check failed")
         self.report["repeat_max"] = max(self.report["repeat_max"], error)
         self.report["min_physical_changes"] = int(self.changes.min())
         self.report["min_moves"] = int(self.moved.min())
         s = self.vs.sampler_state
-        changes = dict(σ=jnp.asarray(self.x, dtype=s.σ.dtype), log_prob=jnp.asarray(self.lp))
+        # On CPU jnp.asarray may share NumPy storage. Never let a later step
+        # modify a sampler state already handed to NetKet.
+        changes = dict(σ=jnp.array(self.x, dtype=s.σ.dtype, copy=True),
+                       log_prob=jnp.array(self.lp, copy=True))
         if self.r > 1:
             idx = np.argmax(self.beta, axis=1)
-            changes.update(beta=jnp.asarray(self.beta), beta_0_index=jnp.asarray(idx, dtype=s.beta_0_index.dtype))
+            changes.update(beta=jnp.array(self.beta, copy=True),
+                           beta_0_index=jnp.asarray(idx, dtype=s.beta_0_index.dtype))
         self.vs.sampler_state = s.replace(**changes)
+
+
+class GuidedProduction(GuidedBurn):
+    """One corrected PT sweep, then N ordinary exchanges at physical temperature.
+
+    Continue both independent guide streams. Read configurations and temperatures
+    back from NetKet *after* the extra ordinary burn, never from the burn cache.
+    """
+    def __init__(self, burn):
+        import jax
+        import netket as nk
+
+        self._start(burn.vs)
+        state = self.vs.sampler_state
+        s = self.vs.sampler
+        if (self.r != 16 or not np.array_equal(self.ladder, burn.ladder)
+                or not np.array_equal(self.beta.argmax(axis=1), state.beta_0_index)):
+            raise ValueError("invalid production temperature ladder or physical replica")
+        self.engine, self.f = burn.engine, burn.f
+        self.rng, self.probes = burn.rng, burn.probes
+        self.lp = self.target(self.x)
+        self.report.update(guide_sha256=burn.report["guide_sha256"], checked_draws=0,
+                           max_draw_error=0., physical_attempts=0, physical_exchanges=0,
+                           physical_swaps=0)
+        # Keep the PT exchange graph (distance <= 2) and the full untempered
+        # wave function. The auxiliary sampler supplies the RNG and counters.
+        self.physical = nk.sampler.MetropolisSampler(
+            s.hilbert, s.rule, n_chains=s.n_chains, sweep_size=self.n, dtype=s.dtype)
+        self.state = self.physical.init_state(
+            self.vs._apply_fun, self.vs.variables, seed=jax.random.fold_in(state.rng, 0x50524F44))
+
+    def sample(self, count):
+        import jax.numpy as jnp
+
+        chains = len(self.beta)
+        rows = np.empty((chains, count, self.n), dtype=np.int8)
+        logp = np.empty((chains, count))
+        for t in range(count):
+            prev = self.beta.argmax(axis=1)
+            self.step()
+            # Swaps change the physical slot separately for each chain.
+            current = self.beta.argmax(axis=1)
+            self.report["physical_swaps"] += int(np.count_nonzero(current != prev))
+            idx = np.arange(chains) * self.r + current
+            if not np.all(self.beta.ravel()[idx] == 1.):
+                raise ValueError("missing physical replica")
+            start = self.state.replace(σ=jnp.asarray(self.x[idx], dtype=self.state.σ.dtype),
+                                       log_prob=jnp.asarray(self.lp[idx]))
+            _, self.state = self.physical.sample(self.vs._apply_fun, self.vs.variables,
+                                                 state=start, chain_length=1)
+            rows[:, t] = self.state.σ
+            logp[:, t] = self.state.log_prob
+            # The next proposal must start at the physical sweep's actual endpoint.
+            self.x[idx], self.lp[idx] = rows[:, t], logp[:, t]
+        attempts = int(self.state.n_steps_proc)
+        if (attempts != self.report["sweeps"] * chains * self.n or not np.isfinite(logp).all()
+                or not np.isin(rows, (-1, 1)).all() or np.any(rows.sum(axis=-1))):
+            raise ValueError("invalid physical sweep count, probability or spin sector")
+        accepted = np.asarray(self.state.n_accepted_proc)
+        self.report.update(physical_attempts=attempts, physical_exchanges=int(accepted.sum()),
+                           min_physical_exchanges=int(accepted.min()))
+        self._sync()
+        # Both NetKet estimator paths read MCState.samples. Replace its cached
+        # burn samples and fail if the pinned cache contract changes.
+        samples = jnp.asarray(rows, dtype=self.vs.sampler_state.σ.dtype)
+        self.vs._samples = samples
+        if self.vs.samples is not samples:
+            raise RuntimeError("NetKet did not retain the production samples")
+        return samples, logp
+
+    def check(self, logp, lp):
+        """Compare every retained probability with the block's independent log psi."""
+        if logp.shape != lp.shape or not np.isfinite(lp).all():
+            raise ValueError("invalid production log amplitudes")
+        error = float(np.max(np.abs(logp - 2. * lp.real)))
+        if not error <= 1.e-8:
+            raise ValueError("physical production probability mismatch")
+        self.report["max_draw_error"] = max(self.report["max_draw_error"], error)
+        self.report["checked_draws"] += logp.size

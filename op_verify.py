@@ -270,6 +270,8 @@ def main(argv=None):
             starts.add_argument("--spin-warm-start", help="screen from an aborted run's physical spin rows (.npz)")
             p.add_argument("--spin-burn", type=int, help="spin sweeps for a screen (below 4096 cannot verify)")
             p.add_argument("--spin-guide", help="NPZ with symmetric f for corrected determinant-guided spin burn")
+            p.add_argument("--spin-hybrid", action="store_true",
+                           help="with --spin-guide, use corrected PT plus full physical sweeps on the first score")
             p.add_argument("--spin-compact", action="store_true",
                            help="pack zero-weight spin padding on the second sampler only. First stays unchanged")
             p.add_argument("--spin-batch", type=int,
@@ -533,6 +535,8 @@ def main(argv=None):
         ap.error("--spin-chains requires --second on a spin model and at least two chains")
     if a.spin_guide is not None and inst["model"] not in ("Heisenberg", "J1J2"):
         ap.error("--spin-guide needs a constrained exchange model")
+    if a.spin_hybrid and a.spin_guide is None:
+        ap.error("--spin-hybrid requires --spin-guide")
     if a.spin_compact and not SC.is_spin(inst):
         ap.error("--spin-compact requires a spin model")
     if a.spin_batch is not None and (a.spin_batch < 1 or not SC.is_spin(inst)
@@ -609,7 +613,8 @@ def main(argv=None):
                            chunk_size=a.chunk_size, state_id=str(pathlib.Path(a.params or a.state)),
                            min_samples=a.min_samples, sigma_target=a.sigma_target, second=a.second,
                            spin_burn=a.spin_burn, spin_chains=a.spin_chains, spin_batch=a.spin_batch,
-                           spin_watch=watch, spin_compact=a.spin_compact, spin_guide=a.spin_guide)
+                           spin_watch=watch, spin_compact=a.spin_compact, spin_guide=a.spin_guide,
+                           spin_hybrid=a.spin_hybrid)
     finally:
         st.close()
     card["seed"] = a.seed

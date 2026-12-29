@@ -12,7 +12,7 @@ import subprocess
 
 from . import continuum as CT, instance as I, molecule as MOL, quantum_dot as QD, score as SC
 
-VERSION = "research-stable 2.8.0 (based on QMBL v1.14.3)"
+VERSION = "research 2.8.0 + hybrid PT preview (based on QMBL v1.14.3)"
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -75,6 +75,9 @@ def provenance(inst, args):
         meta["heg_workers"] = args.heg_workers
     if getattr(args, "spin_guide", None) is not None:
         meta["spin_guide_sha256"] = file_digest(args.spin_guide)
+    if getattr(args, "spin_hybrid", False):
+        from .guided import HYBRID
+        meta["spin_hybrid"] = HYBRID
     if getattr(args, "spin_compact", False):
         meta["spin_compact"] = True
     if getattr(args, "spin_batch", None) is not None:
@@ -187,6 +190,12 @@ def stamp(inst, card, meta):
         full = (full and isinstance(w, dict) and type(w.get("sweeps")) is int
                 and w["sweeps"] >= SC.SPIN["n_burn"] and w.get("ordinary_extra") == EXTRA
                 and card.get("n_burn") == w["sweeps"] + EXTRA)
+    if not valid_hybrid(inst, card, meta):
+        full = False
+        card.update(qualified=False, status="fail", __METRIC__=None,
+                    beats_qmbl_bar=False, beats_project_bar=False)
+        card.setdefault("gates", []).append(dict(name="hybrid", status="fail",
+                                                detail="Missing or inconsistent hybrid PT evidence"))
     card.update(verifier=VERSION, research=meta, full_budget=full,
                 evidence="research" if full else "screen")
 
@@ -288,11 +297,11 @@ def gate_evidence(inst, c):
     return None
 
 
-def valid_guide_report(inst, card, meta):
+def valid_guide_report(inst, card, meta, *, production=False):
     """Cross-check workload and movement totals before accepting a guided score."""
     from .guided import EXTRA
 
-    w = card.get("guided_burn")
+    w = card.get("guided_production" if production else "guided_burn")
     chains = card.get("n_chains")
     digest = meta.get("spin_guide_sha256")
     if (inst.get("model") not in ("Heisenberg", "J1J2") or card.get("kind") == "mps"
@@ -309,13 +318,27 @@ def valid_guide_report(inst, card, meta):
     r = SC.SPIN["n_replicas"] if card.get("variant") == "first" else 1
     physical = chains * w["sweeps"]
     paths = physical * r
+    if production:
+        if (card.get("variant") != "first" or w["ordinary_extra"] != 0
+                or w["sweeps"] != card.get("n_steps") or w["sweeps"] <= 0
+                or any(type(w.get(k)) is not int for k in
+                       ("physical_attempts", "physical_exchanges", "min_physical_exchanges",
+                        "physical_swaps", "checked_draws"))
+                or w["physical_attempts"] != physical * w["sites"]
+                or not 0 < w["min_physical_exchanges"] * chains <= w["physical_exchanges"] <= w["physical_attempts"]
+                or not 0 <= w["physical_swaps"] <= min(physical, w["swapped"])
+                or not physical == w["checked_draws"] == card.get("n_samples")
+                or not finite_number(w.get("max_draw_error")) or not 0 <= w["max_draw_error"] <= 1e-8):
+            return False
+    elif (w["sweeps"] < SC.SPIN["n_burn"] or w["ordinary_extra"] != EXTRA
+          or card.get("n_burn") != w["sweeps"] + EXTRA):
+        return False
     # A changed endpoint needs at least one accepted inner exchange. A
     # physical change is also an outer acceptance. No change can occur
     # without an accepted outer proposal or direct exchange.
     return (w["replicas"] == r and w["sites"] == inst.get("n_sites")
-            and w["sites"] in (8, 16, 64, 96, 196) and w["sweeps"] >= SC.SPIN["n_burn"]
-            and w["reference_paths"] == w["sweeps"] and w["ordinary_extra"] == EXTRA
-            and card.get("n_burn") == w["sweeps"] + EXTRA
+            and w["sites"] in (8, 16, 64, 96, 196)
+            and w["reference_paths"] == w["sweeps"]
             and w["direct_attempts"] == paths and w["inner_attempts"] == paths * w["sites"]
             and 0 < w["direct_accepted"] <= paths
             and 0 < w["min_physical_changes"] * chains <= w["physical_changed"]
@@ -331,6 +354,18 @@ def valid_guide_report(inst, card, meta):
             and (w["replays"] > 0 or w["max_drift"] == 0)
             and all(finite_number(w.get(k)) and 0 <= w[k] <= 1e-8
                     for k in ("max_final_error", "repeat_max")))
+
+
+def valid_hybrid(inst, card, meta):
+    """The pair opts in together. Only the first measurement may change production."""
+    if "spin_hybrid" not in meta:
+        return "production_protocol" not in card and "guided_production" not in card
+    from .guided import HYBRID
+    if meta["spin_hybrid"] != HYBRID or "spin_guide_sha256" not in meta:
+        return False
+    if card.get("variant") == "second":
+        return card.get("production_protocol") == "netket-exchange" and "guided_production" not in card
+    return card.get("production_protocol") == HYBRID and valid_guide_report(inst, card, meta, production=True)
 
 
 def audit_card(inst, c, tag, *, digest=None):
@@ -380,6 +415,7 @@ def audit_card(inst, c, tag, *, digest=None):
                         "missing or failed compact spin control check")
     if "spin_guide_sha256" in meta or "guided_burn" in c:
         require(valid_guide_report(inst, c, meta), "missing, inconsistent or failed guided burn evidence")
+    require(valid_hybrid(inst, c, meta), "missing, inconsistent or failed hybrid PT evidence")
     if "spin_batch" in meta:
         require(SC.is_spin(inst) and c.get("kind") != "mps" and meta.get("framework") in ("jax", "flax")
                 and type(meta["spin_batch"]) is int and meta["spin_batch"] > 0,
