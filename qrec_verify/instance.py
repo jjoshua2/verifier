@@ -8,6 +8,7 @@ recomputed `dof` and `einf` against the values stored on the rows.
 from __future__ import annotations
 
 import json
+import math
 import re
 from pathlib import Path
 
@@ -256,6 +257,17 @@ def exact_record(inst: dict) -> dict | None:
     rows = [r for r in inst["rows"] if _ground_state_exact(r) and not r.get("defect")]
     rows.sort(key=lambda r: ((r.get("sigma") or 0.0), r["energy"]))
     return rows[0] if rows else None
+
+
+def exact_check(exact: dict, energy: float, sigma: float) -> dict:
+    """One total-energy sanity check for individual and combined results."""
+    ref = float(exact["energy"])
+    se = math.hypot(sigma, exact.get("sigma") or 0.0)
+    # Allow a handful of floating-point steps between independent eigensolvers
+    # only if both the reference and the estimate have zero reported error.
+    allowance = 3 * se if se else 16 * math.ulp(ref)
+    return dict(reference_total=ref, difference_total=energy - ref, allowance_total=allowance,
+                rule="3 sigma" if se else "16 ulp", below=bool(energy < ref - allowance))
 
 
 def lowest_record(inst: dict) -> dict | None:

@@ -148,6 +148,25 @@ def test_cost_estimate():
               f"dense file {c['gb_mps']:.3g} GB")
 
 
+def test_exact_floor():
+    """Same zero-sigma rule as research-stable. Exact rows never earn a record."""
+    import math
+    import op_verify as OV
+    inst = I.load("J1J2/square_16_P_0.5")
+    exact = I.exact_record(inst)
+    total = exact["energy"]
+    div = I.per_site_divisor(inst)
+    for steps, ok in ((-2, True), (0, True), (2, True), (16, True), (17, False), (1000, False)):
+        c = dict(energy_per_site=(total - steps * math.ulp(total)) / div,
+                 sigma_per_site=0., qualified=True, state_hash="h")
+        r = OV.combine(inst, dict(c, seed=1), dict(c, seed=2))
+        assert r["verified"] is ok and r["new_record"] is False, r
+    for se, ref_se in ((0.001, 0.), (0., 0.001)):
+        row = dict(exact, sigma=ref_se)
+        assert not I.exact_check(row, total - 0.002, se)["below"]
+        assert I.exact_check(row, total - 0.004, se)["below"]
+
+
 def test_combine_deterministic():
     """Two exact evaluations (sigma 0) of one file: equal energies verify, a difference above
     rounding does not."""

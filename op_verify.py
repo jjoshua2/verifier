@@ -168,8 +168,10 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
                                for r in inst["rows"] if r.get("bound_type") in ("projected", "extrapolated")
                                and not r.get("defect") and out["energy_total"] < r["energy"]]
     ex = I.exact_record(inst)
-    if ex is not None and out["energy_total"] < ex["energy"] - 3 * math.hypot(out["sigma_total"], ex.get("sigma") or 0.0):
-        problems.append("below the exact energy: a bug, not a result")
+    if ex is not None:
+        out["exact_check"] = I.exact_check(ex, out["energy_total"], out["sigma_total"])
+        if out["exact_check"]["below"]:
+            problems.append("below the exact energy: a bug, not a result")
     out["problems"] = problems
     out["verified"] = not problems
     out["claim_ready"] = not problems and (not out["below_estimates"] or out["second_sampler"])
