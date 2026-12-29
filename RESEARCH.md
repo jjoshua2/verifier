@@ -40,6 +40,8 @@ python op_verify.py compare-evaluators --instance-file "$INSTANCE" \
 
 Default kinetic replay uses reverse-over-reverse differentiation. The signed
 mean (candidate minus reference), RMS and maximum errors complement each other.
+For a failed comparison see `failed_count`, the first 32 `failed_indices`
+and `worst_failure` (largest excess above the row-specific tolerance).
 Kinetic and potential mistakes can cancel in a total. Require separate checks.
 
 For an additional derivative-independent screen, repeat the command with

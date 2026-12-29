@@ -28,14 +28,23 @@ def compare(reference, candidate, *, atol, rtol, phase_offset=False):
     result = dict(n=n, atol=atol, rtol=rtol, phase_offset=offset, checks={})
 
     def check(name, error, limit):
-        if not np.isfinite(error).all():
-            raise ValueError(f"nonfinite {name} difference")
+        if not np.isfinite(np.abs(error)).all() or not np.isfinite(limit).all():
+            raise ValueError(f"nonfinite {name} difference or tolerance")
         worst = int(np.argmax(np.abs(error)))
         peak = float(abs(error[worst]))
-        result["checks"][name] = {"max_abs": peak, "index": worst,
-                                  "mean_real": float(np.sum(error.real / n)),
-                                  "rms": peak * float(np.sqrt(np.mean((np.abs(error)/peak)**2))) if peak else 0.,
-                                  "pass": bool(np.all(np.abs(error) <= limit))}
+        limits = np.broadcast_to(limit, error.shape)
+        failed = np.flatnonzero(np.abs(error) > limits)
+        item = result["checks"][name] = {
+            "max_abs": peak, "index": worst, "mean_real": float(np.sum(error.real / n)),
+            "rms": peak * float(np.sqrt(np.mean((np.abs(error)/peak)**2))) if peak else 0.,
+            "failed_count": int(len(failed)), "pass": not len(failed),
+        }
+        # The largest absolute error can pass at large |reference| while
+        # a smaller one elsewhere exceeds its own relative tolerance.
+        if len(failed):
+            item["failed_indices"] = failed[:32].tolist()
+            i = int(np.argmax(np.abs(error) - limits))
+            item["worst_failure"] = dict(index=i, abs_error=float(abs(error[i])), limit=float(limits[i]))
 
     check("log_abs", diff.real, atol)
     check("phase", np.angle(np.exp(1j * (diff.imag - offset))), atol)

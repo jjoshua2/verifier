@@ -64,3 +64,20 @@ def test_finite_difference_screen_rejects_other_models(tmp_path):
     np.savez(path, x=np.ones((2,4)), logpsi=np.zeros(2))
     with pytest.raises(ValueError,match="HEG fixture"):
         compare.replay(dict(model="J1J2",n_sites=4), None, path, atol=1e-7, rtol=0, heg_fd_screen=True)
+
+
+def test_largest_error_can_pass_while_a_smaller_error_fails():
+    ref = dict(logpsi=np.zeros(3), kinetic=np.array([100., .01, .1]))
+    got = dict(logpsi=np.zeros(3), kinetic=ref["kinetic"] + [1.e-4, 2.e-5, 3.e-5])
+    r = compare.compare(ref, got, atol=1e-6, rtol=1e-5)
+    k = r["checks"]["kinetic"]
+    assert not r["pass"] and k["index"] == 0
+    assert k["failed_count"] == 2 and k["failed_indices"] == [1, 2]
+    assert k["worst_failure"]["index"] == 2
+    assert k["worst_failure"]["limit"] == pytest.approx(2e-6)
+
+
+def test_overflowed_tolerance_does_not_pass():
+    ref = dict(logpsi=np.zeros(1), kinetic=np.array([1e308]))
+    with np.errstate(over="ignore"), pytest.raises(ValueError, match="nonfinite"):
+        compare.compare(ref, ref, atol=0, rtol=10)
