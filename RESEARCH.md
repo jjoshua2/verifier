@@ -80,6 +80,31 @@ core, no more than a block holds, and no more than fit in 60 % of the free memor
 own count for one chunk. `--heg-workers N` fixes the number. The energies are the same for
 every number. With a kernel there is one worker, since the kernel runs its own threads.
 
+## Research-stable 2.9.1
+
+On a new pair with a deterministic, row-independent C spin state, add
+`--spin-host-dedup` to evaluate each consecutive run of identical inputs
+once per NetKet energy callback. All copies return to their original slots
+before reduction. The first score records requested and evaluated rows in
+`spin_host_work`. Both cards record the option. All sampling, repeated
+amplitudes, dense checks and the second estimator use their usual paths.
+See [square-196 checks and limitations](https://github.com/jjoshua2/verifier/tree/research-stable/experiments/spin_host).
+Leave it off for any host whose output depends on batch size or row position.
+
+## Research-stable 2.9.0
+
+For a **new** research pair on a costly projected spin state, see the
+[hybrid PT protocol and checks](https://github.com/jjoshua2/verifier/tree/research-stable/experiments/spin_production).
+`--spin-guide FILE --spin-hybrid` retains a full ordinary exchange sweep at
+physical temperature on the first score. Corrected determinant proposals
+run across the ladder and four more times in each physical slot. The second sampler's production stays unchanged.
+The swap schedule changes, so compare mixing and uncertainty on fresh runs.
+This option requires a supported Heisenberg or J1–J2 determinant guide.
+Guide alone leaves production unchanged. Dense replays in both guided
+modes now use LU directly and skip unused inverse rebuilds.
+Check the [full-width diagnostic](https://github.com/jjoshua2/verifier/blob/research-stable/experiments/spin_production/refreshed/README.md)
+before planning a pair. Keep each run on its starting verifier revision.
+
 ## Research-stable 2.8.0
 
 ### Harmonic quantum dots
@@ -237,7 +262,7 @@ The optional determinant guide now also supports 196 sites.
 
 For an expensive projected-pair wavefunction, try [determinant-guided
 burn](experiments/lanczos_burn/README.md) with `--spin-guide weights.npz`.
-The full state corrects the guide on every sweep. Production uses the
+The full state corrects the guide on every sweep. By default production uses the
 normal exchange samplers. This opt-in research protocol changes warm-up
 and records the guide hash and actual proposal counts on each card.
 Keep guided results distinct from ordinary and official measurements.
