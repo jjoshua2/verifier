@@ -5,6 +5,89 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
+## The plain command is enough on lattices
+
+```bash
+python run_pair.py --instance-file instance.json --state jax:state.py:build --params params.npz \
+  --max-hours 8 --dir runs/candidate
+```
+
+What leaves every number as it is happens by itself, for `pair` and `score` alike:
+
+| By itself | Where | What it does | When it steps back |
+|---|---|---|---|
+| Saved progress | Hubbard, t-J, spins | the same command continues a killed run | see the next section |
+| Compact second estimator (`--spin-compact`) | spins, second sampler | skips connected rows with zero weight. Every block is checked against the dense estimator | if the first check differs, the block and the rest of the run use the dense estimator. The log and `compact_fallback` on the card say why |
+| Reuse of repeated inputs (`--spin-host-dedup`) | spins with a `c:` state, first sampler | evaluates runs of identical configurations once per energy call | if the first call with repeats differs in any bit, all calls are ordinary from then on. `spin_host_fallback` on the card says why |
+| Spin report (`--spin-diagnostics`) | spins, both samplers | writes `*.diagnostics.json` and prints warnings | it never stops a run, because its signs can be wrong |
+| Stop of a run that can't finish | Hubbard, t-J, spins | ends burn-in or sampling once the rest would miss `--max-hours` even at twice the best speed measured so far | time alone decides, never an energy. While other work keeps the machine busy it only warns. The card is unqualified with `stop: cannot_finish_in_time`, and the log suggests a longer limit |
+
+`--plain` turns all of them off. An option given by hand still counts next to it.
+
+These change the sampling, the starts, the budget or the kind of evidence, so they stay a choice:
+
+- `--spin-guide` and `--spin-hybrid`: other proposals. Worth trying on costly projected states.
+- `--spin-burn`, `--spin-starts`, `--spin-warm-start`, `--spin-chains`: other budgets or starts, for
+  screens and tests. Such a run may not count as a full measurement.
+- `--early-abort`: stops on alarms that can be wrong, so its result is never evidence, also when the
+  run survives. Use it for a cheap look at a new state.
+- `--spin-batch`: for a machine short of memory. It isn't faster, and rounding in other batch
+  sizes can send a chain another way.
+- `--spin-trace`: keeps sampled configurations on disk. A restart verifies and preserves the earlier witnesses.
+
+## Continue a stopped lattice run
+
+On Hubbard, t-J and spin states, `pair` and `score --out FILE` save their progress after every
+burn-in chunk and each block followed by another one. If the job was killed, **give the same command again**.
+It continues with the same seeds in the same directory. There is no option to remember.
+
+```bash
+python run_pair.py --instance-file instance.json --state jax:state.py:build --params params.npz \
+  --max-hours 8 --dir runs/candidate        # and the same line again after a stop
+```
+
+The checkpoint holds the sampler and check generators, chain histories, checks and elapsed time.
+For a deterministic state at a fixed sample budget, the same random keys reproduce the chains and
+check positions. Timings and forecasts can differ. Near a time limit, the stopping block can also
+differ. The scorecard lists each restart in `resumed_at`.
+
+- **Refused, with the difference named and nothing overwritten:** progress of another seed,
+  sampler, budget, time limit, chunk size, instance, state file, parameter file, kernel, verifier
+  source, dependency version, CPU model, core count, device or thread setting, a damaged file, and
+  a directory that a running process still uses. A helper file that the provenance doesn't hash,
+  such as C++ source next to a Python state, is caught by evaluating every saved chain again
+  before the first new sample. A score that refuses ends with exit code 4.
+- **Never extended or repeated:** the time before the stop counts towards the limit, up to the
+  last save. A finished first scorecard is kept. A pair with a result in `summary.json`, passed
+  or failed, never reopens. Only a scorer ended by a signal can continue.
+- **State with memory:** a state that updates its numbers along a chain can differ in the last
+  digits after a restart, and its chains can then part from those of the unbroken run. That is a
+  valid run, but not the same one. A state that computes log psi from the configuration alone
+  has no such difference.
+- **Guided and hybrid spin runs** save after the first four guided sweeps, each further
+  chunk of up to 64, the 16 ordinary sweeps and each continuing production block. The
+  checkpoint includes the hybrid physical sampler, movement counts and both guide random streams.
+  A restart checks the guide file and compiled engine, every replica and the physical slots.
+  Keep the compiler, flags and guide fixed.
+- **Passive spin diagnostics and traces** continue from the same progress file, including prior
+  warnings, history and trace witnesses. The first report appears with the first checkpoint.
+  An existing trace must match the report and the replay. The diagnostics alone cannot restore
+  a run. Earlier revisions and warm-start screens cannot supply a checkpoint for this code.
+- **Without progress** are HEG, quantum dots, hydrogen, impurity models and MPS runs, spin
+  screens (early abort or custom starts), `--upstream`, and scores without `--out`. If a save
+  fails, the log says so and the measurement proceeds from memory. Keep progress files private.
+  Their checksum catches accidental damage. It cannot authenticate someone else's measurement.
+- **`--plain`** on `pair` or `score` turns this off.
+
+A host state (`python:`, `c:`, `julia:`) also receives integer configurations without a detour
+through floating point. The numbers are the same. On 400,000 rows of 512 occupations the
+conversion took 0.07 s in place of 6.1 s.
+
+```bash
+python -m pytest -q tests/test_resume.py                   # small runs for both samplers
+QMBL_FULL_PAIR=1 python -m pytest -q tests/test_resume.py  # and a full pair killed twice
+```
+
 ## Every electron-gas score now ends with a crowded-start check
 
 A state can hold most of its weight in tight clusters of electrons that no other gate sees. Each HEG `score`, and so each
@@ -24,18 +107,18 @@ python op_verify.py heg-crowding --instance-file "$INSTANCE" --state jax:state.p
 ```
 
 `--no-heg-crowding` skips it on `score` and `pair`, and the card says so. Energies, error bars and random streams are the
-same with and without it. [DESIGN.md](DESIGN.md) has the rules and limits.
+same with and without it. `--plain` doesn't skip it, because it is a gate and not a shortcut. [DESIGN.md](DESIGN.md) has the rules and limits.
 
 ## Research-stable 2.9.1
 
-On a new pair with a deterministic, row-independent C spin state, add
-`--spin-host-dedup` to evaluate each consecutive run of identical inputs
+On a new pair with a deterministic, row-independent C spin state,
+`--spin-host-dedup` (on by itself, after a check) evaluates each consecutive run of identical inputs
 once per NetKet energy callback. All copies return to their original slots
 before reduction. The first score records requested and evaluated rows in
 `spin_host_work`. Both cards record the option. All sampling, repeated
 amplitudes, dense checks and the second estimator use their usual paths.
 See [square-196 checks and limitations](https://github.com/jjoshua2/verifier/tree/research-stable/experiments/spin_host).
-Leave it off for any host whose output depends on batch size or row position.
+A host whose output depends on batch size or row position fails the check.
 
 ## Research-stable 2.9.0
 
@@ -196,8 +279,8 @@ done
 
 ### Spin uncertainty and trace
 
-Add `--spin-diagnostics` to a pair for a passive check of variance
-concentration and tail sensitivity to chain membership. Add `--spin-trace`
+A spin pair makes a passive check of variance concentration and tail
+sensitivity to chain membership (`--spin-diagnostics`, on by itself). Add `--spin-trace`
 to a score or pair to also retain the real per-site energy series and two
 spin configurations per block. The trace can be audited offline. The new
 advisories leave the energy, uncertainty, sampling and gates unchanged.
@@ -216,10 +299,9 @@ Keep guided results distinct from ordinary and official measurements.
 ### Spin diagnostics and compact estimator
 
 Read [Spin diagnostics](SPIN_DIAGNOSTICS.md) before using `--early-abort`.
-For a passive check on a fresh research pair, add `--spin-diagnostics` to
-this branch's `run_pair.py`. See the [failure replays and controls](experiments/spin_watch/README.md).
+The passive check of a research pair runs by itself. See the [failure replays and controls](experiments/spin_watch/README.md).
 
-For expensive spin wavefunctions add `--spin-compact` to a **new** research pair.
+The compact estimator (`--spin-compact`) is on by itself since it leaves the numbers as they are.
 It skips exact zero-weight copies of the current configuration when computing
 the second sampler's local energy. Both samplers retain all draws. Every block
 gets a dense reference check on the compact energies and on the Hermitian
@@ -545,7 +627,8 @@ install `requirements-mps.txt` as well and use `--mps state.h5` in place of the 
 and reference. The two MPS energies are deterministic contractions with separate sampling checks.
 
 The runner selects two distinct seeds before it measures anything. Explicit `--seeds A B`
-are for predeclared experiments or reproduction. The directory must be new. Keep the plan,
+are for predeclared experiments or reproduction. The directory must be new, except to
+[continue a lattice pair that was killed](#a-stopped-lattice-run-continues-by-itself). Keep the plan,
 both logs, scorecards, entry, warnings and summary, including failed runs. It runs the first
 measurement, the alternate measurement (`--second` for sampled states), then `combine`.
 The default time cap is four hours per sampled measurement, adjustable with `--max-hours`.
