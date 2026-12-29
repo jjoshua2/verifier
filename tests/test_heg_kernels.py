@@ -140,7 +140,7 @@ def test_draws_are_the_samplers_own(moves):
 
 
 @needs_kernel
-@pytest.mark.parametrize("form", ["capped3d-both-spins", "pair2d-everything"])
+@pytest.mark.parametrize("form", ["capped3d-both-spins", "pair2d-pair-motion"])
 @pytest.mark.parametrize("method,moves", [("revrev", "all"), ("fdpsi", "one")])
 def test_same_chains_as_the_ordinary_run(form, method, moves, tmp_path):
     inst, st = state(form, tmp_path)
@@ -152,11 +152,11 @@ def test_same_chains_as_the_ordinary_run(form, method, moves, tmp_path):
     b = C.collect(st.model, st.variables, cell, **opts, kernel=HK.select(inst, st.variables))
     assert not a.get("incomplete") and not b.get("incomplete")
     assert (a["n_burn"], a["thin"], a["e_loc"].shape) == (b["n_burn"], b["thin"], b["e_loc"].shape)
-    assert a["step"] == pytest.approx(b["step"], rel=1e-12)
+    assert a["step"] == b["step"]
     assert np.array_equal(a["acc"], b["acc"])
-    np.testing.assert_allclose(b["logabs"], a["logabs"], atol=1e-7)
+    np.testing.assert_allclose(b["logabs"], a["logabs"], atol=1e-9)
     # the ordinary second measurement takes finite differences of psi
-    np.testing.assert_allclose(b["e_loc"], a["e_loc"], rtol=1e-7 if method == "revrev" else 1e-3, atol=1e-6)
+    np.testing.assert_allclose(b["e_loc"], a["e_loc"], rtol=1e-7 if method == "revrev" else 1e-3, atol=1e-7)
     np.testing.assert_allclose(b["t_grad"], a["t_grad"], rtol=1e-6 if method == "revrev" else 1e-3, atol=1e-6)
     report = b["kernel_check"].report()
     assert report["pass"] and report["rows"]["phase"] > 16
@@ -187,11 +187,33 @@ class Wrong:
         return e, t, g, la
 
 
+@pytest.fixture(scope="module")
+def small():
+    """One small state with its reference functions, compiled once"""
+    import jax
+    inst, st = state("pair2d-one-stage", None)
+    cell = C.cell_from_instance(inst)
+    x = (np.random.default_rng(3).uniform(size=(16, cell.n, cell.dim)) @ cell.A).reshape(16, -1)
+    return (inst, st, x, jax.jit(C.logpsi_fn(st.model, st.variables)),
+            jax.jit(C.local_energy_parts_fn(st.model, st.variables, cell, C.Ewald.build(cell.A), "revrev")))
+
+
 @needs_kernel
-@pytest.mark.parametrize("fault,stage", [("phase", "start"), ("log_abs", "start"), ("t_lap", "start"), ("t_grad", "start"),
-                                         ("potential", "start"), ("late", "sampling")])
-def test_a_wrong_kernel_stops_the_run(fault, stage, tmp_path):
-    inst, st = state("pair2d-backflow", tmp_path)
+@pytest.mark.parametrize("fault,names", [("", set()), ("phase", {"phase"}), ("log_abs", {"log_abs"}), ("t_lap", {"energy", "t_lap"}),
+                                         ("t_grad", {"t_grad"}), ("potential", {"energy"})])
+def test_every_fault_is_seen(fault, names, small):
+    inst, st, x, f, parts = small
+    check = HK.Check(Wrong(HK.select(inst, st.variables), fault), f, parts)
+    good = check.amplitudes(x) & check.energies(x, 16)
+    assert good == (not names) == check.report()["pass"]
+    assert {k for k, v in check.worst.items() if v > 1e-6} == names
+    assert not names or check.problem.split(" differs from the packaged state")[0] in names
+
+
+@needs_kernel
+@pytest.mark.parametrize("fault,stage", [("phase", "start"), ("late", "sampling")])
+def test_a_wrong_kernel_stops_the_run(fault, stage, small):
+    inst, st = small[:2]
     r = C.collect(st.model, st.variables, C.cell_from_instance(inst), seed=1, n_chains=16, n_burn=50, thin=5, block=8,
                   method="revrev", min_samples=128, max_seconds=600, log=lambda *_: None,
                   kernel=Wrong(HK.select(inst, st.variables), fault))
@@ -202,7 +224,7 @@ def test_a_wrong_kernel_stops_the_run(fault, stage, tmp_path):
 @needs_kernel
 def test_recorded_energies_are_checked_at_the_end(tmp_path):
     """A fault in the energies that enter the average, away from the compared rows, fails the closing gate."""
-    inst, st = state("pair2d-backflow", tmp_path)
+    inst, st = state("pair2d-one-stage", tmp_path)
 
     class Late(Wrong):
         def energy(self, x):
@@ -239,14 +261,14 @@ def test_a_state_loaded_in_the_child_is_recognised(tmp_path):
 @needs_kernel
 @pytest.mark.parametrize("second", [False, True])
 def test_card_is_labelled_accelerated(second, tmp_path):
-    inst, st = state("pair2d-pair-motion", tmp_path)
+    inst, st = state("capped3d-both-spins" if second else "pair2d-one-stage", tmp_path)
     kernel = HK.select(inst, st.variables)
     c = C.evaluate(inst, st.model, st.variables, seed=1, min_samples=4096, max_hours=1, burn_paths=0, chunk=64, second=second,
                    kernel=kernel, log=lambda *_: None)
-    assert c["evidence"] == "accelerated" and "compiled kernel pair2d" in c["evaluator"] and "pair2d" in c["sampler"]
+    assert c["evidence"] == "accelerated" and kernel.name in c["evaluator"] and kernel.name in c["sampler"]
     k = c["heg_kernel"]
-    assert k["name"] == "pair2d" and k["sources_sha256"] == HK.digest(kernel.sources) and "verifier_commit" in k
-    assert "pair motion" in k["form"] and k["check"]["pass"] and k["check"]["rows"]["recorded_t_lap"] > 0
+    assert k["name"] == kernel.name and k["sources_sha256"] == HK.digest(kernel.sources) and "verifier_commit" in k
+    assert k["form"] == kernel.form and k["check"]["pass"] and k["check"]["rows"]["recorded_t_lap"] > 0
     assert next(g for g in c["physics_gates"] if g["name"] == "heg_kernel")["pass"]
     R.stamp(inst, c, {"heg_kernel": True})
     assert c["evidence"] == "screen"            # 4,096 samples are no full budget

@@ -5,6 +5,56 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
+## Compiled HEG kernels (opt-in, accelerated evidence)
+
+`--heg-kernel` on `op_verify.py score` and `run_pair.py` evaluates the sampler's
+log|psi| and the recorded local energies of a covered state in C++. It is off by
+default. Without the flag nothing changes.
+
+```sh
+python run_pair.py --instance-file "$INSTANCE" --state jax:state.py:build \
+  --params params.npz --chunk-size 4 --heg-kernel --dir results/accelerated
+```
+
+Two state forms are covered, on the CPU, at the Gamma point. A state is recognised by
+its instance and by the names and shapes of its numbers. Anything else is refused
+before a move is made. No submitted code is loaded in the scorer for this.
+
+| Kernel | State form | Tested |
+|---|---|---|
+| `capped3d` | HEG3D, fcc cell: Slater-Jastrow-backflow with a capped three-electron term | both spins, one down spin, polarized |
+| `pair2d` | HEG2D, square cell, closed shells: iterated backflow, with or without spin waves, pair motion, lifts and their law. No crystals | one to three stages, each optional part, polarized |
+
+**The protocol stays.** Both samplers, the step tuning, the warm-up, thinning, budget and
+gates are those of `continuum.py`. JAX draws the same proposals and uniform numbers from
+the same keys, so a run visits the same configurations as the ordinary run with this
+seed. The tests compare whole chains.
+
+**The packaged state stays the reference.** Every gate still asks it. A run also compares
+the kernel with it, and a mismatch ends the run as `kernel_mismatch` or fails the gate
+`heg_kernel`:
+
+- before the first move: log|psi| and the phase of all chains, and the total energy
+  and both kinetic energies of two configurations;
+- in every block: log|psi| and the phase of the samples of the repeat check, and in the
+  first block the energies of eight samples;
+- at the end: the recorded kinetic energies of the 256 `kinetic_paths` samples against
+  automatic differentiation of the state.
+
+The limits are 1e-7 on log|psi| and the phase, and 1e-7 + 1e-7 |E| hartree on energies, as in
+`compare-evaluators`. One row in a hundred may differ in an energy by up to 1e-3: next
+to a zero of a determinant both codes lose digits (`LOOSE` in `heg_kernels/__init__.py`).
+
+**The evidence is separate.** Cards say `evidence: accelerated` and hold the kernel's
+name, form, source hash, origin and verifier commit, and the comparison (`heg_kernel`).
+A pair gets `accelerated_pair`. It is never `verified` or `claim_ready`, and it can't be
+mixed with a standard card. The two runs share the energy code, so they check the
+sampling and not that code. The comparison above does that.
+
+The kernels need g++ and a CPU with AVX-512, and `capped3d` links the OpenBLAS in
+numpy's wheel. They are compiled in a private temporary directory at every start (4 and
+8 seconds). `--heg-workers` and `--heg-burnin-refresh` are refused beside them.
+
 ## Research-stable 2.8.0
 
 ### Harmonic quantum dots
@@ -42,7 +92,6 @@ interrupted run has no usable score. In-flight work can exceed the cap.
 Save time for the closing checks. Gate positions are selected in advance
 and the recorded kinetic energies at those positions are checked against
 the independent evaluation, in units scaled by the trap frequency.
-
 ## Research-stable 2.7.2
 
 ### HEG time and memory

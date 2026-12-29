@@ -759,7 +759,8 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
             for d in draws(key, k):
                 x, la, a = kernel.moves(x, la, step, d, moves == "one")
                 total += a
-            return x, la, (total / k).astype(jnp.zeros(1, bool).mean().dtype)    # as a.mean(0) above
+            real = jnp.zeros(1, bool).mean().dtype.type         # a.mean(0) above as XLA compiles it, to the last bit:
+            return x, la, total.astype(real) * real(1 / k)      # the step size follows from it
 
         def energy_chunks(x):
             return kernel.energy(x)[:3]
