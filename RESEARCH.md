@@ -5,6 +5,13 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
+## Research-stable 2.7.1
+
+For exactly constant MPS cross-check samples, take the repeated value and zero
+spread directly. Summing a repeated float can create a spurious nonzero standard
+error and reject a product state. The exact-energy comparison and sampling gates
+still apply. Any variation uses the usual sample statistics.
+
 ## Research-stable 2.7.0
 
 This release combines the Impurity MPS checks with the opt-in spin tools.

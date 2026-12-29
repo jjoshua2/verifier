@@ -35,7 +35,7 @@ reads the tensors, builds the instance's Hamiltonian itself and contracts the en
   `Nf` for Hubbard. The verifier measures `<(Q - Q0)^2>` summed over the conserved charges and fails
   the state above 1e-8. DMRG with conserved quantum numbers gives 0 to rounding.
 
-## Impurity (research preview)
+## Impurity (research)
 
 Use one electron site per spatial orbital. The file length is the orbital count
 from the Hamiltonian fixture, not the bath count in the instance name. For the
