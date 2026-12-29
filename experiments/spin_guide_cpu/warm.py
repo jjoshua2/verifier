@@ -7,6 +7,19 @@ import sys
 import time
 from unittest.mock import patch
 import jax
+
+# Set CPU dispatch before importing NetKet or creating any CPU arrays.
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("baseline", type=Path)
+    p.add_argument("entry", type=Path)
+    p.add_argument("--seed", type=int, default=96341863)
+    p.add_argument("--sync-cpu", action="store_true",
+                   help="run the benchmark with synchronous JAX CPU dispatch")
+    a = p.parse_args()
+    if a.sync_cpu:
+        jax.config.update("jax_cpu_enable_async_dispatch", False)
+
 import netket as nk
 import numpy as np
 
@@ -74,11 +87,6 @@ def run(a, st, system, libs):
 
 
 if __name__ == "__main__":
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("baseline", type=Path)
-    p.add_argument("entry", type=Path)
-    p.add_argument("--seed", type=int, default=96341863)
-    a = p.parse_args()
     libs = engines(a.baseline)
     inst = json.loads((a.entry/"instance.json").read_text())
     st = external.load_state("c:"+str(a.entry/"square.so"), str(a.entry/"square.dat"),
