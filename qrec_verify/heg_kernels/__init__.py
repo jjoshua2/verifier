@@ -29,7 +29,7 @@ FLAGS = ("-O3", "-march=native", "-mprefer-vector-width=512", "-ffast-math", "-f
 TOL = dict(logpsi=1e-7, atol=1e-7, rtol=1e-7)
 START_RTOL = 1e-6           # the first configurations are uniform random: crowded, with huge energies
 # A sample can lie within 1e-6 bohr of a zero of a determinant while psi itself is not small (the pair motion of pair2d
-# puts another term there). Both codes then lose digits in the kinetic energy. One row in a hundred, or a single one, may
+# puts another term there). Both codes then lose digits in the kinetic energy. One row per complete hundred may
 # differ by up to LOOSE * max(1, |reference|). kinetic_paths bounds the mean of the recorded energies separately.
 LOOSE, SPARE = 1e-3, 100
 FEWEST = 16         # electrons. Below, the ordinary code needs less than an hour a run and its pair can be verified
@@ -172,16 +172,49 @@ def automatic(inst: dict, variables, refresh_burnin=False):
         return None, str(exc)
 
 
-def make_draws(n_chains, n, dim, moves):
+def _selected_normal(key, i, n, dim):
+    """Select only the requested coordinates from a partitionable x64 JAX normal draw.
+
+    Each coordinate uses the original flattened (chain, electron, coordinate)
+    index. Keep JAX's own generator and its double-precision inverse CDF.
+    """
+    import jax
+    import jax.numpy as jnp
+    from jax.extend.random import threefry_2x32
+
+    row = jnp.arange(i.size, dtype=jnp.uint32) * n + i.astype(jnp.uint32)
+    lo = (row[:, None] * dim + jnp.arange(dim, dtype=jnp.uint32)).ravel()
+    counts = jnp.concatenate([jnp.zeros_like(lo), lo])
+    high, low = jnp.split(threefry_2x32(jax.random.key_data(key), counts), 2)
+    bits = (high.astype(jnp.uint64) << 32) | low.astype(jnp.uint64)
+    mantissa = (bits >> 12) | jnp.uint64(0x3ff0000000000000)
+    u = jax.lax.bitcast_convert_type(mantissa, jnp.float64) - 1.
+    lower = np.nextafter(-1., 0.)
+    u = jnp.maximum(lower, u * (1. - lower) + lower)
+    return (np.sqrt(2.) * jax.lax.erf_inv(u)).reshape(i.size, dim)
+
+
+def make_draws(n_chains, n, dim, moves, *, sparse=True):
     """(key, count) -> the draws of continuum's `count` Metropolis moves for this key, bit for bit."""
     import functools
 
     import jax
     import jax.numpy as jnp
 
+    # Use dense JAX draws for small cells and other random number layouts.
+    use_selected = (sparse and moves == "one" and n >= 32 and n_chains * n * dim < 2**32
+                    and jax.__version__ == "0.8.3" and jax.lib.__version__ == "0.8.3"
+                    and jax.config.x64_enabled and jax.config.jax_threefry_partitionable
+                    and jax.config.jax_default_prng_impl == "threefry2x32"
+                    and jax.default_backend() == "cpu")
+
     def one_move(key):
         k1, k2 = jax.random.split(key)
         ka, kb = jax.random.split(k1)                           # molecule._displacement
+        if use_selected and str(jax.random.key_impl(ka)) == "threefry2x32":
+            i = jax.random.randint(kb, (n_chains,), 0, n)
+            u = jnp.log(jax.random.uniform(k2, (n_chains,)))
+            return i.astype(jnp.int32), _selected_normal(ka, i, n, dim), u
         z = jax.random.normal(ka, (n_chains, n * dim))
         u = jnp.log(jax.random.uniform(k2, (n_chains,)))
         if moves == "all":
@@ -193,10 +226,35 @@ def make_draws(n_chains, n, dim, moves):
     def part(keys, start, count):
         return jax.lax.map(one_move, jax.lax.dynamic_slice_in_dim(keys, start, count))
 
+    # Check each production shape once against the full JAX draw before
+    # returning the corresponding batch. The check consumes no additional key.
+    # On any difference the full draws serve this call and every later one.
+    reference = make_draws(n_chains, n, dim, moves, sparse=False) if use_selected else None
+    checked, differs = set(), []
+
     def draws(key, count, most=64):
+        if differs:
+            yield from reference(key, count, most)
+            return
         keys = jax.random.split(key, count)
+        shape = (count, most, str(key.dtype), key.shape)
+        compare = reference is not None and shape not in checked
+        if compare:
+            expected = reference(key, count, most)
         for start in range(0, count, most):
-            yield tuple(np.asarray(a) for a in part(keys, start, min(most, count - start)))
+            batch = tuple(np.asarray(a) for a in part(keys, start, min(most, count - start)))
+            if compare:
+                full = next(expected)
+                if any(a.shape != b.shape or a.dtype != b.dtype or a.tobytes() != b.tobytes()
+                       for a, b in zip(batch, full, strict=True)):
+                    print("[heg] the sparse proposals differ from dense JAX, the dense ones are used", flush=True)
+                    differs.append(shape)
+                    yield full
+                    yield from expected
+                    return
+            yield batch
+        if compare:
+            checked.add(shape)
     return draws
 
 
@@ -209,10 +267,13 @@ class Check:
 
     def _note(self, name, error, limit, loose=None):
         error, limit = np.abs(np.asarray(error)), np.broadcast_to(limit, np.shape(error))
-        bad = ~(error <= limit)                                 # not finite counts as bad
-        if loose is not None and 0 < bad.sum() <= max(1, len(bad) // SPARE) < len(bad):
-            self.spared[name] = self.spared.get(name, 0) + int(bad.sum())
-            bad = ~(error <= np.maximum(limit, loose))
+        finite = np.isfinite(error) & np.isfinite(limit)
+        bad = ~finite | (error > limit)
+        if loose is not None and finite.all() and 0 < bad.sum() <= len(bad) // SPARE:
+            relaxed = np.maximum(limit, loose)
+            if np.isfinite(relaxed).all() and (error <= relaxed).all():
+                self.spared[name] = self.spared.get(name, 0) + int(bad.sum())
+                bad = error > relaxed
         i = int(np.argmax(np.where(np.isfinite(error), error, np.inf)))
         self.rows[name] = self.rows.get(name, 0) + len(error)
         self.worst[name] = max(self.worst.get(name, 0.0), float(error[i]) if np.isfinite(error[i]) else float("inf"))
@@ -226,6 +287,7 @@ class Check:
         ref = np.asarray(self.lp(x)) if reference is None else np.asarray(reference)
         sign, la = self.kernel.logpsi(x)
         phase = np.angle(np.exp(1j * (np.where(sign < 0, np.pi, 0.0) - np.imag(ref))))
+        phase = np.where(np.abs(sign) == 1, phase, np.inf)
         return self._note("log_abs", la - np.real(ref), TOL["logpsi"]) & self._note("phase", phase, TOL["logpsi"])
 
     def energies(self, x, chunk, rtol=TOL["rtol"]):
@@ -235,6 +297,17 @@ class Check:
             r = np.concatenate([np.asarray(a[j]) for a in ref])
             ok &= self._note(name, got - r, TOL["atol"] + rtol * np.abs(r), LOOSE * np.maximum(1, np.abs(r)))
         return ok
+
+    def energies_of(self, x, rows, chunk, rtol=TOL["rtol"]):
+        """energies() of the first rows of x. If one of them fails, the first SPARE rows decide, by the rule above."""
+        few = Check(self.kernel, self.lp, self.parts)
+        if not few.energies(np.asarray(x[:rows]), chunk, rtol) and len(x) >= SPARE:
+            return self.energies(np.asarray(x[:SPARE]), chunk, rtol)
+        for k, v in few.worst.items():
+            self.worst[k] = max(self.worst.get(k, 0.0), v)
+            self.rows[k] = self.rows.get(k, 0) + few.rows[k]
+        self.problem = self.problem or few.problem
+        return few.problem is None
 
     def recorded(self, t_lap, reference):
         """Kinetic energies that entered the average against the packaged state's, taken again at the end"""

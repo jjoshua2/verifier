@@ -32,8 +32,6 @@ Energies are totals in hartree; QMBL's per-site energy is the energy per electro
 from __future__ import annotations
 
 import math
-import pathlib
-import re
 import time
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -701,30 +699,6 @@ def _energy_batches(xs, eloc, chunk, workers, expired):
     return tuple(np.concatenate([o[j] for o in out]) for j in range(3)), None, rows
 
 
-def auto_workers(eloc, chunk: int, ndof: int, rows: int):
-    """The local energy compiled for one chunk, and how many chunks to work out at a time: one per CPU core this process
-    may use, at most what the block holds, and at most what fits in 60 % of the free memory by XLA's own count of the
-    scratch space of a chunk. One where there is no CPU backend or no count. The energies don't depend on the number."""
-    import os
-
-    import jax
-    import jax.numpy as jnp
-    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
-    if jax.default_backend() != "cpu" or cores < 2 or rows <= chunk:
-        return eloc, 1
-    compiled = eloc.lower(jax.ShapeDtypeStruct((chunk, ndof), jnp.float64)).compile()
-    try:
-        need = compiled.memory_analysis().temp_size_in_bytes + compiled.memory_analysis().output_size_in_bytes
-        free = int(re.search(r"MemAvailable:\s+(\d+) kB", pathlib.Path("/proc/meminfo").read_text())[1]) * 1024
-        limit = pathlib.Path("/sys/fs/cgroup/memory.max")
-        if limit.is_file() and limit.read_text().strip().isdigit():
-            free = min(free, int(limit.read_text()) - int(limit.with_name("memory.current").read_text()))
-        fit = int(0.6 * free / max(need, 1))
-    except (AttributeError, NotImplementedError, OSError, TypeError, ValueError):
-        fit = 1
-    return (lambda x: compiled(x) if x.shape[0] == chunk else eloc(x)), max(1, min(cores, -(-rows // chunk), fit))
-
-
 def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: int, thin: int,
             block: int, min_samples: int, max_seconds: float, chunk: int = 64,
             method: str = "fwdlap", target_acc: float = 0.5, log: Callable = print, moves: str = "all",
@@ -784,7 +758,7 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         # The reference takes the derivatives by automatic differentiation in both measurements.
         check = HK.Check(kernel, lp, eloc if method != "fdpsi" else
                          jax.jit(local_energy_parts_fn(model, variables, cell, ewald, "revrev")))
-        if check.amplitudes(np.asarray(x)) & check.energies(np.asarray(x[:HK.CHECK_ROWS["start"]]), chunk, HK.START_RTOL):
+        if check.amplitudes(np.asarray(x)) & check.energies_of(x, HK.CHECK_ROWS["start"], chunk, HK.START_RTOL):
             log(f"[heg] compiled kernel {kernel.name}: equal to the packaged state on the start configurations")
         else:
             kernel_problem = f"{kernel.name}: {check.problem}"
@@ -806,6 +780,7 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         def energy_chunks(x):
             return kernel.energy(x)[:3]
     elif heg_workers == "auto":
+        from .molecule import auto_workers
         energy_chunks, heg_workers = auto_workers(eloc, chunk, n * dim, min(n_chains * block, min_samples))
         log(f"[heg] {heg_workers} local-energy workers of chunk {chunk}")
 
@@ -912,8 +887,7 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
             log(f"[heg] repeat check: log|psi| of a sample changed by {rep_worst:.2e}")
             return incomplete("state_not_repeatable", "repeat", rows)
         if check is not None:
-            first_rows = both[:HK.CHECK_ROWS["first"]] if not completed else both[:0]
-            if not check.amplitudes(both, again) & (not len(first_rows) or check.energies(first_rows, chunk)):
+            if not check.amplitudes(both, again) & (completed > 0 or check.energies_of(both, HK.CHECK_ROWS["first"], chunk)):
                 log(f"[heg] kernel {kernel.name}: {check.problem}")
                 return incomplete("kernel_mismatch", "sampling", rows)
         completed += n_chains * block
@@ -953,6 +927,13 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     from .molecule import kinetic_methods, _METHOD_NAMES
     cell = cell_from_instance(inst)
     cfg = dict(HEG, **overrides)
+    workers = cfg.get("heg_workers", 1)
+    if workers != 1:
+        import jax
+        if workers != "auto" and (type(workers) is not int or workers < 1):
+            raise ValueError("expected a positive number of HEG workers")
+        if workers != "auto" and jax.default_backend() != "cpu":
+            raise ValueError("multiple HEG workers require the CPU backend")
     cfg["thin"] = max(cfg["thin"], cell.n)
     cfg["n_burn"] = max(cfg["n_burn"], 20 * cell.n)
     method = method or kinetic_methods(model, second)[0]
@@ -983,7 +964,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                        thin=cfg["thin"], block=cfg["block"], min_samples=budget, max_seconds=hours * 3600,
                        method=method, target_acc=cfg["target_acc"], log=log, moves=moves, chunk=chunk,
                        burn_paths=cfg["burn_paths"], refresh_burnin=refresh_burnin, band_probe=band_probe,
-                       heg_workers=cfg.get("heg_workers", 1), kernel=kernel)
+                       # A compiled kernel owns mutable state and already uses OpenMP.
+                       heg_workers=1 if kernel is not None else workers, kernel=kernel)
     ser = series(kernel, max_hours)
     problem = problem or ser.get("kernel_problem")
     if ser.get("stop") == "kernel_mismatch":
@@ -994,10 +976,11 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         ser = series(None, max_hours - ser["wall_s"] / 3600)
     if problem:
         kernel = None
+    # Workers: of the local energies, and with a kernel of the closing kinetic check, the one job it leaves them.
+    used = ser.get("heg_workers", 1) if kernel is None or workers == "auto" else workers
     accelerated = {}
     if given is not None:
-        accelerated["speedups"] = {"heg_kernel": {"used": kernel is not None, "why_not": problem},
-                                   "heg_workers": ser["heg_workers"]}
+        accelerated["speedups"] = {"heg_kernel": {"used": kernel is not None, "why_not": problem}, "heg_workers": used}
     if kernel is not None:
         from . import research as R
         accelerated.update(evidence="accelerated", evaluator=f"compiled kernel {kernel.name}",
@@ -1012,7 +995,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                     gates=[dict(name=ser["stop"], status="fail", detail=ser["failed_stage"])],
                     energy_total=None, energy_per_site=None, sigma_total=None, sigma_per_site=None,
                     __METRIC__=None, qualified=False, status="fail",
-                    **({"heg_workers": ser["heg_workers"]} if "heg_workers" in cfg else {}))
+                    **({"heg_workers": used} if "heg_workers" in cfg else {}))
     from .molecule import KINETIC_PATHS_SAMPLES, kinetic_estimators_gate, kinetic_paths, paths_methods
     card = Me.scorecard(inst, ser, state_id=state_id or Me.state_hash(variables), sampler_desc=desc)
     captured = {}
@@ -1022,7 +1005,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                             spread_pick(ser["compression_samples"], KINETIC_PATHS_SAMPLES), methods,
                             chunk=min(chunk, 64), sigma=card["sigma_total"],
                             primary=ser["energy_fn"] if getattr(model, "exported", False) else None,
-                            recorded=spread_pick(ser["compression_t_lap"], KINETIC_PATHS_SAMPLES)[:, 0], capture=captured),
+                            recorded=spread_pick(ser["compression_t_lap"], KINETIC_PATHS_SAMPLES)[:, 0], capture=captured,
+                            workers=workers),
               kinetic_estimators_gate(ser["t_lap"], ser["t_grad"]),
               *continuity_gates(ser["logpsi"], ser["gate_samples"], cell.n, cell.dim, heg_path_vector(cell),
                                 length=spacing(cell), seed=seed, what=" along a cell diagonal"),
@@ -1041,6 +1025,9 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                       "detail": report["problem"] or f"{kernel.name} equals the packaged state on " + ", ".join(
                           f"{k} of {v} samples (largest difference {report['worst'][k]:.1e})" for k, v in report["rows"].items())})
         accelerated["heg_kernel"]["check"] = report
+        used = next(g for g in gates if g["name"] == "kinetic_paths").get("workers", 1) if workers == "auto" else workers
+        if given is not None:
+            accelerated["speedups"]["heg_workers"] = used
     card.update(accelerated)
     card["state_hash"] = Me.state_hash(variables)
     card["physics_gates"] = gates
@@ -1054,7 +1041,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     card["variant"] = "second" if second else "first"
     card["moves"] = moves
     if "heg_workers" in cfg:
-        card["heg_workers"] = ser["heg_workers"]
+        card["heg_workers"] = used
     if refresh_burnin:
         card["burnin_refresh"] = {"attempted": ser["burnin_refresh_attempted"],
                                   "accepted": ser["burnin_refresh_accepted"]}

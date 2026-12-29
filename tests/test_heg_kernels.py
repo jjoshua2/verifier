@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from qrec_verify import continuum as C, external as EX, heg_kernels as HK, research as R
+from qrec_verify import continuum as C, external as EX, heg_kernels as HK, molecule as M, research as R
 from research_cards import card
 
 DATA = Path(__file__).parent / "data" / "heg_kernels"
@@ -488,12 +488,121 @@ def test_number_of_workers(small, monkeypatch):
     inst, st, x, _, parts = small
     n = x.shape[1]
     monkeypatch.setattr(os, "sched_getaffinity", lambda _: set(range(6)), raising=False)
-    f, most = C.auto_workers(parts, 4, n, 4096)
-    assert 1 <= most <= 6 and C.auto_workers(parts, 4, n, 12)[1] <= 3 and C.auto_workers(parts, 4, n, 4) == (parts, 1)
+    f, most = M.auto_workers(parts, 4, n, 4096)
+    assert 1 <= most <= 6 and M.auto_workers(parts, 4, n, 12)[1] <= 3 and M.auto_workers(parts, 4, n, 4) == (parts, 1)
     for a, b in zip(f(x[:4]), parts(x[:4])):
         np.testing.assert_array_equal(a, b)
     f(x[:3])                                                # a last, shorter chunk
     import re
     real = re.search
-    monkeypatch.setattr(C.re, "search", lambda p, t: real(r"(\d+)", "1") if "MemAvailable" in p else real(p, t))
-    assert C.auto_workers(parts, 4, n, 4096)[1] == 1
+    monkeypatch.setattr(re, "search", lambda p, t, *k: real(r"(\d+)", "1") if "MemAvailable" in str(p) else real(p, t, *k))
+    assert M.auto_workers(parts, 4, n, 4096)[1] == 1
+
+
+@pytest.mark.parametrize("count", [2, 8, 99])
+def test_small_energy_sets_have_no_spare_row(count):
+    c = HK.Check(None, None, None)
+    t = np.zeros(count)
+    t[0] = 1e-5
+    assert not c.recorded(t, np.zeros_like(t))
+    assert c.spared == {}
+
+
+def test_nonfinite_reference_and_invalid_sign_fail():
+    r = np.zeros(256)
+    r[0] = np.inf
+    assert not HK.Check(None, None, None).recorded(np.zeros_like(r), r)
+    for sign in [np.nan, np.inf, 0., 2.]:
+        k = SimpleNamespace(logpsi=lambda x: (np.array([sign]), np.zeros(1)))
+        assert not HK.Check(k, None, None).amplitudes(None, reference=np.zeros(1))
+
+
+@needs_kernel
+@pytest.mark.parametrize("nu,nd", [(17, 9), (31, 0), (161, 23)])
+def test_capped3d_pivoted_panels_and_remainders(nu, nd):
+    # Zero correlation and backflow. Compare both determinants against LAPACK.
+    inst = instance("HEG3D", nu, nd, 80)
+    p = capped3d(7, 5)
+    for key in p:
+        if key != "cap":
+            p[key] = np.zeros_like(p[key])
+    m = np.mgrid[-4:5, -4:5, -4:5].reshape(3, -1).T
+    m = np.array([q for q in m if tuple(q) > (0, 0, 0)])
+    m = m[np.argsort((m*m).sum(1))]
+    p.update(m_up=m[:nu//2], m_dn=m[:nd//2])
+    k = HK.select(inst, p)
+    frac = np.random.default_rng(31).random((8, nu+nd, 3))
+    sign, lp = np.ones(8), np.zeros(8)
+    for pos, waves in [(frac[:, :nu], p["m_up"]), (frac[:, nu:], p["m_dn"])]:
+        if pos.shape[1]:
+            a = (2*np.pi*pos)@waves.T
+            sg, l = np.linalg.slogdet(np.concatenate([np.ones_like(pos[:, :, :1]), np.cos(a), np.sin(a)], axis=2))
+            sign *= sg
+            lp += l
+    got, la = k.logpsi((frac@k.cell.A).reshape(len(frac), -1))
+    np.testing.assert_array_equal(got, sign)
+    np.testing.assert_allclose(la, lp, rtol=0, atol=1.e-8)
+
+
+@pytest.mark.parametrize("n,dim,chains,count", [(113, 2, 7, 65), (184, 3, 128, 50)])
+def test_selected_draws_match_dense_bits(n, dim, chains, count):
+    import jax
+    jax.config.update("jax_enable_x64", True)
+    key = jax.random.PRNGKey(184031)
+    a, b = [list(HK.make_draws(chains, n, dim, "one", sparse=use)(key, count))
+            for use in (False, True)]
+    assert len(a) == len(b)
+    for old, new in zip(a, b):
+        assert len(old) == len(new) == 3
+        for x, y in zip(old, new):
+            assert x.dtype == y.dtype and x.shape == y.shape
+            assert x.tobytes() == y.tobytes()
+
+
+def test_selected_coordinates_are_the_dense_endpoints():
+    import jax
+    import jax.numpy as jnp
+    jax.config.update("jax_enable_x64", True)
+    if jax.__version__ != "0.8.3" or not jax.config.jax_threefry_partitionable:
+        pytest.skip("requires pinned partitionable JAX")
+    i = jnp.array([0, 183, 0, 183])
+    for seed in (0, 1, 9001):
+        key = jax.random.key(seed, impl="threefry2x32")
+        full = jax.random.normal(key, (len(i), 184, 3))
+        actual = HK._selected_normal(key, i, 184, 3)
+        np.testing.assert_array_equal(np.asarray(actual), np.asarray(full[jnp.arange(len(i)), i]))
+
+
+def test_changed_coordinates_leave_the_dense_draws(monkeypatch, capsys):
+    import jax
+    jax.config.update("jax_enable_x64", True)
+    if (jax.__version__ != "0.8.3" or jax.default_backend() != "cpu"
+            or not jax.config.jax_threefry_partitionable
+            or jax.config.jax_default_prng_impl != "threefry2x32"):
+        pytest.skip("requires pinned partitionable CPU JAX")
+    normal = HK._selected_normal
+    monkeypatch.setattr(HK, "_selected_normal", lambda *args: normal(*args) + 0.001)
+    draws, dense = HK.make_draws(4, 32, 2, "one"), HK.make_draws(4, 32, 2, "one", sparse=False)
+    for seed in (5, 6):                                     # the call that finds out, and a later one
+        for new, old in zip(draws(jax.random.PRNGKey(seed), 70), dense(jax.random.PRNGKey(seed), 70), strict=True):
+            for a, b in zip(new, old, strict=True):
+                assert a.tobytes() == b.tobytes()
+    assert capsys.readouterr().out.count("differ from dense JAX") == 1
+
+
+@needs_kernel
+def test_one_bad_row_of_a_few_is_judged_by_a_hundred(small):
+    """A lone row near a zero may not decide a run by itself: a hundred rows do, with one to spare."""
+    inst, st, x, f, parts = small
+    x = np.tile(x, (8, 1)) + 1e-3 * np.arange(128)[:, None]
+
+    class Rows(Wrong):
+        def energy(self, y):
+            e, t, g, la = self.k.energy(y)
+            hit = np.isin(y[:, 0], x[list(self.fault), 0])
+            return e, t + 3e-4 * hit * np.maximum(1, np.abs(t)), g, la
+    k = HK.select(inst, st.variables)
+    for bad, good in (((), True), ((3,), True), ((3, 5), False)):
+        c = HK.Check(Rows(k, bad), f, parts)
+        assert c.energies_of(x, 8, 16) == c.report()["pass"] == good
+        assert c.rows["t_lap"] == (100 if bad else 8) and c.spared == ({"t_lap": 1} if bad == (3,) else {})

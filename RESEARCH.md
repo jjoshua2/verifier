@@ -55,9 +55,13 @@ the kernel with it:
 - at the end: the recorded kinetic energies of the 256 `kinetic_paths` samples against
   automatic differentiation of the state. A difference here fails the gate `heg_kernel`.
 
-The limits are 1e-7 on log|psi| and the phase, and 1e-7 + 1e-7 |E| hartree on energies, as in
-`compare-evaluators`. One row in a hundred may differ in an energy by up to 1e-3: next
-to a zero of a determinant both codes lose digits (`LOOSE` in `heg_kernels/__init__.py`).
+Limits are 1e-7 on log|psi| and phase, and 1e-7 + r |E| hartree on energies.
+The relative tolerance r is 1e-6 on crowded starts and 1e-7 thereafter. Near determinant
+zeros the two calculations can lose digits. If one of the two start or eight first-block
+energies fails its limits, a hundred rows decide instead. Comparisons of a hundred rows or
+more, the closing one among them, allow one finite
+outlier per complete hundred rows up to 1e-3 × max(1, |reference|) hartree, counted
+in `spared`. All independent `kinetic_paths` limits still apply.
 
 **The evidence is separate.** Cards say `evidence: accelerated` and hold the kernel's
 name, form, source hash, origin and verifier commit, and the comparison (`heg_kernel`).
@@ -75,10 +79,17 @@ temporary directory at every start (4 and 8 seconds).
 
 ### Local-energy workers
 
-The ordinary code works out several chunks of local energies at a time on the CPU: one per
-core, no more than a block holds, and no more than fit in 60 % of the free memory by XLA's
-own count for one chunk. `--heg-workers N` fixes the number. The energies are the same for
-every number. With a kernel there is one worker, since the kernel runs its own threads.
+On the CPU several chunks of local energies are worked out at a time: one per core, no
+more than the rows need, and no more than fit in 60 % of the free memory by XLA's own
+count for one chunk. `--heg-workers N` fixes the number. The rows, their order and the
+energies are the same for every number. Keep the chunk size fixed when you compare.
+
+- The ordinary code uses them for the recorded energies and for both packaged
+  calculations of the closing kinetic check.
+- With a kernel they serve that closing check only. The compiled code runs its own
+  threads and is never called concurrently. See the
+  [CPU replay](experiments/heg_replay/closing-workers.md). For large states a small
+  chunk (`--chunk-size 1`) keeps more workers busy.
 
 ## Research-stable 2.9.1
 

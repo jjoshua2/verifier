@@ -72,7 +72,7 @@ class Capped3D(Kernel):
         nu, nd, A, Ainv, side, G, sh, k, p = self.args
         lc = side / 8 ** 0.5
         self.lib.setup(nu, nd, pointer(A), pointer(Ainv), 1, D(side), D(lc), p["pc"].size, len(G), pointer(G),
-                       pointer(sh), len(k[0]), pointer(k[0]), len(k[1]) if nd else 0, pointer(k[1]), D(4.05 / lc))
+                       pointer(sh), len(k[0]), pointer(k[0]), len(k[1]) if nd else 0, pointer(k[1]), D(5.25 / lc))
         self.lib.setcap(D(float(p["cap"])))
         T = np.ascontiguousarray(p["T"])
         self.lib.setpar(*[pointer(a) for a in (np.r_[p["u_same"], p["u_opp"]], np.r_[p["eta_same"], p["eta_opp"]],

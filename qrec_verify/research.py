@@ -451,7 +451,7 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
         count, used = meta.get("heg_workers"), c.get("heg_workers")
         require(inst["model"] in I.HEG_MODELS and c.get("kind") != "mps"
                 and (count == "auto" or (type(count) is int and count > 0))
-                and type(used) is int and used > 0 and (count == "auto" or used == count or accelerated(c)),
+                and type(used) is int and used > 0 and (count == "auto" or used == count),
                 "invalid or missing HEG worker count")
     problem = speedup_problem(inst, c)
     require(problem is None, problem)
