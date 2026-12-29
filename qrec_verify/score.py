@@ -410,10 +410,11 @@ def kernel_check(system, model, variables, kernel, x, rtol: float | None = None,
     if getattr(system.hamiltonian, "factorised", False):     # (v1.10) large-basis hydrogen: no NetKet operator
         from . import chem_large
         return chem_large.kernel_check(system, model, variables, kernel, x, rtol, ek=ek)
+    how = {"batch": batch} if batch is not None else {} if fast else {"fast": False}
     if control is not None:
-        eg, ref = generic_local_energy(system, model, variables, x, control=True, fast=fast, batch=batch)
+        eg, ref = generic_local_energy(system, model, variables, x, control=True, **how)
     else:
-        eg = generic_local_energy(system, model, variables, x, fast=fast, batch=batch)
+        eg = generic_local_energy(system, model, variables, x, **how)
     ek = np.asarray(kernel(variables, x)) if ek is None else np.asarray(ek)
     d = np.abs(ek - eg)
     tol = rtol * np.maximum(1.0, np.abs(eg))
