@@ -5,6 +5,55 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
+## Research-stable 2.7.2
+
+### HEG time and memory
+
+The sampling clock now checks time during burn, between groups of moves and between
+energy batches. A CPU window holds up to `--heg-workers` chunks, an accelerator
+window up to eight. A running window can exceed the limit. Compilation and final
+physics checks still need separate time. Budget for both. A timeout, nonfinite
+energy component, invalid sampled value or failed repeat check returns an
+incomplete, unqualified card without an estimate. The CLI exits 3.
+`n_samples` counts complete checked blocks. `partial_energy_rows` reports work in
+the interrupted block and `failed_stage` locates the stop. Preserve these fields.
+
+Positions for the compression gate now go straight into the final buffer.
+At 128 chains, 32 steps per block and 65536 samples, the old path saved 64
+positions per chain and copied 32 into a second array. The new buffer holds
+32. This reduces the peak storage of these two arrays by two thirds. Wavefunction,
+compiler and sampler memory are separate. Every gate still receives the same rows.
+
+### HEG evaluator checks
+
+For accelerated code, save `x`, `logpsi` and `kinetic` in a fixture. Include
+`eloc` for the total including the Ewald potential and `t_grad` for
+`0.5 * sum(abs(grad log psi)**2)` when available. All energies are cell totals
+in hartree. Use the same ordered configurations for every field. Check ordinary
+samples and stress cases separately.
+
+```sh
+python op_verify.py compare-evaluators --instance-file "$INSTANCE" \
+  --state jax:state.py:build --params params.npz --configs candidate.npz \
+  --chunk-size 4 --out replay.json
+```
+
+Default kinetic replay uses reverse-over-reverse differentiation. The signed
+mean (candidate minus reference), RMS and maximum errors complement each other.
+Kinetic and potential mistakes can cancel in a total. Require separate checks.
+
+For an additional derivative-independent screen, repeat the command with
+`--heg-fd-screen` and a separate output path. It evaluates the wavefunction
+at ±4h and ±8h for each coordinate, h = 1e−4 times the mean spacing. It combines
+second derivatives as (4 D(4h) − D(8h)) / 3, where D is the centered difference,
+and uses the matching fourth-order gradient. It retains the complex phase.
+Only fixture replay uses this stencil. Finite differences can disagree near
+nodes, contacts or sharp features. Investigate disagreements with the default
+replay on identical rows. Keep the declared tolerances. Neither route
+certifies a sampler or a run. Production still uses its original independent
+kinetic methods, budgets and thresholds. No accelerated scoring kernel is
+enabled by this release.
+
 ## Research-stable 2.7.1
 
 For exactly constant MPS cross-check samples, take the repeated value and zero
