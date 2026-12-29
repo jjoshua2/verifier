@@ -1,0 +1,80 @@
+{
+  "1": {
+    "staged_update": 6.986524193215315e-07,
+    "direct_update": 0.48427022027741023,
+    "dressed_update": -7.214986193091382,
+    "rebuilt_vs_lapack": {
+      "outside_tolerance": 0,
+      "worst_scaled": 6.55954032901832e-08
+    },
+    "update_vs_lapack": {
+      "outside_tolerance": 103,
+      "worst_scaled": 0.0014638284444750758
+    },
+    "update_vs_rebuilt": {
+      "outside_tolerance": 104,
+      "worst_scaled": 0.001463768724687043
+    },
+    "exchanges": 9604,
+    "condition": 25430528821.601845,
+    "host": -5866.364638944397,
+    "dressed": -7.214857403983671,
+    "guide_factor": 229944.08659799813,
+    "target_factor": 620123.092185143,
+    "staged": 7.198853354702083e-07,
+    "direct": 0.4842751664335934,
+    "ratio": 672711.5313680879
+  },
+  "115": {
+    "staged_update": 0.0002876696547709718,
+    "direct_update": 0.33050101314877955,
+    "dressed_update": -0.43296380487387764,
+    "rebuilt_vs_lapack": {
+      "outside_tolerance": 0,
+      "worst_scaled": 1.1322641414183281e-09
+    },
+    "update_vs_lapack": {
+      "outside_tolerance": 0,
+      "worst_scaled": 5.604143081322163e-07
+    },
+    "update_vs_rebuilt": {
+      "outside_tolerance": 0,
+      "worst_scaled": 5.598278523680569e-07
+    },
+    "exchanges": 9604,
+    "condition": 38650514.17732428,
+    "host": 44.08596247732108,
+    "dressed": -0.4329638040975429,
+    "guide_factor": -1745.6862553475294,
+    "target_factor": -4710.907820673067,
+    "staged": 0.0002876696554324692,
+    "direct": 0.3305010130263186,
+    "ratio": 1148.890773792108
+  },
+  "151": {
+    "staged_update": 0.0923256636844777,
+    "direct_update": 0.10089310849288373,
+    "dressed_update": -0.4755641170296888,
+    "rebuilt_vs_lapack": {
+      "outside_tolerance": 0,
+      "worst_scaled": 1.8418599978531347e-13
+    },
+    "update_vs_lapack": {
+      "outside_tolerance": 0,
+      "worst_scaled": 2.419285012246326e-13
+    },
+    "update_vs_rebuilt": {
+      "outside_tolerance": 0,
+      "worst_scaled": 2.5821082317199223e-13
+    },
+    "exchanges": 9604,
+    "condition": 1411.1481981274408,
+    "host": -0.46835054385902025,
+    "dressed": -0.4755641170296843,
+    "guide_factor": 0.8542704097968565,
+    "target_factor": 0.7887728885647215,
+    "staged": 0.09232566368447799,
+    "direct": 0.10089310849288272,
+    "ratio": 1.0927959189947865
+  }
+}

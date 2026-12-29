@@ -280,7 +280,7 @@ def make_kernel(spec: str | None, model, inst: dict):
 
 # ------------------------------------------------------------------ local energies
 
-def own_local_energy_fn(system, model, chunk: int | None = None) -> Callable:
+def own_local_energy_fn(system, model, chunk: int | None = None, *, compact=False) -> Callable:
     """(v1.12) The second measurement's local energy: sum_x' H(x, x') psi(x') / psi(x) over the connected elements
     of the verifier's operator (get_conn_padded), log psi by one compiled call per `chunk` configurations (the last
     chunk padded, so there is one compilation). Code of its own: neither NetKet's estimator nor a state's kernel.
@@ -290,6 +290,8 @@ def own_local_energy_fn(system, model, chunk: int | None = None) -> Callable:
     import jax
     import jax.numpy as jnp
     chunk = int(chunk or OWN_CHUNK)
+    if chunk < 1:
+        raise ValueError("expected positive estimator chunk")
     apply = jax.jit(lambda v, x: model.apply(v, x))
     n_conn = max(1, int(getattr(system.hamiltonian, "max_conn_size", 1) or 1))
     per = max(1, (4 * chunk) // n_conn)                    # samples per get_conn_padded call
@@ -312,9 +314,25 @@ def own_local_energy_fn(system, model, chunk: int | None = None) -> Callable:
             xs = x[s:s + per]
             xp, mels = system.hamiltonian.get_conn_padded(xs)
             xp, mels = np.asarray(xp), np.asarray(mels)
-            l0 = logpsi(variables, xs.astype(xp.dtype))
-            lp = logpsi(variables, xp.reshape(-1, xp.shape[-1])).reshape(xp.shape[:-1])
-            dl = lp - l0[:, None]
+            if compact:
+                # NetKet's spin padding repeats the input x with exactly zero
+                # matrix element. Never threshold a physical matrix element.
+                # Keep even zero entries whose spin configuration is different.
+                keep = (mels != 0) | np.any(xp != xs[:, None, :], axis=-1)
+                rows = np.concatenate((xs.astype(xp.dtype), xp[keep]))
+                logs = logpsi(variables, rows)
+                # Restore operator order before reducing, including the zeros.
+                # All sampled rows were evaluated, including repeated draws.
+                dl = np.zeros(mels.shape, dtype=logs.dtype)
+                dl[keep] = logs[len(xs):] - logs[np.nonzero(keep)[0]]
+                f.compact_work["samples"] += len(xs)
+                f.compact_work["connections"] += mels.size
+                f.compact_work["padding_skipped"] += int(mels.size - np.count_nonzero(keep))
+                f.compact_work["model_rows"] += (len(rows) + chunk - 1) // chunk * chunk
+            else:
+                l0 = logpsi(variables, xs.astype(xp.dtype))
+                lp = logpsi(variables, xp.reshape(-1, xp.shape[-1])).reshape(xp.shape[:-1])
+                dl = lp - l0[:, None]
             terms = mels * np.exp(dl)
             res[s:s + per] = terms.sum(axis=-1)
             step = np.where(terms == 0, 0.0, np.real(dl))            # psi(x') = 0: the product is 0, not 0 x inf
@@ -323,10 +341,12 @@ def own_local_energy_fn(system, model, chunk: int | None = None) -> Callable:
         return res
     from collections import deque
     f.zero_mean = deque(maxlen=1)
+    if compact:
+        f.compact_work = dict(samples=0, connections=0, padding_skipped=0, model_rows=0)
     return f
 
 
-def generic_local_energy(system, model, variables, x, chunk: int = 64):
+def generic_local_energy(system, model, variables, x, chunk: int = 64, *, control=False):
     """NetKet's estimator, written out: sum_x' H(x,x') psi(x')/psi(x) with the verifier's operator."""
     import jax.numpy as jnp
     xp, mels = system.hamiltonian.get_conn_padded(np.asarray(x))
@@ -337,23 +357,38 @@ def generic_local_energy(system, model, variables, x, chunk: int = 64):
     for k in range(0, flat.shape[0], chunk):
         out.append(np.asarray(model.apply(variables, jnp.asarray(flat[k:k + chunk]))))
     lp = np.concatenate(out).reshape(xp.shape[:-1])
-    return (mels * np.exp(lp - l0[:, None])).sum(axis=-1)
+    diff = lp - l0[:, None]
+    terms = mels * np.exp(diff)
+    energy = terms.sum(axis=-1)
+    if control:
+        step = np.where(terms == 0, 0., diff.real)
+        return energy, (terms.real * step).sum(axis=-1)
+    return energy
 
 
-def kernel_check(system, model, variables, kernel, x, rtol: float | None = None, ek=None) -> dict:
+def kernel_check(system, model, variables, kernel, x, rtol: float | None = None, ek=None, *, control=None) -> dict:
     """The local energies ek (or kernel(variables, x)) against the generic estimator on x. Since v1.11 the scorer
     passes ek: values taken out of the full batch it measured, at positions the verifier draws."""
     rtol = KERNEL_CHECK["rtol"] if rtol is None else rtol
     if getattr(system.hamiltonian, "factorised", False):     # (v1.10) large-basis hydrogen: no NetKet operator
         from . import chem_large
         return chem_large.kernel_check(system, model, variables, kernel, x, rtol, ek=ek)
-    eg = generic_local_energy(system, model, variables, x)
+    if control is not None:
+        eg, ref = generic_local_energy(system, model, variables, x, control=True)
+    else:
+        eg = generic_local_energy(system, model, variables, x)
     ek = np.asarray(kernel(variables, x)) if ek is None else np.asarray(ek)
     d = np.abs(ek - eg)
     tol = rtol * np.maximum(1.0, np.abs(eg))
-    return {"n": int(len(x)), "max_abs_diff": float(d.max()), "max_rel": float((d / np.maximum(1.0, np.abs(eg))).max()),
+    result = {"n": int(len(x)), "max_abs_diff": float(d.max()), "max_rel": float((d / np.maximum(1.0, np.abs(eg))).max()),
             "rtol": rtol, "pass": bool(eg.shape == ek.shape == (len(x),) and np.isfinite(eg).all()
                                         and np.isfinite(ek).all() and np.all(d <= tol))}
+    if control is not None:
+        dz = np.abs(ref - control) / np.maximum(1., np.abs(ref))
+        ok = bool(ref.shape == np.shape(control) == (len(x),) and np.isfinite(dz).all() and np.all(dz <= rtol))
+        result["control_check"] = {"n": len(x), "pass": ok, "max_rel": float(dz.max())}
+        result["pass"] &= ok
+    return result
 
 
 # ------------------------------------------------------------------ measurement
@@ -443,7 +478,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
                      min_samples: int, sigma_target_total: float | None, max_seconds: float,
                      max_samples: int | None = None, chunk_size: int | None = None,
                      kernel: Callable | None = None, log: Callable = print, per_site: float = 1.0,
-                     own: bool = False, stop_invalid: bool = False, spin_batch: int | None = None) -> dict:
+                     own: bool = False, stop_invalid: bool = False, spin_batch: int | None = None,
+                     spin_watch=None, spin_guide=None) -> dict:
     """Burn in n_burn sweeps per chain (in chunks of BURN_CHUNK, with progress lines), then run the
     chains block by block until at least min_samples are in and the largest of the three sigma
     estimates reaches the target, or the time cap or max_samples is hit. Returns the per-chain series as measure.collect does, plus
@@ -463,6 +499,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
     import jax
     import netket as nk
 
+    if spin_watch is not None and (not stop_invalid or not isinstance(system.hilbert, nk.hilbert.Spin)):
+        raise ValueError("spin diagnostics require a spin sampler with stop_invalid")
     model_args = dict(model=model)
     if spin_batch is not None:
         if not isinstance(system.hilbert, nk.hilbert.Spin):
@@ -488,13 +526,22 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
     rng = np.random.default_rng([int(seed), 0x51EC])     # which samples are checked; never shown to the state
     rep_x = rep_l = None
     rep_n, rep_worst = 0, 0.0
+    guided = None
+    guide_sweeps = 0
+    if spin_guide is not None:
+        from .guided import GuidedBurn, EXTRA
+        guide_sweeps = n_burn
+        n_burn += EXTRA
+    if spin_watch is not None:
+        spin_watch.begin(vs, seed, n_burn, max_seconds, min_samples, log)
     t0 = time.perf_counter()
     stop = None
     b = 0
     def incomplete(reason, blocks):
         # No statistical verdict can rescue a failed consistency check. Never
         # fabricate the acceptance blocks needed by the normal statistics.
-        return dict(incomplete=True, stop=reason, n_chains=nc, n_steps=blocks * block,
+        diagnostic = spin_watch.finish(vs, reason, incomplete=True) if spin_watch is not None else {}
+        return dict(**diagnostic, incomplete=True, stop=reason, n_chains=nc, n_steps=blocks * block,
                     n_samples=nc * block * blocks, n_burn=done, seed=seed,
                     wall_s=time.perf_counter() - t0, kernel_checks=checks,
                     repeat_check={"n": rep_n, "max_diff": rep_worst, "tol": REPEAT_CHECK["tol"],
@@ -503,21 +550,47 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
     # Burn-in in chunks of BURN_CHUNK sweeps (statistically the same as one call), so a long burn-in
     # prints progress instead of hours of silence.
     done = 0
+    if spin_guide is not None:
+        guided = GuidedBurn(vs, spin_guide, seed)
+        log(f"[guide] {guide_sweeps} corrected sweeps plus {EXTRA} ordinary sweeps")
     while done < n_burn:
         step = min(BURN_CHUNK, n_burn - done)
+        if spin_watch is not None:
+            # Small synchronized timing probes only on unscorable pilot runs.
+            if spin_watch.early and done < 4:
+                step = 1
+            burn_start = time.perf_counter()
         # drawn and dropped, not n_discard_per_chain: NetKet before 3.23.0 ignores that argument of MCState.sample when
         # the state was built with 0 (netket/netket#2292), and the burn-in was then one sweep per chunk
-        discarded = vs.sample(chain_length=step, n_discard_per_chain=0)
-        # Count the returned draws, including a partial final chunk. Synchronize
-        # before timing so an accelerator cannot queue the whole burn past its cap.
-        if discarded.shape[:2] != (nc, step):
-            raise RuntimeError(f"burn-in returned {discarded.shape}, expected {(nc, step)} chains and sweeps")
-        jax.block_until_ready(discarded)
-        done += discarded.shape[1]
-        del discarded
+        if done < guide_sweeps:
+            step = min(step, guide_sweeps - done, 64 if done else 4)
+            guided.advance(step)
+            done += step
+            w = guided.report
+            log(f"[guide] outer {w['outer_accepted'] / w['direct_attempts']:.3f}, "
+                f"direct {w['direct_accepted'] / w['direct_attempts']:.3f}, "
+                f"dense replays {w['replays']}, max checked error {w['max_final_error']:.2e}")
+            if spin_watch is not None:
+                spin_watch.data["guided_burn"] = dict(w)
+        else:
+            discarded = vs.sample(chain_length=step, n_discard_per_chain=0)
+            # Count returned draws and synchronize before timing the ordinary burn.
+            if discarded.shape[:2] != (nc, step):
+                raise RuntimeError(f"burn-in returned {discarded.shape}, expected {(nc, step)} chains and sweeps")
+            jax.block_until_ready(discarded)
+            done += discarded.shape[1]
+            del discarded
+            if guided is not None:
+                guided.report["ordinary_extra"] += step
+                if spin_watch is not None:
+                    spin_watch.data["guided_burn"] = dict(guided.report)
         wall = time.perf_counter() - t0
         log(f"[score] burn-in {done}/{n_burn} sweeps per chain, {wall / 60:.1f} min")
         _progress({"score_burn_in_sweeps": done, "score_wall_min": wall / 60})
+        if spin_watch is not None:
+            reason = spin_watch.burn(done, step, time.perf_counter() - burn_start, wall)
+            if reason and wall <= max_seconds:
+                return incomplete(reason, 0)
         if wall > max_seconds:
             stop = "time_cap_in_burn_in"
             if stop_invalid:
@@ -538,7 +611,10 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             if own:
                 z_b.append(kernel.zero_mean.pop().reshape(nc, block))
         idx = rng.choice(len(flat), size=min(KERNEL_CHECK["n" if b == 0 else "n_block"], len(flat)), replace=False)
-        c = kernel_check(system, model, vs.variables, kernel, flat[idx], ek=e.reshape(-1)[idx])
+        ctrl = z_b[-1].reshape(-1)[idx] if own and hasattr(kernel, "compact_work") else None
+        c = kernel_check(system, model, vs.variables, kernel, flat[idx], ek=e.reshape(-1)[idx], control=ctrl)
+        if ctrl is not None and not c["control_check"]["pass"]:
+            log(f"[score] Hermitian control mismatch at block {b}, max relative error {c['control_check']['max_rel']:.2e}")
         c["when"] = f"block {b}"
         checks.append(c)
         if b == 0 or not c["pass"]:
@@ -596,6 +672,10 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         if not np.all(np.isfinite(e)):
             stop = "non_finite_local_energy"
             break
+        if spin_watch is not None:
+            reason = spin_watch.block(e_b, per_site, wall, samples=samples, logpsi=lp)
+            if reason:
+                return incomplete(reason, b)
         if b % 4 == 0:
             eall = np.real(np.concatenate(e_b, axis=1))
             sig = S.sigma_estimates(eall)["sigma"]
@@ -611,12 +691,15 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             stop = "max_samples"
         elif wall > max_seconds:
             stop = "time_cap"
-            if stop_invalid and b < MIN_BLOCKS:
+            if stop_invalid and (b < MIN_BLOCKS or (spin_watch is not None and spin_watch.early)):
                 return incomplete(stop, b)
         if stop and b >= MIN_BLOCKS:   # a cap before MIN_BLOCKS blocks still samples up to them, so the card can be written
             break
     e_all = np.concatenate(e_b, axis=1)
-    return {"e_loc": np.real(e_all) if not np.iscomplexobj(e_all) or np.max(np.abs(np.imag(e_all))) < 1e-8
+    diagnostic = spin_watch.finish(vs, stop) if spin_watch is not None else {}
+    if guided is not None:
+        diagnostic["guided_burn"] = dict(guided.report)
+    return {**diagnostic, "e_loc": np.real(e_all) if not np.iscomplexobj(e_all) or np.max(np.abs(np.imag(e_all))) < 1e-8
             else e_all,
             "zero_mean": np.concatenate(z_b, axis=1) if z_b else None,
             "logabs": np.concatenate(l_b, axis=1), "acc": np.stack(a_b, axis=1),
@@ -632,7 +715,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
              kernel: Callable | None = None, chunk_size: int | None = None, state_id: str = "",
              min_samples: int | None = None, sigma_target: float | None = None,
              system=None, log: Callable = print, second: bool = False, spin_burn: int | None = None,
-             spin_chains: int | None = None, spin_batch: int | None = None) -> dict:
+             spin_chains: int | None = None, spin_batch: int | None = None,
+             spin_watch=None, spin_compact: bool = False, spin_guide=None) -> dict:
     """Score one state on one instance. Returns the scorecard (dict, JSON-ready).
 
     Since v1.3 (2026-10-08: lowest energy wins, one run per experiment) a score is a FIXED
@@ -643,6 +727,10 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     jax.config.update("jax_enable_x64", True)
     system = system or Hm.build(inst)
     spin = is_spin(inst)
+    if spin_guide is not None and inst["model"] not in ("Heisenberg", "J1J2"):
+        raise ValueError("expected constrained spin exchange for guided burn")
+    if spin_compact and not spin:
+        raise ValueError("compact second estimator requires a spin instance")
     if spin_batch is not None:
         if not spin or type(spin_batch) is not int or spin_batch < 1:
             raise ValueError("spin batching requires a spin model and positive batch size")
@@ -666,7 +754,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
         # checked in the first measurement); factorised integrals have no connected elements, so their states keep
         # the verifier's determinant kernel
         if not getattr(system.hamiltonian, "factorised", False):
-            kernel, own = own_local_energy_fn(system, model, chunk_size), True
+            kernel, own = own_local_energy_fn(system, model, chunk_size, compact=spin_compact), True
         le_desc = ("verifier's own estimator over the connected elements (compiled), cross-checked against the "
                    "unchunked one" if own else "verifier's determinant kernel (factorised integrals: no second code)")
     log(f"[score] {inst['instance_id']}: {desc}; budget {budget} samples"
@@ -675,7 +763,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
                            block=cfg["block"], min_samples=budget,
                            sigma_target_total=(tgt * div if tgt else None), max_seconds=max_hours * 3600,
                            chunk_size=chunk_size, kernel=kernel, log=log, per_site=div, own=own, stop_invalid=True,
-                           spin_batch=spin_batch)
+                           spin_batch=spin_batch, spin_watch=spin_watch, spin_guide=spin_guide)
     if ser.get("incomplete"):
         # Emit the failed gate and raw work counts. There is no usable energy.
         return dict(ser, instance_id=inst["instance_id"], state_hash=Me.state_hash(variables),
@@ -691,6 +779,12 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     card["repeat_check"] = ser["repeat_check"]
     card["local_energy"] = (le_desc if second else "submitted kernel, cross-checked" if kernel is not None
                             else "netket generic, cross-checked")
+    if spin_guide is not None:
+        card["guided_burn"] = ser["guided_burn"]
+        card["sampler"] += " (determinant-guided burn, ordinary production)"
+    if spin_compact and second:
+        card["compact_work"] = dict(kernel.compact_work)
+        card["local_energy"] += " (compact spin padding, checked energy and control)"
     card["variant"] = "second" if second else "first"
     card["budget_samples"] = budget
     card["sigma_target_per_site"] = tgt
@@ -702,6 +796,13 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
                              and all(c["pass"] for c in ser["kernel_checks"]) and ser["repeat_check"]["pass"])
     card["__METRIC__"] = card["energy_per_site"]
     card["scorer"] = "qrec_verify.score v1.12"
+    if spin_watch is not None:
+        for key in ("spin_screen", "aborted", "abort_report", "spin_advisories"):
+            card[key] = ser[key]
+        if spin_watch.screen:
+            # Even survivors were selected. Never let one into a keep/claim or a pair.
+            card.update(qualified=False, full_budget=False, evidence="screen", __METRIC__=None,
+                        beats_qmbl_bar=False, beats_project_bar=False)
     return card
 
 

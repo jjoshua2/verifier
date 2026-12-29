@@ -1,0 +1,6 @@
+[score] J1J2/honeycomb-7x7_98_P_0.2: PT exchange on the J1 and J2 graph (distance <= 2), 256 chains x 16 replicas; budget 8192 samples; cap 1e-05 h; seed 2
+[score] streaming connected configurations through the NetKet kernel
+[score] burn-in 1/4096 sweeps per chain, 1.2 min
+[spin] cold burn estimate exceeds the cap, awaiting warm timings
+[spin] screen aborted: time_cap_in_burn_in, saved physical starts to reload.json.npz
+[score] time_cap_in_burn_in after 0 samples, no estimate

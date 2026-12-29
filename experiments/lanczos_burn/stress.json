@@ -1,0 +1,55 @@
+{
+  "shape": [
+    64,
+    1024
+  ],
+  "trials_per_case": 96,
+  "results": {
+    "normal": {
+      "any_new_advisory": 0,
+      "full_fit_below_two": 0,
+      "advisory_with_full_fit_at_least_two": 0
+    },
+    "ar1": {
+      "any_new_advisory": 0,
+      "full_fit_below_two": 0,
+      "advisory_with_full_fit_at_least_two": 0
+    },
+    "student_3.5": {
+      "any_new_advisory": 1,
+      "full_fit_below_two": 0,
+      "advisory_with_full_fit_at_least_two": 1,
+      "draw_dominates_variance": 1,
+      "chain_dominates_variance": 1
+    },
+    "student_2.4": {
+      "any_new_advisory": 41,
+      "full_fit_below_two": 5,
+      "advisory_with_full_fit_at_least_two": 37,
+      "draw_dominates_variance": 41,
+      "chain_dominates_variance": 25
+    },
+    "student_1.6": {
+      "draw_dominates_variance": 95,
+      "chain_dominates_variance": 94,
+      "sqrt_split_below_2": 96,
+      "any_new_advisory": 96,
+      "full_fit_below_two": 96,
+      "advisory_with_full_fit_at_least_two": 0
+    },
+    "spike": {
+      "draw_dominates_variance": 96,
+      "chain_dominates_variance": 96,
+      "any_new_advisory": 96,
+      "full_fit_below_two": 0,
+      "advisory_with_full_fit_at_least_two": 96
+    },
+    "cluster": {
+      "chain_dominates_variance": 96,
+      "sqrt_split_below_2": 96,
+      "any_new_advisory": 96,
+      "full_fit_below_two": 96,
+      "advisory_with_full_fit_at_least_two": 0
+    }
+  }
+}
