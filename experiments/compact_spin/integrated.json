@@ -1,0 +1,221 @@
+{
+  "tfising_10": {
+    "summary": {
+      "mode": "research",
+      "passed": true,
+      "problems": [],
+      "energy_per_site": -1.1798930091847768,
+      "sigma_per_site": 0.0004709746570283888,
+      "agreement_sigmas": 0.7824507499699467,
+      "warnings": [
+        [],
+        []
+      ],
+      "unreliable_sigma_seeds": [],
+      "burn_cap_seeds": [],
+      "skipped_kernel_check_seeds": [],
+      "nonfinite_fields_by_sampler": [
+        {},
+        {}
+      ],
+      "exact_check": {
+        "reference_total": -12.784906442999322,
+        "difference_total": 0.9859763511515531,
+        "allowance_total": 0.014129239710851666,
+        "rule": "3 sigma",
+        "below": false
+      }
+    },
+    "first": {
+      "energy_per_site": -1.1795521168724132,
+      "sigma_per_site": 0.0006415821826806318,
+      "seed": 134,
+      "samples": 65536,
+      "burn": 4096,
+      "advisories": [
+        "pct1_unresolved"
+      ],
+      "commit": "4f196182516a0a5ae00fb03dc3b0c3c6aefbf568"
+    },
+    "second": {
+      "energy_per_site": -1.1802913840155775,
+      "sigma_per_site": 0.0006935689417226427,
+      "seed": 135,
+      "samples": 65536,
+      "burn": 4096,
+      "advisories": [],
+      "commit": "4f196182516a0a5ae00fb03dc3b0c3c6aefbf568",
+      "work": {
+        "samples": 65536,
+        "connections": 720896,
+        "padding_skipped": 0,
+        "model_rows": 917504
+      },
+      "checks": {
+        "blocks": 4,
+        "max_control_error": 0.0,
+        "max_energy_error": 0.0
+      }
+    }
+  },
+  "host_screens": [
+    {
+      "instance_id": "Heisenberg/pyrochlore-2x2x4_64_P",
+      "seed": 3012064,
+      "n_chains": 16,
+      "n_burn": 64,
+      "n_samples": 1024,
+      "status": "warn",
+      "evidence": "screen",
+      "stop": "budget",
+      "spin_advisories": [
+        "spikes",
+        "sqrt_below_2",
+        "sqrt_below_3"
+      ],
+      "energy_per_site": -0.4981751420569649,
+      "sigma_per_site": 0.0002619982658288537,
+      "compact_provenance": {
+        "instance_sha256": "18d78a1dfc509a7a5a656a9382fbcaaff54c84ea461eb379a178fdaef46cd0e2",
+        "verifier_sha256": "42955cf68270c74fdbc03d5e6b7e2de4d3085321228af2e769c77792d23d0163",
+        "verifier_commit": "4f196182516a0a5ae00fb03dc3b0c3c6aefbf568",
+        "dependencies": {
+          "python": "3.13.5",
+          "numpy": "2.5.3",
+          "scipy": "1.18.1",
+          "netket": "3.23.0",
+          "jax": "0.8.3",
+          "jaxlib": "0.8.3",
+          "flax": "0.12.6",
+          "h5py": "3.16.0"
+        },
+        "spin_compact": true,
+        "framework": "c",
+        "entry_point": null,
+        "state_file_sha256": "7e88c1251ca5f19871edc3bb350d158405781a19234a80dd7e35da6db4c3e610",
+        "checkpoint_sha256": "498109d81f607458d5d8c76e886ec423979703d33b8f6bf968da4893b0c9b06e",
+        "kernel_sha256": null,
+        "refresh": false,
+        "spin_burn": 64,
+        "spin_chains": 16
+      },
+      "checks": {
+        "blocks": 4,
+        "max_control_error": 0.0,
+        "max_energy_error": 0.0
+      },
+      "work": {
+        "samples": 1024,
+        "connections": 197632,
+        "padding_skipped": 76724,
+        "model_rows": 157696
+      },
+      "pooled_hill_by_block": [
+        1.4567652255165653,
+        2.2783885036480833,
+        2.4527721206399904,
+        2.016907632529041
+      ],
+      "matching_gate_names": [
+        "zero_mean",
+        "chains",
+        "rhat",
+        "ess",
+        "sigma_agreement",
+        "thermalisation",
+        "tails",
+        "acceptance",
+        "modes"
+      ],
+      "dense": {
+        "calls": 8857,
+        "configurations": 404952,
+        "wall_s": 14.913063171999966
+      },
+      "compact": {
+        "calls": 8649,
+        "configurations": 298456,
+        "wall_s": 12.139075602999583
+      }
+    },
+    {
+      "instance_id": "Heisenberg/shuriken_96_P",
+      "seed": 3012096,
+      "n_chains": 16,
+      "n_burn": 64,
+      "n_samples": 1024,
+      "status": "warn",
+      "evidence": "screen",
+      "stop": "budget",
+      "spin_advisories": [
+        "spikes",
+        "sqrt_below_2",
+        "sqrt_below_3"
+      ],
+      "energy_per_site": -0.4403973782525648,
+      "sigma_per_site": 0.00010232423824521652,
+      "compact_provenance": {
+        "instance_sha256": "1aa8f7db732887139aace25604b8c2e07843ef2f95ae5a8ce0075a14fcd3bc7d",
+        "verifier_sha256": "42955cf68270c74fdbc03d5e6b7e2de4d3085321228af2e769c77792d23d0163",
+        "verifier_commit": "4f196182516a0a5ae00fb03dc3b0c3c6aefbf568",
+        "dependencies": {
+          "python": "3.13.5",
+          "numpy": "2.5.3",
+          "scipy": "1.18.1",
+          "netket": "3.23.0",
+          "jax": "0.8.3",
+          "jaxlib": "0.8.3",
+          "flax": "0.12.6",
+          "h5py": "3.16.0"
+        },
+        "spin_compact": true,
+        "framework": "c",
+        "entry_point": null,
+        "state_file_sha256": "7e88c1251ca5f19871edc3bb350d158405781a19234a80dd7e35da6db4c3e610",
+        "checkpoint_sha256": "160ac17fb0549c31c419b9e53a6f30ebf32f5f2b9797a6c87a2e558ebc96ae7b",
+        "kernel_sha256": null,
+        "refresh": false,
+        "spin_burn": 64,
+        "spin_chains": 16
+      },
+      "checks": {
+        "blocks": 4,
+        "max_control_error": 0.0,
+        "max_energy_error": 0.0
+      },
+      "work": {
+        "samples": 1024,
+        "connections": 197632,
+        "padding_skipped": 69490,
+        "model_rows": 157696
+      },
+      "pooled_hill_by_block": [
+        1.814605599389232,
+        2.054927207379887,
+        2.318017330337516,
+        2.459336149275343
+      ],
+      "matching_gate_names": [
+        "zero_mean",
+        "chains",
+        "rhat",
+        "ess",
+        "sigma_agreement",
+        "thermalisation",
+        "tails",
+        "acceptance",
+        "modes"
+      ],
+      "dense": {
+        "calls": 12953,
+        "configurations": 470488,
+        "wall_s": 32.20717291800065
+      },
+      "compact": {
+        "calls": 12745,
+        "configurations": 363992,
+        "wall_s": 27.41976732799958
+      }
+    }
+  ]
+}

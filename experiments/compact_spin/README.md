@@ -91,3 +91,57 @@ checks. These speedups do not predict the runtime of a pair. Cheap models can
 lose time on packing. A fixed wall cap can still change how many blocks fit.
 Large states can still spend most of the time in burn. Nothing here clears a
 tail or mixing warning, replaces a corrected full pair or establishes a record.
+
+## Full-budget pair and matched C host screens
+
+[Results, hashes, counters and warnings](integrated.json) · [Assertions](check_runs.py) · [Host commands](screen_hosts.sh)
+
+These are technical comparisons on the [tested runtime](https://github.com/jjoshua2/verifier/commit/4f196182516a0a5ae00fb03dc3b0c3c6aefbf568).
+Keep the numbers separate from submission evidence.
+
+**TFIsing 10.** The complete pair used the previously recorded seeds 134
+and 135. Both samplers ran all 4,096 sweeps and took 65,536 draws each.
+The combined summary, both energies and SEs, and both sets of advisories
+matched the [archived control](../spin_watch/parity.json) exactly. The
+first sampler kept its unresolved 1% advisory. There were no zero-weight
+self copies to remove in this model. This tests the full pair and audit
+path even when there is no padding benefit.
+
+**Frozen C states.** Each cell used the same seed in both modes. The mode
+order was reversed for the second cell. These four second-sampler screens
+each used 16 chains, 64 actual warm-up sweeps and 1,024 production draws.
+The requested minimum was 512, and the scorer checks its budget every
+four blocks. The comparison checks all statistical fields, chain and pooled
+diagnostics, block controls, non-timing gate results and stopping decisions.
+
+| State | Dense host rows | Compact host rows | Dense score time | Compact score time | First block Hill √n |
+|---|---:|---:|---:|---:|---:|
+| Pyrochlore 64 | 404,952 | 298,456 | 14.91 s | 12.14 s | 1.46 |
+| Shuriken 96 | 470,488 | 363,992 | 32.21 s | 27.42 s | 1.81 |
+
+Both modes returned the same statistics and warned about spikes and tails
+on both states. All compact control and energy reference errors were zero.
+The 26.3% and 22.6% reductions in total host rows include sampling and dense
+checks. Score times use the scorer's internal wall clock, excluding process
+startup. The respective 18.6% and 14.9% reductions are single observations
+on a shared CPU. Full pairs spend much longer in warm-up. These small
+screens cannot establish the asymptotic tail law or a record.
+
+Reproduce from the verifier root in the same environment as above. Build
+the host only in a disposable copy of the frozen transfer directory with
+the adjacent code directory present. Keep paths fresh.
+
+```bash
+V=$PWD
+D="$V/experiments/compact_spin"
+python experiments/spin_watch/parity.py --fixture tf-control
+(
+  cd tf-control
+  python "$V/run_pair.py" --instance-file "$V/instances/TFIsing/chain_10_P_1.json" \
+    --state jax:spin.py:build --params state.npz --configs ref.npz --dir compact \
+    --spin-diagnostics --spin-compact --seeds 134 135 --max-hours .25
+)
+(cd "$TRANSFER/full" && bash build.sh)
+TRANSFER="$TRANSFER" bash "$D/screen_hosts.sh" host-screen
+python "$D/check_runs.py" tf-control/compact host-screen
+```
