@@ -1,0 +1,24 @@
+{
+  "first_seconds": 1785.126961635,
+  "revised_seconds": 1526.6252030110008,
+  "bulk_ess_per_second_ratio": {
+    "energy_per_site": 1.2922689723024756,
+    "nn": 2.6803293055502238,
+    "diagonal": 2.7211248299033435,
+    "neel": 3.11008037438108,
+    "stripe": 1.3660635552555573,
+    "stripe_difference": 1.3750937631161182,
+    "logabs": 2.2585301472741395
+  },
+  "revised_gates": {
+    "chains": "pass",
+    "rhat": "warn",
+    "ess": "warn",
+    "sigma_agreement": "pass",
+    "thermalisation": "pass",
+    "tails": "warn",
+    "acceptance": "pass",
+    "modes": "warn"
+  },
+  "diagnostic_criteria_met": true
+}
