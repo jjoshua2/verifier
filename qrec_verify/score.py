@@ -29,6 +29,7 @@ import importlib.util
 import inspect
 import json
 import math
+import os
 import pathlib
 import sys
 import time
@@ -314,7 +315,7 @@ def own_local_energy_fn(system, model, chunk: int | None = None, *, compact=Fals
             xs = x[s:s + per]
             xp, mels = system.hamiltonian.get_conn_padded(xs)
             xp, mels = np.asarray(xp), np.asarray(mels)
-            if compact:
+            if f.compact_work is not None:
                 # NetKet's spin padding repeats the input x with exactly zero
                 # matrix element. Never threshold a physical matrix element.
                 # Keep even zero entries whose spin configuration is different.
@@ -341,8 +342,12 @@ def own_local_energy_fn(system, model, chunk: int | None = None, *, compact=Fals
         return res
     from collections import deque
     f.zero_mean = deque(maxlen=1)
-    if compact:
-        f.compact_work = dict(samples=0, connections=0, padding_skipped=0, model_rows=0)
+    f.compact_work = dict(samples=0, connections=0, padding_skipped=0, model_rows=0) if compact else None
+    f.fallback = None
+
+    def use_ordinary(reason):
+        f.compact_work, f.fallback = None, reason
+    f.use_ordinary = use_ordinary
     return f
 
 
@@ -479,7 +484,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
                      max_samples: int | None = None, chunk_size: int | None = None,
                      kernel: Callable | None = None, log: Callable = print, per_site: float = 1.0,
                      own: bool = False, stop_invalid: bool = False, spin_batch: int | None = None,
-                     spin_watch=None, spin_guide=None, spin_hybrid=False, energy_host=None) -> dict:
+                     spin_watch=None, spin_guide=None, spin_hybrid=False, energy_host=None,
+                     checkpoint=None, forecast: bool = False, fallback: bool = False) -> dict:
     """Burn in n_burn sweeps per chain (in chunks of BURN_CHUNK, with progress lines), then run the
     chains block by block until at least min_samples are in and the largest of the three sigma
     estimates reaches the target, or the time cap or max_samples is hit. Returns the per-chain series as measure.collect does, plus
@@ -501,6 +507,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
 
     if spin_hybrid and (spin_guide is None or getattr(sampler, "n_replicas", 1) != SPIN["n_replicas"]):
         raise ValueError("hybrid production needs a guided PT sampler")
+    if checkpoint is not None and spin_watch is not None and spin_watch.screen:
+        raise ValueError("spin screens cannot be continued")
     if spin_watch is not None and (not stop_invalid or not isinstance(system.hilbert, nk.hilbert.Spin)):
         raise ValueError("spin diagnostics require a spin sampler with stop_invalid")
     model_args = dict(model=model)
@@ -543,7 +551,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         guide_sweeps = n_burn
         n_burn += EXTRA
     if spin_watch is not None:
-        spin_watch.begin(vs, seed, n_burn, max_seconds, min_samples, log)
+        spin_watch.begin(vs, seed, n_burn, max_seconds, min_samples, log, resumable=checkpoint is not None,
+                         continuing=checkpoint is not None and checkpoint.path.exists())
     t0 = time.perf_counter()
     stop = None
     b = 0
@@ -562,7 +571,100 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
     # Burn-in in chunks of BURN_CHUNK sweeps (statistically the same as one call), so a long burn-in
     # prints progress instead of hours of silence.
     done = 0
-    if spin_guide is not None:
+    host = getattr(model, "host", None)
+    pace = dict(burn=[], block=[])                      # seconds per burn-in sweep and per block, for out_of_time
+    mark = 0.0
+
+    def out_of_time(wall):
+        """Can this run still finish? It is stopped only if it misses the limit even at twice the best speed seen, so
+        the decision rests on time alone, never on an energy. The first interval counts only if it is long against a
+        compilation. On a machine that other work keeps busy the speed says little: then it warns and goes on."""
+        if not forecast or stop is not None:
+            return None
+        left = n_burn - done
+        if left and spin_guide is not None:                # guided and ordinary sweeps cost differently
+            return None
+        speed, unit = (pace["burn"], BURN_CHUNK) if left else (pace["block"], 1)
+        if speed and speed[0] * unit < 600:
+            speed = speed[1:] if len(speed) > 2 else []
+        if not speed:
+            return None
+        blocks = max(0, -(-min_samples // (nc * block)) - b)
+        need = min(speed) * (blocks if not left else left)
+        if wall + need / 2 <= max_seconds:
+            return None
+        phase = "burn-in" if left else "sampling"
+        load = os.getloadavg()[0] / (os.cpu_count() or 1) if hasattr(os, "getloadavg") else 0.0
+        if load > 1.5:
+            if not getattr(out_of_time, "told", False):
+                out_of_time.told = True
+                log(f"[score] WARNING: {phase} would miss the time limit even at twice the best speed so far. Other work "
+                    f"keeps this machine busy (load {load:.1f} per core), so the run goes on")
+            return None
+        log(f"[score] stopped early: {phase} alone needs about {need / 3600:.1f} h more at the best speed so far, with "
+            f"{max(0.0, max_seconds - wall) / 3600:.1f} h left. Start again in a new place with --max-hours "
+            f"{math.ceil(1.5 * (wall + need) / 3600) + 1} or more, or on a faster machine")
+        return "cannot_finish_in_time"
+
+    rngs = dict(check=rng, **(dict(batch=batch_rng) if spin_batch is not None else {}))
+
+    def save():
+        if checkpoint is not None:
+            scalars = dict(done=done, b=b, rep_n=rep_n, rep_worst=rep_worst, checks=checks,
+                           wall=time.perf_counter() - t0, compact_work=getattr(kernel, "compact_work", None),
+                           host=[host.n_calls, host.n_configs] if host is not None else None,
+                           fallback=getattr(kernel, "fallback", None), pace=pace,
+                           energy_host=[energy_host.work, energy_host.fallback, energy_host._check]
+                           if energy_host is not None else None)
+            arrays = dict(e_b=e_b, l_b=l_b, a_b=a_b, z_b=z_b, prev_last=prev_last, rep_x=rep_x, rep_l=rep_l)
+            if guided is not None or spin_watch is not None:
+                from . import spin_resume
+                spin_resume.capture(scalars, arrays, guided, production, spin_watch)
+            checkpoint.save(vs, scalars, arrays, rngs)
+            if spin_watch is not None:
+                spin_watch.publish()
+            if checkpoint.failed is not None and not getattr(save, "told", False):
+                save.told = True
+                log(f"[score] progress can no longer be saved ({checkpoint.failed}), the run goes on without")
+
+    def validate(old, arr):
+        nonlocal guided, production
+        from .resume import CannotContinue
+        count, burn = old["b"], old["done"]
+        if (not 0 <= burn <= n_burn or count < 0 or (count and burn != n_burn)
+                or len(old["checks"]) != count or not np.isfinite(old["wall"]) or old["wall"] < 0
+                or any(len(arr[k]) != n or any(a.shape != shape for a in arr[k]) for k, n, shape in (
+                    ("e_b", count, (nc, block)), ("l_b", count, (nc, block)), ("a_b", count, (nc,)),
+                    ("z_b", count if own else 0, (nc, block))))):
+            raise CannotContinue("inconsistent burn or production history")
+        if spin_guide is not None or spin_watch is not None or "guide" in old or "watch" in old:
+            from . import spin_resume
+            guided, production = spin_resume.restore(old, arr, vs, spin_guide, seed, guide_sweeps, spin_hybrid,
+                                                     spin_watch, per_site, block, ladder)
+
+    saved = None
+    if checkpoint is not None:
+        ladder = (np.sort(np.asarray(vs.sampler_state.beta), axis=1)
+                  if spin_guide is not None and hasattr(vs.sampler_state, "beta") else None)
+        saved = checkpoint.load(vs, rngs, validate)
+    if saved is not None:
+        old, arr = saved
+        done, b, rep_n, rep_worst, checks = (old[k] for k in ("done", "b", "rep_n", "rep_worst", "checks"))
+        e_b, l_b, a_b, z_b = (arr[k] for k in ("e_b", "l_b", "a_b", "z_b"))
+        prev_last, rep_x, rep_l = (arr.get(k) for k in ("prev_last", "rep_x", "rep_l"))
+        if old["compact_work"] is not None:
+            kernel.compact_work.update(old["compact_work"])
+        elif old["fallback"] is not None:
+            kernel.use_ordinary(old["fallback"])
+        if old["host"] is not None:
+            host.n_calls, host.n_configs = old["host"]
+        if old["energy_host"] is not None:
+            energy_host.work.update(old["energy_host"][0])
+            energy_host.fallback, energy_host._check = old["energy_host"][1:]
+        pace, mark = old["pace"], old["wall"]
+        t0 -= old["wall"]
+        log(f"[score] continued after {done} burn-in sweeps and {b} blocks, {old['wall'] / 60:.1f} min so far")
+    if spin_guide is not None and guided is None:
         guided = GuidedBurn(vs, spin_guide, seed)
         log(f"[guide] {guide_sweeps} corrected sweeps plus {EXTRA} ordinary sweeps")
     while done < n_burn:
@@ -608,7 +710,12 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             if stop_invalid:
                 return incomplete(stop, 0)
             break
-    if spin_hybrid:
+        pace["burn"].append((wall - mark) / step)
+        mark = wall
+        if done < n_burn and out_of_time(wall):
+            return incomplete("cannot_finish_in_time", 0)
+        save()
+    if spin_hybrid and production is None:
         from .guided import GuidedProduction
         production = GuidedProduction(guided)
         log("[guide] production uses corrected PT, four physical guide refreshes and a full exchange sweep per draw")
@@ -643,8 +750,17 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             if own:
                 z_b.append(kernel.zero_mean.pop().reshape(nc, block))
         idx = rng.choice(len(flat), size=min(KERNEL_CHECK["n" if b == 0 else "n_block"], len(flat)), replace=False)
-        ctrl = z_b[-1].reshape(-1)[idx] if own and hasattr(kernel, "compact_work") else None
+        ctrl = z_b[-1].reshape(-1)[idx] if own and getattr(kernel, "compact_work", None) is not None else None
         c = kernel_check(system, model, vs.variables, kernel, flat[idx], ek=e.reshape(-1)[idx], control=ctrl)
+        if b == 0 and ctrl is not None and fallback and not c["pass"]:
+            # The shortcut differs from the ordinary estimator on this state: say so and measure without it.
+            kernel.use_ordinary(f"first block: energies differ by {c['max_abs_diff']:.2e}, control by "
+                                f"{c['control_check']['max_rel']:.2e} (relative)")
+            log(f"[score] skipping of padding turned off, {kernel.fallback}")
+            e = np.asarray(kernel(vs.variables, flat)).reshape(nc, block)
+            z_b[-1] = kernel.zero_mean.pop().reshape(nc, block)
+            ctrl = None
+            c = kernel_check(system, model, vs.variables, kernel, flat[idx], ek=e.reshape(-1)[idx])
         if ctrl is not None and not c["control_check"]["pass"]:
             log(f"[score] Hermitian control mismatch at block {b}, max relative error {c['control_check']['max_rel']:.2e}")
         c["when"] = f"block {b}"
@@ -737,6 +853,13 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
                 return incomplete(stop, b)
         if stop and b >= MIN_BLOCKS:   # a cap before MIN_BLOCKS blocks still samples up to them, so the card can be written
             break
+        pace["block"].append(wall - mark)
+        mark = wall
+        if b >= MIN_BLOCKS and out_of_time(wall):
+            stop = "cannot_finish_in_time"
+            break
+        if stop is None:                # never after the last block: a run stopped there repeats that block and ends
+            save()
     e_all = np.concatenate(e_b, axis=1)
     diagnostic = spin_watch.finish(vs, stop) if spin_watch is not None else {}
     if guided is not None:
@@ -761,7 +884,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
              system=None, log: Callable = print, second: bool = False, spin_burn: int | None = None,
              spin_chains: int | None = None, spin_batch: int | None = None,
              spin_watch=None, spin_compact: bool = False, spin_guide=None, spin_hybrid=False,
-             spin_host_dedup=False) -> dict:
+             spin_host_dedup=False, checkpoint=None, forecast: bool = False,
+             fallback: bool = False) -> dict:
     """Score one state on one instance. Returns the scorecard (dict, JSON-ready).
 
     Since v1.3 (2026-10-08: lowest energy wins, one run per experiment) a score is a FIXED
@@ -784,7 +908,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
         if not spin or kernel is not None or spin_batch is not None:
             raise ValueError("spin host deduplication needs a spin C host without a custom kernel")
         if not second:
-            energy_host = SpinEnergyHost(getattr(model, "host", None))
+            energy_host = SpinEnergyHost(getattr(model, "host", None), check=fallback)
     if spin_batch is not None:
         if not spin or type(spin_batch) is not int or spin_batch < 1:
             raise ValueError("spin batching requires a spin model and positive batch size")
@@ -818,7 +942,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
                            sigma_target_total=(tgt * div if tgt else None), max_seconds=max_hours * 3600,
                            chunk_size=chunk_size, kernel=kernel, log=log, per_site=div, own=own, stop_invalid=True,
                            spin_batch=spin_batch, spin_watch=spin_watch, spin_guide=spin_guide,
-                           spin_hybrid=spin_hybrid and not second, energy_host=energy_host)
+                           spin_hybrid=spin_hybrid and not second, energy_host=energy_host, checkpoint=checkpoint,
+                           forecast=forecast, fallback=fallback)
     if ser.get("incomplete"):
         # Emit the failed gate and raw work counts. There is no usable energy.
         return dict(ser, instance_id=inst["instance_id"], state_hash=Me.state_hash(variables),
@@ -845,11 +970,15 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
             if spin_hybrid:
                 card["production_protocol"] = "netket-exchange"
             card["sampler"] += " (determinant-guided burn, ordinary production)"
-    if spin_compact and second:
+    if spin_compact and second and kernel.fallback is not None:
+        card["compact_fallback"] = kernel.fallback
+    elif spin_compact and second:
         card["compact_work"] = dict(kernel.compact_work)
         card["local_energy"] += " (compact spin padding, checked energy and control)"
     if energy_host is not None:
         card["spin_host_work"] = dict(energy_host.work)
+        if energy_host.fallback is not None:
+            card["spin_host_fallback"] = energy_host.fallback
         card["local_energy"] += " (consecutive identical C host inputs evaluated once per callback)"
     card["variant"] = "second" if second else "first"
     card["budget_samples"] = budget

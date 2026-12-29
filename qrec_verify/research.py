@@ -10,6 +10,7 @@ from pathlib import Path
 import platform
 import subprocess
 
+from .resume import MODELS as CHECKPOINT_MODELS
 from . import continuum as CT, instance as I, molecule as MOL, quantum_dot as QD, score as SC
 
 VERSION = "research 2.9.1 (based on QMBL v1.14.3)"
@@ -60,6 +61,19 @@ def revision():
     return None
 
 
+def automatic(inst, args):
+    """What a plain command turns on by itself, the same for score and pair. Only what leaves every number as it is:
+    the ordinary path stays one switch away (--plain), and an option given by hand always counts. The electron gas
+    chooses in continuum.evaluate, where the state is known."""
+    if args.plain:
+        return
+    if SC.is_spin(inst):
+        args.spin_compact = True
+        from .external import parse_spec
+        if getattr(args, "state", None) and not getattr(args, "kernel", None):
+            args.spin_host_dedup |= parse_spec(args.state)[0] == "c"
+
+
 def provenance(inst, args):
     """Capture the files before the measurement. Also retain the scorer's in-memory state_hash."""
     from .external import parse_spec
@@ -72,11 +86,11 @@ def provenance(inst, args):
             meta["impurity_mps"] = "endpoint-v1"
             meta["variance"] = getattr(args, "variance", "auto")
         return dict(meta, checkpoint_sha256=file_digest(args.mps))
-    # --plain: no speed-up at all. Otherwise the run picks, and the card says which it used (card["speedups"]).
-    if getattr(args, "plain", False):
-        meta["speedups"] = "off"
-    elif hasattr(args, "plain") and inst["model"] in I.HEG_MODELS:
-        meta.update(speedups="auto", heg_workers=getattr(args, "heg_workers", None) or "auto")
+    # The gas picks its compiled kernel and workers itself, and the card says which it used (card["speedups"]).
+    if hasattr(args, "plain") and inst["model"] in I.HEG_MODELS:
+        meta["speedups"] = "off" if args.plain else "auto"
+        if not args.plain:
+            meta["heg_workers"] = getattr(args, "heg_workers", None) or "auto"
     if getattr(args, "spin_guide", None) is not None:
         meta["spin_guide_sha256"] = file_digest(args.spin_guide)
     if getattr(args, "spin_hybrid", False):
@@ -390,6 +404,30 @@ def valid_hybrid(inst, card, meta):
     return card.get("production_protocol") == HYBRID and valid_guide_report(inst, card, meta, production=True)
 
 
+def valid_stops(inst, card):
+    """Reject impossible or reversed restart histories. A second kill can repeat the same boundary."""
+    stops = card.get("resumed_at")
+    if card.get("kind") == "mps" or inst["model"] not in CHECKPOINT_MODELS or not isinstance(stops, list):
+        return False
+    if not stops:
+        return True
+    total, steps = card.get("n_burn"), card.get("n_steps")
+    if type(total) is not int or type(steps) is not int:
+        return False
+    block = (SC.SPIN if SC.is_spin(inst) else SC.FERMION)["block"]
+    prev = (0, 0)
+    for row in stops:
+        if not isinstance(row, dict):
+            return False
+        burn, blocks = row.get("burn"), row.get("blocks")
+        if (type(burn) is not int or type(blocks) is not int or not 0 < burn <= total
+                or not 0 <= blocks * block < steps or (blocks and burn != total)
+                or (burn, blocks) < prev):
+            return False
+        prev = (burn, blocks)
+    return True
+
+
 def accelerated(card):
     """Did a compiled kernel take part? Such a card is never standard evidence."""
     used = card.get("speedups")
@@ -468,6 +506,10 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
                     and w["requested"] >= c["n_samples"], "invalid spin host work counts")
         else:
             require("spin_host_work" not in c, "spin host deduplication on second sampler")
+        if "spin_host_fallback" in c:
+            w = c.get("spin_host_work")
+            require(isinstance(c["spin_host_fallback"], str) and c["spin_host_fallback"] and isinstance(w, dict)
+                    and w.get("evaluated") == w.get("requested"), "invalid record of the return to ordinary host calls")
     compact_checks = isinstance(groups, list) and any(
         isinstance(g, dict) and "control_check" in g for g in groups)
     if "spin_compact" in meta or "compact_work" in c or compact_checks:
@@ -475,6 +517,9 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
                 "invalid compact spin protocol")
         if c.get("variant") == "first":
             require("compact_work" not in c and not compact_checks, "first sampler must keep its original estimator")
+        elif "compact_fallback" in c:
+            require(isinstance(c["compact_fallback"], str) and c["compact_fallback"] and "compact_work" not in c
+                    and not compact_checks, "invalid record of the return to the ordinary estimator")
         else:
             w = c.get("compact_work")
             require(isinstance(w, dict) and all(type(w.get(k)) is int for k in
@@ -497,6 +542,8 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
         require(SC.is_spin(inst) and c.get("kind") != "mps" and meta.get("framework") in ("jax", "flax")
                 and type(meta["spin_batch"]) is int and meta["spin_batch"] > 0,
                 "invalid spin batch settings")
+    if "resumed_at" in c:
+        require(valid_stops(inst, c), "invalid record of stops")
     require(isinstance(c.get("state_hash"), str) and c.get("state_hash"), "missing state hash")
     require(type(c.get("seed")) is int and 0 <= c["seed"] < 2**32, "missing or invalid seed")
     require(c.get("qualified") is True and c.get("status") in ("pass", "warn"), "unqualified score")

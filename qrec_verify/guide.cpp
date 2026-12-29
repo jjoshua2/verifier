@@ -1,6 +1,8 @@
 // Reversible exchange proposals for a positive determinant guide.
 // Block inverse algebra adapted from jjoshua2/open-problems f6b0b5d,
 // research/x-j1j2-sq196-frust/{code/pair.cpp,transfer/full/host.cpp}.
+// The six-row product for 196 sites follows transfer/entry/square.cpp
+// in that same frozen tree. It only reads the guide, never the full state.
 // The verifier independently evaluates the true target at both endpoints.
 #include <cstdint>
 #include <algorithm>
@@ -12,14 +14,16 @@ using std::vector;
 namespace {
 struct Lat { int N, n; const double *f; };
 struct State {
-  const Lat &L; int N, n; vector<int> spin, slot, up, dn; vector<double> M, w, z; double lg; int sg;
-  State(const Lat &l) : L(l), N(l.N), n(l.n), spin(N), slot(N), up(n), dn(n), M(size_t(N) * N), w(2 * N), z(2 * N) {}
-  double *blk(int q) { return &M[size_t(2 * slot[q]) * N]; } const double *blk(int q) const { return &M[size_t(2 * slot[q]) * N]; }
-  double ratio(int p, int q) const { const double *m = blk(q) + 2 * slot[p]; return -(m[0] * m[N + 1] - m[1] * m[N]); }
+  // Round the block stride to whole groups of eight doubles. The four
+  // extra lanes for N=196 are scratch. No spin or slot indexes them.
+  const Lat &L; int N, n, pitch; vector<int> spin, slot, up, dn; vector<double> M, w, z; double lg; int sg;
+  State(const Lat &l) : L(l), N(l.N), n(l.n), pitch((N+7)/8*8), spin(N), slot(N), up(n), dn(n), M(size_t(N) * pitch), w(pitch), z(pitch) {}
+  double *blk(int q) { return &M[size_t(2 * slot[q]) * pitch]; } const double *blk(int q) const { return &M[size_t(2 * slot[q]) * pitch]; }
+  double ratio(int p, int q) const { const double *m = blk(q) + 2 * slot[p]; return -(m[0] * m[pitch + 1] - m[1] * m[pitch]); }
   template<int dim> void swap(int i, int j) {
-    constexpr int N=dim, n=dim/2;
+    constexpr int N=(dim+7)/8*8, n=dim/2;
     double *mj = blk(j); int ci = 2 * slot[i], sj = slot[j], si = slot[i]; double q0 = mj[ci], q1 = mj[ci + 1], q2 = mj[N + ci], q3 = mj[N + ci + 1], d = 1 / (q0 * q3 - q1 * q2), i0 = q3 * d, i1 = -q1 * d, i2 = -q2 * d, i3 = q0 * d; double de = q0 * q3 - q1 * q2; lg += std::log(std::fabs(de)); if (-de < 0) sg = -sg;
-    double *u = w.data(), *v = z.data(); for (int k = 0; k < N; k++) { u[k] = i0 * mj[k] + i1 * mj[N + k]; v[k] = i2 * mj[k] + i3 * mj[N + k]; }   // Q^-1 M(j, .)
+    double *__restrict__ u = w.data(), *__restrict__ v = z.data(); for (int k = 0; k < N; k++) { u[k] = i0 * mj[k] + i1 * mj[N + k]; v[k] = i2 * mj[k] + i3 * mj[N + k]; }   // Q^-1 M(j, .)
     for (int s = 0; s < n; s++) if (s != sj) for (int k = 0; k < 2; k++) { double *m = &M[size_t(2 * s + k) * N], a = m[ci], b = m[ci + 1]; for (int c = 0; c < N; c++) m[c] -= a * u[c] + b * v[c]; m[ci] = a * i0 + b * i2; m[ci + 1] = -(a * i1 + b * i3); }
     for (int c = 0; c < N; c++) { mj[c] = -u[c]; mj[N + c] = v[c]; } mj[ci] = i0; mj[ci + 1] = -i1; mj[N + ci] = -i2; mj[N + ci + 1] = i3;
     up[si] = j; dn[sj] = i; slot[j] = si; slot[i] = sj; spin[i] = -1; spin[j] = 1;
@@ -31,7 +35,8 @@ void make_blocks(State& s) {
     // permuted, undo the permutation on the inverse's columns using order.
     constexpr int N=2*n;
     const auto &f=s.L.f;
-    alignas(64) double D[n][n], A[n][n], B[n][n];
+    constexpr int P = N == 196 ? (n+7)/8*8 : n;
+    alignas(64) double D[n][P]{}, A[n][P]{}, B[n][P]{};
     int order[n];
     for(int i=0;i<n;i++) {
         order[i]=i;
@@ -46,22 +51,80 @@ void make_blocks(State& s) {
         for(int i=k+1;i<n;i++) if(std::abs(D[i][k])>std::abs(D[p][k])) p=i;
         if(p!=k) {
             std::swap(order[k],order[p]); s.sg=-s.sg;
-            for(int j=0;j<n;j++) std::swap(D[k][j],D[p][j]);
+            for(int j=0;j<P;j++) std::swap(D[k][j],D[p][j]);
         }
         double r=D[k][k];
         s.lg+=std::log(std::abs(r));
         if(r<0) s.sg=-s.sg;
         double b=1./r;
         D[k][k]=1.;
-        for(int j=0;j<n;j++) D[k][j]*=b;
+        for(int j=0;j<P;j++) D[k][j]*=b;
         for(int i=0;i<n;i++) if(i!=k) {
             double v=D[i][k];
             D[i][k]=0.;
             #pragma omp simd
-            for(int j=0;j<n;j++) D[i][j]-=v*D[k][j];
+            for(int j=0;j<P;j++) D[i][j]-=v*D[k][j];
         }
     }
     for(int i=0;i<n;i++) for(int j=0;j<n;j++) B[i][order[j]]=D[i][j];
+    if constexpr (N == 196) {
+        // Six rows of Fdd B, then six rows each of Fdu - X Fuu and B Fuu.
+        // Keep eight FP64 columns in registers. The final partial row block
+        // duplicates the last input row in scratch space, storing each output once.
+        using Vec=double __attribute__((vector_size(64)));
+        auto load=[](const double *row) {
+            Vec acc;
+            __builtin_memcpy(&acc,row,sizeof(acc));
+            return acc;
+        };
+        constexpr int R=6;
+        alignas(64) double S[R][P]{},X[R][P]{},V[R][P]{},Y[R][P]{};
+        for(int i=0;i<n;i+=R){
+            int ids[R];
+            for(int r=0;r<R;r++) {
+                ids[r]=std::min(i+r,n-1);
+                const double *row=f+s.dn[ids[r]]*N;
+                for(int j=0;j<n;j++) {
+                    V[r][j]=row[s.up[j]];
+                    S[r][j]=row[s.dn[j]];
+                }
+            }
+            for(int c=0;c<P;c+=8) {
+                Vec v[R]{};
+                for(int k=0;k<n;k++) {
+                    Vec t=load(&B[k][c]);
+                    #pragma GCC unroll 8
+                    for(int r=0;r<R;r++) v[r]+=S[r][k]*t;
+                }
+                for(int r=0;r<R;r++) __builtin_memcpy(X[r]+c,&v[r],64);
+            }
+            for(int c=0;c<P;c+=8) {
+                Vec v[R]{},y[R]{};
+                for(int r=0;r<R;r++) v[r]=load(&V[r][c]);
+                for(int k=0;k<n;k++) {
+                    Vec t=load(&A[k][c]);
+                    #pragma GCC unroll 8
+                    for(int r=0;r<R;r++) {
+                        v[r]-=X[r][k]*t;
+                        y[r]+=B[ids[r]][k]*t;
+                    }
+                }
+                for(int r=0;r<R;r++) {
+                    __builtin_memcpy(V[r]+c,&v[r],64);
+                    __builtin_memcpy(Y[r]+c,&y[r],64);
+                }
+            }
+            for(int r=0;r<R && i+r<n;r++) {
+                constexpr int pitch=(N+7)/8*8;
+                double *m=s.M.data()+2*(i+r)*pitch;
+                for(int j=0;j<n;j++) {
+                    m[2*j]=X[r][j]; m[2*j+1]=V[r][j];
+                    m[pitch+2*j]=-B[i+r][j]; m[pitch+2*j+1]=Y[r][j];
+                }
+            }
+        }
+        return;
+    }
     for(int i=0;i<n;i++){
         alignas(64) double X[n]={},V[n],Y[n]={};
         const double *row=f+s.dn[i]*N;
@@ -103,19 +166,28 @@ template<int N> double dense(const State& s){
         if(s.spin[i]>0) u[a++]=i;
         else d[b++]=i;
     }
-    alignas(64) double D[n][n];
+    constexpr int P = N == 196 ? (n+7)/8*8 : n;
+    alignas(64) double D[n][P]{};
     for(int i=0;i<n;i++) for(int j=0;j<n;j++) D[i][j]=s.L.f[N*u[i]+d[j]];
     double out=0;
     for(int k=0;k<n;k++) {
         int p=k;
         for(int i=k+1;i<n;i++) if(std::abs(D[i][k])>std::abs(D[p][k]))p=i;
-        if(p!=k) for(int j=k;j<n;j++) std::swap(D[k][j],D[p][j]);
+        if(p!=k) for(int j=(N==196 ? 0 : k);j<P;j++) std::swap(D[k][j],D[p][j]);
         double pivot=D[k][k];
         out+=std::log(std::abs(pivot));
-        for(int i=k+1;i<n;i++){
-            double w=D[i][k]/pivot;
+        // The triangular prefix is never consulted again. A full vector
+        // update may write scratch columns on either side of the live row.
+        const int first=N == 196 ? ((k+1)&~7) : k+1;
+        alignas(64) double scale[n];
+        if constexpr (N == 196) {
             #pragma omp simd
-            for(int j=k+1;j<n;j++) D[i][j]-=w*D[k][j];
+            for(int i=k+1;i<n;i++) scale[i]=D[i][k]/pivot;
+        }
+        for(int i=k+1;i<n;i++){
+            double w=N==196 ? scale[i] : D[i][k]/pivot;
+            #pragma omp simd
+            for(int j=first;j<P;j++) D[i][j]-=w*D[k][j];
         }
     }
     return out;

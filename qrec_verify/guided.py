@@ -27,6 +27,7 @@ def load_engine():
         fn = C.CDLL(lib).proposals
         fn.argtypes = [C.c_int] * 3 + [C.c_void_p] * 7 + [C.c_int]
         fn.restype = C.c_int
+        fn.sha256 = hashlib.sha256(Path(lib).read_bytes()).hexdigest()
         return fn
 
 

@@ -166,13 +166,16 @@ def _physical(state, n):
     return np.arange(n)
 
 
-def _atomic(path, write):
+def _atomic(path, write, *, create=False):
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
         tmp = Path(f.name)
         try:
             write(f)
             f.close()
-            os.replace(tmp, path)
+            if create:
+                os.link(tmp, path)
+            else:
+                os.replace(tmp, path)
         finally:
             tmp.unlink(missing_ok=True)
 
@@ -196,12 +199,15 @@ class SpinWatch:
         self.durations = []
         self.previous = []
         self.warned = set()
+        self.deferred = self.continuing = False
 
-    def save(self):
+    def save(self, *, create=False):
+        if self.deferred:
+            return
         payload = (measure.to_json(self.data) + "\n").encode()
-        _atomic(self.report, lambda f: f.write(payload))
+        _atomic(self.report, lambda f: f.write(payload), create=create)
 
-    def begin(self, vs, seed, n_burn, cap, budget, log):
+    def begin(self, vs, seed, n_burn, cap, budget, log, *, resumable=False, continuing=False):
         import jax.numpy as jnp
         self.log = log
         if not math.isfinite(cap) or cap <= 0:
@@ -243,10 +249,20 @@ class SpinWatch:
             vs.sampler_state = state.replace(σ=jnp.asarray(x))
         self.data["starts"] = self.labels.tolist()
         self.report.parent.mkdir(parents=True, exist_ok=True)
-        if self.checkpoint.exists():
+        self.continuing = continuing
+        if self.checkpoint.exists() or self.checkpoint.is_symlink():
             raise FileExistsError(self.checkpoint)
-        if self.trace is not None and (self.trace.exists() or self.trace.is_symlink()):
+        if self.trace is not None and (self.trace.is_symlink() or (self.trace.exists() and not continuing)):
             raise FileExistsError(self.trace)
+        if self.report.is_symlink() or (self.report.exists() and not continuing):
+            raise FileExistsError(self.report)
+        if continuing:
+            return  # spin_resume checks ownership and restores the history before any write
+        if resumable:
+            # A crash before the first save must not leave an orphaned report.
+            self.deferred = True
+            self.data["run_id"] = os.urandom(16).hex()
+            return
         self.report.touch(exist_ok=False)
         self.save()
 
@@ -316,7 +332,13 @@ class SpinWatch:
         if self.early:
             return row["would_stop"]
 
+    def publish(self):
+        if self.deferred:
+            self.deferred = False
+            self.save(create=True)
+
     def finish(self, vs, reason, *, incomplete=False):
+        self.publish()
         aborted = self.early and reason in (
             "infeasible_burn", "extreme_local_energy", "persistent_start_disagreement",
             "time_cap_in_burn_in", "time_cap")
@@ -338,12 +360,9 @@ class SpinWatch:
             # Keep the exact totals if per-site rounding would change the
             # variance checks. Eigenstate and tied-value checks are delicate.
             extra = {} if np.array_equal(total, self.latest * self.trace_divisor) else {"total": total}
-            with self.trace.open("xb") as f:
-                np.savez(f, energy=self.latest, chain=chain, step=step, x=x, logpsi=lp,
-                         seed=self.data["seed"], identity=json.dumps(self.identity, sort_keys=True),
-                         divisor=self.trace_divisor, **extra)
-            with self.trace.open("rb") as f:
-                digest = hashlib.file_digest(f, "sha256").hexdigest()
+            digest = self._write_trace(energy=self.latest, chain=chain, step=step, x=x, logpsi=lp,
+                                       seed=self.data["seed"], identity=json.dumps(self.identity, sort_keys=True),
+                                       divisor=self.trace_divisor, **extra)
             self.data["trace"] = dict(path=str(self.trace), sha256=digest, samples=self.latest.size,
                                       rows_per_block=["max_abs_from_block_median", "first"],
                                       indexing="zero-based chain and step")
@@ -352,3 +371,29 @@ class SpinWatch:
         self.save()
         return dict(spin_screen=self.screen, aborted=aborted, abort_report=str(self.report),
                     spin_advisories=sorted(self.warned))
+
+    def _write_trace(self, **values):
+        # Publish only a complete archive, without replacing an existing trace. A crash
+        # between trace and scorecard may leave the exact file we are about to produce.
+        with tempfile.NamedTemporaryFile(dir=self.trace.parent, delete=False) as f:
+            tmp = Path(f.name)
+            try:
+                np.savez(f, **values)
+                f.close()
+                with tmp.open("rb") as src:
+                    digest = hashlib.file_digest(src, "sha256").hexdigest()
+                if "run_id" in self.data and "pending_trace_sha256" not in self.data:
+                    self.data["pending_trace_sha256"] = digest
+                    self.save()
+                try:
+                    os.link(tmp, self.trace)
+                except FileExistsError:
+                    if not self.continuing or self.trace.is_symlink():
+                        raise
+                    with self.trace.open("rb") as old:
+                        if hashlib.file_digest(old, "sha256").hexdigest() != digest:
+                            raise ValueError("existing spin trace differs from the replay")
+                self.data.pop("pending_trace_sha256", None)
+                return digest
+            finally:
+                tmp.unlink(missing_ok=True)

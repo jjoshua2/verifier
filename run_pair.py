@@ -1,4 +1,7 @@
-"""Run and retain one pair of full measurements. No automatic retries or seed selection."""
+"""Run and retain one pair of full measurements. No automatic retries or seed selection.
+
+A pair on a sampled lattice saves its progress. If it was killed, give the same command again: it continues in the
+same directory, with the same seeds and the same result (qrec_verify/resume.py). A pair with a result never reopens."""
 from __future__ import annotations
 
 import argparse
@@ -10,7 +13,7 @@ import random
 import subprocess
 import sys
 
-from qrec_verify import measure as Me, research as R
+from qrec_verify import measure as Me, research as R, resume
 
 HERE = Path(__file__).resolve().parent
 
@@ -59,6 +62,26 @@ def failed_checks(card):
     return names
 
 
+def stopped_pair(p, a):
+    """The plan of a pair in --dir that was killed before it had a result, or None for a new directory."""
+    if not a.dir.exists():
+        return None
+    try:
+        plan = json.loads((a.dir / "plan.json").read_text())
+    except (OSError, ValueError):
+        p.error(f"{a.dir} already exists and holds no pair that could continue, use a new directory")
+    if not plan.get("continues"):
+        p.error(f"{a.dir} holds a pair that kept no progress, use a new directory")
+    done = a.dir / "summary.json"
+    if done.exists():
+        old = json.loads(done.read_text())
+        # Only a scorer ended by a signal may go on. Any verdict, also a failed one, is final.
+        if not (old.get("passed") is False and type(old.get("returncode")) is int and old["returncode"] < 0
+                and "score" not in old):
+            p.error(f"{a.dir} already has its result in summary.json, use a new directory for another pair")
+    return plan
+
+
 def main(argv=None, *, scorer=HERE, upstream=False):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--instance-file", required=True)
@@ -72,22 +95,20 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     p.add_argument("--kernel")
     p.add_argument("--chunk-size", type=int)
     p.add_argument("--spin-diagnostics", action="store_true",
-                   help="observe both research spin samplers without early stopping")
+                   help="observe both research spin samplers without early stopping (on unless --plain)")
     p.add_argument("--spin-trace", action="store_true",
                    help="also retain the spin energy series and two configurations per block on each score")
     p.add_argument("--spin-guide", help="NPZ pairing matrix for corrected determinant-guided burn on both samplers")
     p.add_argument("--spin-hybrid", action="store_true",
                    help="with --spin-guide, use corrected PT, four physical guide refreshes and a full exchange sweep on the first score")
     p.add_argument("--spin-compact", action="store_true",
-                   help="pack zero-weight spin padding on the second sampler only")
+                   help="pack zero-weight spin padding on the second sampler only (on unless --plain)")
     p.add_argument("--spin-host-dedup", action="store_true",
-                   help="evaluate runs of identical C host inputs once in the first NetKet energy callback")
+                   help="evaluate runs of identical C host inputs once in the first NetKet energy callback, "
+                                "if a first check agrees (on for C spin states unless --plain)")
     p.add_argument("--spin-batch", type=int,
                    help="bound proposal evaluation batches without changing the spin protocol")
     p.add_argument("--host-chunk", type=int)
-    p.add_argument("--plain", action="store_true",
-                   help="no speed-up in either run. By default each run uses the speed-ups that fit it and says which. A pair "
-                        "with a compiled kernel is accelerated, never verified or claim ready")
     p.add_argument("--heg-workers", type=int,
                    help="concurrent HEG local-energy chunks on CPU (default: chosen from the cores and free memory)")
     p.add_argument("--heg-residuals", action="store_true",
@@ -95,8 +116,15 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     p.add_argument("--heg-burnin-refresh", action="store_true")
     p.add_argument("--seeds", nargs=2, type=int, help="two distinct uint32 seeds, otherwise chosen before scoring")
     p.add_argument("--max-hours", type=float, default=4, help="per score, as in remeasure.sh")
-    p.add_argument("--dir", required=True, type=Path, help="a NEW directory for the plan, logs and scorecards")
+    p.add_argument("--plain", action="store_true",
+                   help="ordinary code only: turn off everything that happens by itself (compiled gas kernels and workers, "
+                        "saved progress, faster spin estimator, spin report, stop of a run that can't finish in time). A "
+                        "pair with a compiled kernel is accelerated, never verified or claim ready")
+    p.add_argument("--dir", required=True, type=Path,
+                   help="a NEW directory for the plan, logs and scorecards, or that of the same pair if it was killed")
     a = p.parse_args(argv)
+    if upstream:
+        a.plain = True              # the upstream scorer has none of it, and no such option
     if a.spin_trace:
         a.spin_diagnostics = True
     if not math.isfinite(a.max_hours) or a.max_hours <= 0:
@@ -107,10 +135,12 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         p.error("MPS evaluation needs only --mps, --instance-file, --dir and optionally --seeds")
     if upstream and a.heg_burnin_refresh:
         p.error("uniform redraw is a research option")
-    seeds = a.seeds or random.SystemRandom().sample(range(2**32), 2)
+    inst = json.loads(Path(a.instance_file).read_text())
+    a.checkpoint = not (a.plain or upstream or a.mps or inst["model"] not in resume.MODELS)
+    old_plan = stopped_pair(p, a) if a.checkpoint else None
+    seeds = a.seeds or (old_plan or {}).get("seeds") or random.SystemRandom().sample(range(2**32), 2)
     if seeds[0] == seeds[1] or not all(0 <= s < 2**32 for s in seeds):
         p.error("expected two different seeds from 0 to 4294967295")
-    inst = json.loads(Path(a.instance_file).read_text())
     if upstream and inst["model"] == "QDot2D":
         p.error("the pinned upstream release lacks QDot2D. Use research mode")
     if a.no_mps_variance and (upstream or not a.mps or inst["model"] != "Impurity"):
@@ -137,8 +167,9 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         p.error("--heg-workers requires a research HEG pair and a positive count, without --plain")
     if a.heg_residuals and (upstream or inst["model"] not in R.I.HEG_MODELS):
         p.error("--heg-residuals requires a research HEG pair")
-    if upstream:
-        del a.plain                 # the upstream scorer has no speed-ups and no such option
+    if not (upstream or a.mps):
+        R.automatic(inst, a)
+        a.spin_diagnostics |= R.SC.is_spin(inst) and not a.plain
     common = ["--instance-file", a.instance_file]
     inputs = ["--mps", a.mps] if a.mps else ["--state", a.state]
     for key in ("params", "kernel", "chunk_size", "host_chunk"):
@@ -165,10 +196,11 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         meta["verifier_commit"] = subprocess.check_output(
             ["git", "-C", str(scorer), "rev-parse", "HEAD"], text=True).strip()
         meta.pop("verifier_sha256")
-    try:
-        a.dir.mkdir(parents=True, exist_ok=False)
-    except FileExistsError:
-        p.error(f"{a.dir} already exists, use a new directory")
+    if old_plan is None:
+        try:
+            a.dir.mkdir(parents=True, exist_ok=False)
+        except FileExistsError:
+            p.error(f"{a.dir} already exists, use a new directory")
     plan = dict(seeds=seeds, instance_id=inst["instance_id"], inputs=inputs, provenance=meta,
                 instance_file=a.instance_file, reference_file=a.configs,
                 reference_sha256=R.file_digest(a.configs) if a.configs else None,
@@ -180,6 +212,9 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         plan["spin_hybrid"] = True
     if a.spin_host_dedup:
         plan["spin_host_dedup"] = True
+    if a.checkpoint:
+        plan["continues"] = True                             # after a stop, by the same command
+        plan["runtime"] = resume.runtime(devices=False)      # the scorer checks the devices itself
     if a.spin_diagnostics:
         plan["spin_diagnostics"] = True
     if a.spin_trace:
@@ -191,13 +226,31 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         if caveat:
             plan["sampling_warning"] = caveat
             print(caveat, file=sys.stderr)
-    (a.dir / "plan.json").write_text(json.dumps(plan, indent=2, allow_nan=False) + "\n")
+    held = None
+    if a.checkpoint:
+        # Handed on to the scorer, so the directory stays taken as long as either process lives.
+        try:
+            held = resume.lock(a.dir / ".lock")
+        except resume.CannotContinue as exc:
+            p.error(str(exc))
+    if old_plan is not None:
+        if plan != old_plan:
+            p.error(f"{a.dir} holds another pair, nothing was changed (different: "
+                    + ", ".join(resume.differences(old_plan, plan))
+                    + "). Use its own command to continue it, or a new directory")
+        print(f"[pair] continuing {a.dir} with seeds {seeds[0]} and {seeds[1]}", flush=True)
+        if (a.dir / "summary.json").exists():
+            n = len(list(a.dir.glob("summary-interrupted-*.json"))) + 1
+            (a.dir / "summary.json").rename(a.dir / f"summary-interrupted-{n}.json")
+    else:
+        (a.dir / "plan.json").write_text(json.dumps(plan, indent=2, allow_nan=False) + "\n")
 
     def run(label, cmd, args):
         command = [sys.executable, "-u", str(scorer / "op_verify.py"), cmd, *common, *args]
         print(f"[{label}] {a.dir / (label + '.log')}", flush=True)
-        with (a.dir / (label + ".log")).open("w") as log:
-            rc = subprocess.call(command, stdout=log, stderr=subprocess.STDOUT)
+        with (a.dir / (label + ".log")).open("a" if old_plan is not None else "w") as log:
+            rc = subprocess.call(command, stdout=log, stderr=subprocess.STDOUT,
+                                 **({"pass_fds": (held.fileno(),)} if held is not None else {}))
         return rc
 
     def abort(label, code, reason, *, card=None):
@@ -220,7 +273,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         print(text, file=sys.stderr)
         return 1
 
-    if a.configs:
+    started = [a.dir / "first.json", resume.beside(a.dir / "first.json")]
+    if a.configs and not (old_plan is not None and any(x.exists() for x in started)):
         rc = run("logpsi", "logpsi-check", [*inputs, "--configs", a.configs])
         if rc:
             return abort("logpsi", rc, "reference check failed")
@@ -235,8 +289,6 @@ def main(argv=None, *, scorer=HERE, upstream=False):
                 args.append("--second")
             if a.heg_workers is not None:
                 args.extend(["--heg-workers", str(a.heg_workers)])
-            if getattr(a, "plain", False):
-                args.append("--plain")
             if a.heg_residuals:
                 args.append("--heg-residuals")
             if a.heg_burnin_refresh:
@@ -255,7 +307,14 @@ def main(argv=None, *, scorer=HERE, upstream=False):
                 args.append("--spin-trace")
             if a.spin_batch is not None:
                 args.extend(["--spin-batch", str(a.spin_batch)])
-        rc = run(label, a.cmd, args)
+            if a.plain and not upstream:
+                args.append("--plain")
+        # A finished scorecard is kept and checked again below, never measured twice.
+        rc = 0 if old_plan is not None and path.is_file() else run(label, a.cmd, args)
+        if rc == resume.CANNOT_CONTINUE:
+            print(f"[pair] {label} cannot continue here, see {a.dir / (label + '.log')}. The pair is unchanged.",
+                  file=sys.stderr)
+            return 1
         if rc not in (0, 3) or not path.is_file():
             return abort(label, rc, f"{label} did not produce a usable score")
         # Once the pair cannot pass, preserve the evidence and avoid spending
@@ -271,6 +330,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         if rc or issues:
             return abort(label, rc, issues or [f"scorer rejected the {label} measurement"], card=card)
         paths.append(path)
+        if a.checkpoint:
+            resume.clear(path)                                 # left behind if the scorer died right after its card
 
     entry = a.dir / "entry.json"
     rc = run("combine", "combine", [*map(str, paths), "--out", str(entry)])

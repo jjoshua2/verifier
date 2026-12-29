@@ -218,7 +218,7 @@ def test_pair_records_both_flags_in_plan_and_scores(tmp_path, monkeypatch):
 
     monkeypatch.setattr(run_pair.subprocess, "call", stop_on_second)
     args = ["--instance-file", str(path), "--state", f"c:{path}", "--dir", str(out),
-            "--spin-guide", str(path), "--spin-hybrid", "--seeds", "1", "2"]
+            "--spin-guide", str(path), "--spin-hybrid", "--seeds", "1", "2", "--plain"]
     assert run_pair.main(args) == 1
     plan = json.loads((out / "plan.json").read_text())
     assert plan["spin_hybrid"] is True and plan["provenance"]["spin_hybrid"] == G.HYBRID
