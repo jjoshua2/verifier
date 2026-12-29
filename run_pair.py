@@ -103,6 +103,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     if seeds[0] == seeds[1] or not all(0 <= s < 2**32 for s in seeds):
         p.error("expected two different seeds from 0 to 4294967295")
     inst = json.loads(Path(a.instance_file).read_text())
+    if upstream and inst["model"] == "QDot2D":
+        p.error("the pinned upstream release lacks QDot2D. Use research mode")
     if a.no_mps_variance and (upstream or not a.mps or inst["model"] != "Impurity"):
         p.error("--no-mps-variance requires a research impurity MPS pair")
     if a.spin_guide is not None and (upstream or a.mps or inst["model"] not in ("Heisenberg", "J1J2")):

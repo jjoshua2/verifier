@@ -10,9 +10,9 @@ from pathlib import Path
 import platform
 import subprocess
 
-from . import continuum as CT, instance as I, molecule as MOL, score as SC
+from . import continuum as CT, instance as I, molecule as MOL, quantum_dot as QD, score as SC
 
-VERSION = "research-stable 2.7.2 (based on QMBL v1.14.3)"
+VERSION = "research-stable 2.8.0 (based on QMBL v1.14.3)"
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -97,6 +97,8 @@ def provenance(inst, args):
 
 
 def budget(inst):
+    if inst["model"] == "QDot2D":
+        return QD.budget_of(QD.dot_of(inst))
     if inst["model"] in I.HEG_MODELS:
         return CT.HEG["min_samples"]
     if MOL.is_continuum_hydrogen(inst):
@@ -147,6 +149,8 @@ def full_budget(inst, card):
 
 
 def burn_floor(inst, variant):
+    if inst["model"] == "QDot2D":
+        return max(QD.QDOT["n_burn"], (1000 if variant == "second" else 100) * QD.dot_of(inst).n)
     if inst["model"] in I.HEG_MODELS:
         n = int(inst["n_sites"])
         return max(CT.HEG["n_burn"], 20 * n) * (n if variant == "second" else 1)
@@ -158,7 +162,7 @@ def burn_floor(inst, variant):
 def standard_chains(inst, variant):
     if inst["model"] in I.HEG_MODELS:
         return (CT.HEG["n_chains"],)
-    if MOL.is_continuum_hydrogen(inst):
+    if inst["model"] == "QDot2D" or MOL.is_continuum_hydrogen(inst):
         return tuple(MOL.CHAINS.values())
     if variant == "second":
         return (SC.SECOND["spin_chains" if SC.is_spin(inst) else "fermion_chains"],)
@@ -228,9 +232,11 @@ def gate_evidence(inst, c):
         return "incomplete sampler or contraction gates"
     if mps:
         return None
-    if gas or MOL.is_continuum_hydrogen(inst):
+    dot = inst["model"] == "QDot2D"
+    if gas or dot or MOL.is_continuum_hydrogen(inst):
         required = {"kinetic_paths", "kinetic_estimators", "continuity", "gradient", "compression", "antisymmetry"}
-        required.update({"madelung", "twist", "repeat"} if gas else {"coulomb", "decay"})
+        required.update({"madelung", "twist", "repeat"} if gas else
+                        {"potential", "decay", "floor"} if dot else {"coulomb", "decay"})
         checks = c.get("physics_gates")
         if not isinstance(checks, list) or not all(isinstance(g, dict) and isinstance(g.get("name"), str)
                                                    and g.get("pass") is True for g in checks):
@@ -239,6 +245,13 @@ def gate_evidence(inst, c):
             return "incomplete continuum physics gates"
         if c.get("moves") != ("one" if c.get("variant") == "second" else "all"):
             return "moves inconsistent with sampler"
+        if dot:
+            if c.get("energy_total") != c.get("energy_per_site") or c.get("sigma_total") != c.get("sigma_per_site"):
+                return "a quantum dot requires total energy and total uncertainty"
+            if not finite_number(c.get("step_bohr")) or c["step_bohr"] <= 0:
+                return "missing or invalid quantum dot step"
+            if c.get("thin") != max(QD.QDOT["thin"], 8 * QD.dot_of(inst).n):
+                return "nonstandard quantum dot thinning"
         if gas:
             step = c.get("step_bohr")
             if not finite_number(step) or step <= 0:

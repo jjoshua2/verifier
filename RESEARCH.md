@@ -5,6 +5,44 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
+## Research-stable 2.8.0
+
+### Harmonic quantum dots
+
+The research fork now scores `QDot2D` states in a two-dimensional open harmonic trap.
+[Claude's scorer](https://github.com/jjoshua2/verifier/pull/1) supplies the Hamiltonian,
+the reference determinants, the two kinetic calculations and the tests against
+known energies. The pinned upstream scorer does not include this route.
+
+Use the exact `omega` in the JSON. A rounded filename is only an identifier.
+Positions have shape `(batch, 2*N)` in effective bohr with all spin-up electrons
+first. Each row starts at the first electron’s x coordinate. Export a JAX or
+Flax wavefunction. A host-only evaluator has no derivatives. Inspect `info` and
+run `probe` before scoring. The latter checks only a small set of inputs.
+The `neel-check` command scores the lowest oscillator determinant against
+its independently integrated energy. Its high-energy tails can be substantial.
+
+```sh
+python op_verify.py info --instance-file "$INSTANCE"
+python op_verify.py probe --instance-file "$INSTANCE" --state jax:state.py:build --params params.npz --seed 4101
+python run_pair.py --instance-file "$INSTANCE" --state jax:state.py:build --params params.npz --dir new-dot-pair
+```
+
+The energy and uncertainty are **totals in effective hartree** even in the
+`energy_per_site` and `sigma_per_site` fields. The divisor is one. A pair uses
+1,048,576 samples per score through N=30 and 262,144 above. Warm-up uses
+max(4,000, 100N) all-electron moves or max(4,000, 1,000N) single-electron
+moves. Each retained sample is separated by max(50, 8N) moves.
+The planner checks these settings, both move families and all nine physics
+checks. Watch the tails and the uncertainty warnings. The radial calculation
+is a numerical plausibility check. It cannot certify a lower bound.
+
+The collector checks time during burn, sampling and energy batches. An
+interrupted run has no usable score. In-flight work can exceed the cap.
+Save time for the closing checks. Gate positions are selected in advance
+and the recorded kinetic energies at those positions are checked against
+the independent evaluation, in units scaled by the trap frequency.
+
 ## Research-stable 2.7.2
 
 ### HEG time and memory

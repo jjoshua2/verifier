@@ -382,7 +382,11 @@ def main(argv=None):
         r = hf_check(inst, seed=0)
         print(SC.to_json(r))
         return 0 if r["pass"] else 1
-    from qrec_verify import molecule as MOL
+    from qrec_verify import molecule as MOL, quantum_dot as QD
+    if inst["model"] == "QDot2D" and a.cmd in ("info", "neel-check"):
+        report = QD.info(inst) if a.cmd == "info" else QD.determinant_check(inst)
+        print(SC.to_json(report))
+        return 0 if a.cmd == "info" or report["pass"] else 1
     if a.cmd == "info" and MOL.is_continuum_hydrogen(inst):     # (v1.10) hydrogen in continuous space
         mol = MOL.molecule_of(inst)
         t, q = I.target(inst), I.record(inst)
@@ -574,8 +578,9 @@ def main(argv=None):
     progress.start(getattr(a, "progress", None))
     st = load(inst)
     model, variables = st.model, st.variables
-    if inst["model"] in I.HEG_MODELS or MOL.is_continuum_hydrogen(inst):
-        ev = CT.evaluate if inst["model"] in I.HEG_MODELS else MOL.evaluate    # (v1.10) hydrogen, basis none
+    if EX.continuous(inst):
+        ev, unit = ((CT.evaluate, "E/electron") if inst["model"] in I.HEG_MODELS else
+                    (QD.evaluate, "E (total)") if inst["model"] == "QDot2D" else (MOL.evaluate, "E/atom"))
         card = ev(inst, model, variables, seed=a.seed, max_hours=a.max_hours,
                   min_samples=a.min_samples, state_id=str(pathlib.Path(a.params or a.state)), second=a.second,
                   chunk=a.chunk_size or 64,    # (v1.14.2) --chunk-size bounds the local-energy batches here too
@@ -594,7 +599,7 @@ def main(argv=None):
         if card.get("incomplete"):
             print(f"[score] {card['stop']} after {card['n_samples']} samples, no estimate", flush=True)
             return 3
-        print(f"[score] E/{'electron' if inst['model'] in I.HEG_MODELS else 'atom'} {card['energy_per_site']:.8f} "
+        print(f"[score] {unit} {card['energy_per_site']:.8f} "
               f"+- {card['sigma_per_site']:.2g} Ha, "
               f"status {card['status']}, qualified {card['qualified']}")
         return 0 if card["qualified"] else 3

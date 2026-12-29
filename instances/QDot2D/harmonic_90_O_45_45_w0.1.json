@@ -1,0 +1,154 @@
+{
+  "model": "QDot2D",
+  "lattice": "harmonic",
+  "n_sites": 90,
+  "boundary": "O",
+  "params": {
+    "omega": 0.1,
+    "N_up": 45,
+    "N_dn": 45
+  },
+  "instance_id": "QDot2D/harmonic_90_O_45_45_w0.1",
+  "rows": [
+    {
+      "energy": 399.84,
+      "sigma": 0.01,
+      "energy_variance": null,
+      "dof": 90,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "RBM",
+      "method_detail": "Gaussian-binary RBM × Slater determinant, 6 hidden nodes",
+      "method_as_published": "RBM, H = 6 hidden nodes",
+      "family": "RBM",
+      "bound_type": "variational",
+      "bound_type_reason": "variational ansatz at a stated size; energy is an upper bound (assigned during source reading)",
+      "reference": "Nordhagen, Kim, Fore, Lovato & Hjorth-Jensen, Efficient solutions of fermionic systems using artificial neural networks, Front. Phys. 11, 1061580 (2023), doi:10.3389/fphy.2023.1061580, arXiv:2210.00365",
+      "peer_reviewed": true,
+      "source": "sweep-allresults-2026-11-28",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-28",
+        "method": "source text of arXiv:2210.00365 read locally (arXiv HTML or pypdf layout text); value copied from the harvested cell and the text, no LLM transcription of numbers; single reading (2026-11-28)",
+        "reported_as": "399.84(1)",
+        "note": "Table I, row N = 90, ω = 0.1, column RBM; sources/2210.00365.txt line 936; version read: arXiv text (sources/2210.00365.txt); journal version read 2026-11-28 (publisher PDF), the same digits: Front. Phys. 11, 1061580 (2023), Table 2 | Eq. (4): H = 1/2 sum_i [ -nabla_i^2 + ω^2 r_i^2 + sum_{j≠i} 1/r_ij ] (the bracket encloses the pair sum, PDF p. 3), the instance's Hamiltonian; 'natural units' (ref. [15]); Table I caption: 'The energy is given in Hartree units, and the numbers in parenthesis are the statistical uncertainties in the last digit'; total energies, no conversion.",
+        "secondary_of": null
+      },
+      "artifacts": {
+        "code": "https://github.com/evenmn/VMaChine",
+        "read_from": {
+          "quote": "The quantum dot systems are studied using a general framework for variational Monte Carlo simulations (The code is available on github.com/evenmn/VMaChine).",
+          "location": "Front. Phys. 11, 1061580 (2023), Sec. 4, Computational details; arXiv:2210.00365 (sources/2210.00365.txt lines 704-705), Sec. IV, Computational details",
+          "checked_on": "2026-11-28",
+          "pass": "passes/code/code-links-2026-11-28.json"
+        }
+      }
+    },
+    {
+      "energy": 395.486,
+      "sigma": 0.004,
+      "energy_variance": null,
+      "dof": 90,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "RBM",
+      "method_detail": "Gaussian-binary RBM × Padé-Jastrow × Slater determinant, 6 hidden nodes",
+      "method_as_published": "RBM+PJ, H = 6 hidden nodes",
+      "family": "RBM",
+      "bound_type": "variational",
+      "bound_type_reason": "variational ansatz at a stated size; energy is an upper bound (assigned during source reading)",
+      "reference": "Nordhagen, Kim, Fore, Lovato & Hjorth-Jensen, Efficient solutions of fermionic systems using artificial neural networks, Front. Phys. 11, 1061580 (2023), doi:10.3389/fphy.2023.1061580, arXiv:2210.00365",
+      "peer_reviewed": true,
+      "source": "sweep-allresults-2026-11-28",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-28",
+        "method": "source text of arXiv:2210.00365 read locally (arXiv HTML or pypdf layout text); value copied from the harvested cell and the text, no LLM transcription of numbers; single reading (2026-11-28)",
+        "reported_as": "395.486(4)",
+        "note": "Table I, row N = 90, ω = 0.1, column RBM+PJ; sources/2210.00365.txt line 936; version read: arXiv text (sources/2210.00365.txt); journal version read 2026-11-28 (publisher PDF), the same digits: Front. Phys. 11, 1061580 (2023), Table 2 | Eq. (4): H = 1/2 sum_i [ -nabla_i^2 + ω^2 r_i^2 + sum_{j≠i} 1/r_ij ] (the bracket encloses the pair sum, PDF p. 3), the instance's Hamiltonian; 'natural units' (ref. [15]); Table I caption: 'The energy is given in Hartree units, and the numbers in parenthesis are the statistical uncertainties in the last digit'; total energies, no conversion.",
+        "secondary_of": null
+      },
+      "artifacts": {
+        "code": "https://github.com/evenmn/VMaChine",
+        "read_from": {
+          "quote": "The quantum dot systems are studied using a general framework for variational Monte Carlo simulations (The code is available on github.com/evenmn/VMaChine).",
+          "location": "Front. Phys. 11, 1061580 (2023), Sec. 4, Computational details; arXiv:2210.00365 (sources/2210.00365.txt lines 704-705), Sec. IV, Computational details",
+          "checked_on": "2026-11-28",
+          "pass": "passes/code/code-links-2026-11-28.json"
+        }
+      }
+    },
+    {
+      "energy": 394.621,
+      "sigma": 0.004,
+      "energy_variance": null,
+      "dof": 90,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "SJ",
+      "method_detail": "Padé-Jastrow factor",
+      "method_as_published": "Slater-Jastrow (Padé-Jastrow)",
+      "family": "classic VMC",
+      "bound_type": "variational",
+      "bound_type_reason": "variational ansatz at a stated size; energy is an upper bound (assigned during source reading)",
+      "reference": "Nordhagen, Kim, Fore, Lovato & Hjorth-Jensen, Efficient solutions of fermionic systems using artificial neural networks, Front. Phys. 11, 1061580 (2023), doi:10.3389/fphy.2023.1061580, arXiv:2210.00365",
+      "peer_reviewed": true,
+      "source": "sweep-allresults-2026-11-28",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-28",
+        "method": "source text of arXiv:2210.00365 read locally (arXiv HTML or pypdf layout text); value copied from the harvested cell and the text, no LLM transcription of numbers; single reading (2026-11-28)",
+        "reported_as": "394.621(4)",
+        "note": "Table I, row N = 90, ω = 0.1, column Slater-Jastrow; sources/2210.00365.txt line 936; version read: arXiv text (sources/2210.00365.txt); journal version read 2026-11-28 (publisher PDF), the same digits: Front. Phys. 11, 1061580 (2023), Table 2 | Eq. (4): H = 1/2 sum_i [ -nabla_i^2 + ω^2 r_i^2 + sum_{j≠i} 1/r_ij ] (the bracket encloses the pair sum, PDF p. 3), the instance's Hamiltonian; 'natural units' (ref. [15]); Table I caption: 'The energy is given in Hartree units, and the numbers in parenthesis are the statistical uncertainties in the last digit'; total energies, no conversion.",
+        "secondary_of": null
+      },
+      "artifacts": {
+        "code": "https://github.com/evenmn/VMaChine",
+        "read_from": {
+          "quote": "The quantum dot systems are studied using a general framework for variational Monte Carlo simulations (The code is available on github.com/evenmn/VMaChine).",
+          "location": "Front. Phys. 11, 1061580 (2023), Sec. 4, Computational details; arXiv:2210.00365 (sources/2210.00365.txt lines 704-705), Sec. IV, Computational details",
+          "checked_on": "2026-11-28",
+          "pass": "passes/code/code-links-2026-11-28.json"
+        }
+      }
+    },
+    {
+      "energy": 401.19,
+      "sigma": 0.02,
+      "energy_variance": null,
+      "dof": 90,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "Slater determinant",
+      "method_detail": "harmonic-oscillator orbitals with a variational width α, no correlation factor",
+      "method_as_published": "Slater determinant (reference ansatz, variational Gaussian width α)",
+      "family": "classic VMC",
+      "bound_type": "variational",
+      "bound_type_reason": "variational ansatz at a stated size; energy is an upper bound (assigned during source reading)",
+      "reference": "Nordhagen, Kim, Fore, Lovato & Hjorth-Jensen, Efficient solutions of fermionic systems using artificial neural networks, Front. Phys. 11, 1061580 (2023), doi:10.3389/fphy.2023.1061580, arXiv:2210.00365",
+      "peer_reviewed": true,
+      "source": "sweep-allresults-2026-11-28",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-28",
+        "method": "source text of arXiv:2210.00365 read locally (arXiv HTML or pypdf layout text); value copied from the harvested cell and the text, no LLM transcription of numbers; single reading (2026-11-28)",
+        "reported_as": "401.19(2)",
+        "note": "Table I, row N = 90, ω = 0.1, column Ref.; sources/2210.00365.txt line 936; version read: arXiv text (sources/2210.00365.txt); journal version read 2026-11-28 (publisher PDF), the same digits: Front. Phys. 11, 1061580 (2023), Table 2 | Eq. (4): H = 1/2 sum_i [ -nabla_i^2 + ω^2 r_i^2 + sum_{j≠i} 1/r_ij ] (the bracket encloses the pair sum, PDF p. 3), the instance's Hamiltonian; 'natural units' (ref. [15]); Table I caption: 'The energy is given in Hartree units, and the numbers in parenthesis are the statistical uncertainties in the last digit'; total energies, no conversion.",
+        "secondary_of": null
+      },
+      "artifacts": {
+        "code": "https://github.com/evenmn/VMaChine",
+        "read_from": {
+          "quote": "The quantum dot systems are studied using a general framework for variational Monte Carlo simulations (The code is available on github.com/evenmn/VMaChine).",
+          "location": "Front. Phys. 11, 1061580 (2023), Sec. 4, Computational details; arXiv:2210.00365 (sources/2210.00365.txt lines 704-705), Sec. IV, Computational details",
+          "checked_on": "2026-11-28",
+          "pass": "passes/code/code-links-2026-11-28.json"
+        }
+      }
+    }
+  ]
+}
