@@ -79,6 +79,15 @@ periodic stack sampling. The reproduction command below uses the same timing hoo
 without the diagnostic stack prints. This changes only the benchmark process.
 The individual effects of affinity and dispatch are unknown.
 
+## Regression results
+
+All [44 distinct test cases](checks.json) passed, including fast versus dense paths,
+the exact 16-site sector, initial and warm forecasts, tail reports, and interrupted versus
+uninterrupted scores and trace hashes for both sampler variants. Two forecast checks appeared
+in both suites. The second suite reported two Equinox warnings about deprecated JAX APIs.
+Two 196-site cases also passed with six OpenMP threads sharing one logical CPU. That repeat
+checks thread-local scratch and is excluded from the timing comparison.
+
 ## Interpreting cold burn time
 
 On [the live pair’s first saved interval](https://github.com/jjoshua2/open-problems/blob/ee5dbbf54899eb75e7cd0ffe0aac8cd541e25216/audit/spin-634-fast-resume/burn-progress.json),
