@@ -567,11 +567,11 @@ def main(argv=None):
     own_report = not (a.plain or a.abort_report or a.early_abort or a.spin_starts or a.spin_warm_start or a.spin_trace)
     if own_report and a.out and SC.is_spin(inst):
         a.abort_report = a.out + ".diagnostics.json"
-    own_state = a.spin_guide or a.early_abort or a.spin_starts or a.spin_warm_start or a.spin_trace
+    own_state = a.early_abort or a.spin_starts or a.spin_warm_start
     a.checkpoint = bool(a.out and not a.plain and inst["model"] in resume.MODELS and not own_state)
     if inst["model"] in resume.MODELS and not a.checkpoint:
         print("[score] progress is not saved: " + ("--plain" if a.plain else "no --out" if not a.out else
-              "spin screens, traces and guided burn cannot be continued"), flush=True)
+              "spin screens cannot be continued"), flush=True)
     from qrec_verify import progress
     meta = R.provenance(inst, a)
     checkpoint = None
@@ -580,10 +580,21 @@ def main(argv=None):
               "machine, or a new output path for a new measurement.", file=sys.stderr, flush=True)
         return resume.CANNOT_CONTINUE
 
+    if a.out and not a.checkpoint and resume.beside(a.out).exists():
+        return refuse("this score has saved progress, use its original options")
+    checkpoint_paths = set()
     if a.checkpoint:
+        report_path = a.abort_report or (a.out + ".abort.json" if a.spin_trace else None)
         checkpoint = resume.Checkpoint(a.out, dict(
-            meta, runtime=resume.runtime(), seed=a.seed, second=a.second,
+            meta, runtime=resume.runtime(), seed=a.seed, second=a.second, trace=a.spin_trace,
+            report_path=str(pathlib.Path(report_path).resolve()) if report_path else None,
             **{k: getattr(a, k) for k in ("chunk_size", "host_chunk", "min_samples", "sigma_target", "max_hours")}))
+        files = [pathlib.Path(str(checkpoint.path) + suffix) for suffix in ("", ".tmp", ".lock")]
+        checkpoint_paths = {p.resolve() for p in files}
+        if any(p.is_symlink() for p in files):
+            return refuse("progress paths cannot be symlinks")
+        if a.progress and any(pathlib.Path(a.progress + ext).resolve() in checkpoint_paths for ext in ("", ".tmp")):
+            return refuse("progress log overlaps saved sampler state")
         try:
             checkpoint.check()
         except resume.CannotContinue as exc:
@@ -599,9 +610,6 @@ def main(argv=None):
         watch.data.update(instance_id=inst["instance_id"], variant="second" if a.second else "first",
                           host_chunk=a.host_chunk, chunk_size=a.chunk_size)
         watch.report.parent.mkdir(parents=True, exist_ok=True)
-        continuing = checkpoint is not None and checkpoint.path.exists()
-        if own_report and not continuing:
-            watch.report.unlink(missing_ok=True)       # of an earlier score with the same --out
         ro.append(str(watch.report.resolve().parent))
         reserved = {pathlib.Path(v).resolve() for v in (a.out, a.progress, a.spin_starts, a.spin_warm_start) if v}
         if a.progress:
@@ -609,12 +617,15 @@ def main(argv=None):
         for source in (a.spin_starts, a.spin_warm_start):
             if source:
                 ro.append(str(pathlib.Path(source).resolve().parent))
+        reserved.update(checkpoint_paths)
+        if a.out:
+            reserved.add(pathlib.Path(a.out + ".tmp").resolve())
+        continuing = checkpoint is not None and checkpoint.path.exists()
         for path in (watch.report, watch.checkpoint, watch.trace):
             if path is None:
                 continue
-            if path == watch.report and continuing and path.is_file() and not path.is_symlink():
-                continue
-            if path.exists() or path.is_symlink() or path.resolve() in reserved:
+            existing = path.exists() and (not continuing or path == watch.checkpoint)
+            if existing or path.is_symlink() or path.resolve() in reserved:
                 ap.error(f"use new, distinct report, checkpoint and trace paths ({path})")
     progress.start(getattr(a, "progress", None))
     st = load(inst)

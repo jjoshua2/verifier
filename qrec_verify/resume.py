@@ -17,6 +17,7 @@ limit, up to the last save. Plain arrays and JSON only: reading a checkpoint run
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -26,7 +27,7 @@ import numpy as np
 
 from . import instance as I
 
-FORMAT = 1
+FORMAT = 2
 MODELS = I.SPIN_MODELS | {"Hubbard", "tJ"}       # sampled by score.collect_adaptive and tested to continue exactly
 AMPLITUDE_TOL = 1e-8          # as score.REPEAT_CHECK
 CANNOT_CONTINUE = 4           # exit code of a score that refused a checkpoint, before any new sample
@@ -105,6 +106,28 @@ def _leaves(state):
     return [np.asarray(jax.random.key_data(a) if t else a) for a, t in zip(flat, typed)], typed, flat, tree
 
 
+def restore_tree(template, saved):
+    """Rebuild only the verifier's own structure, preserving typed JAX keys."""
+    import jax
+    import jax.numpy as jnp
+    now, typed, flat, tree = _leaves(template)
+    if [(a.shape, a.dtype) for a in now] != [(a.shape, a.dtype) for a in saved]:
+        raise CannotContinue("the sampler state has another layout")
+    return jax.tree_util.tree_unflatten(tree, [
+        jax.random.wrap_key_data(jnp.asarray(a), impl=jax.random.key_impl(old)) if t else jnp.asarray(a)
+        for a, t, old in zip(saved, typed, flat)])
+
+
+def _digest(header, data):
+    """Detect incomplete or mixed archives, including missing members with intact zip CRCs.
+    This is an integrity check for local progress, not a signature or a defense against forgery."""
+    h = hashlib.sha256(header.encode())
+    for name, a in sorted(data.items()):
+        h.update(json.dumps([name, a.dtype.str, a.shape]).encode())
+        h.update(np.ascontiguousarray(a).view(np.uint8))
+    return h.hexdigest()
+
+
 class Checkpoint:
     def __init__(self, out, identity: dict):
         self.out, self.path = out, beside(out)
@@ -116,8 +139,13 @@ class Checkpoint:
     def _read(self):
         try:
             with np.load(self.path, allow_pickle=False) as z:
-                head = json.loads(str(z["head"]))
-                data = {k: z[k] for k in z.files if k != "head"}
+                header = z["head"].item()
+                head = json.loads(header)
+                data = {k: z[k] for k in z.files if k not in ("head", "sha256")}
+                if len(data) + 2 != len(z.files) or z["sha256"].item() != _digest(header, data):
+                    raise ValueError("checkpoint checksum mismatch")
+                if not isinstance(head, dict) or not isinstance(head.get("identity"), dict):
+                    raise ValueError("invalid checkpoint header")
         except Exception as exc:  # noqa: BLE001
             raise CannotContinue(f"{self.path} is damaged ({type(exc).__name__}: {exc})") from exc
         if head.get("format") != FORMAT or head["identity"] != self.identity:
@@ -163,25 +191,32 @@ class Checkpoint:
     def _write(self, head, data):
         tmp = self.path.with_name(self.path.name + ".tmp")
         with open(tmp, "wb") as f:
-            np.savez(f, head=np.array(json.dumps(head)), **data)
+            header = json.dumps(head, default=lambda x: x.item())
+            np.savez(f, head=header, sha256=_digest(header, data), **data)
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, self.path)
 
-    def load(self, vs, rngs: dict):
-        """Put the sampler and the generators back. Returns (scalars, arrays), or None without a file."""
-        import jax
-        import jax.numpy as jnp
+    def load(self, vs, rngs: dict, validate=None):
+        """Restore and check all sampler state before recording a restart or making another draw."""
         if not self.path.exists():
             return None
         head, data = self._read()
-        now, typed, flat, tree = _leaves(vs.sampler_state)
+        try:
+            s, arrays = self._restore(vs, rngs, head, data)
+            if validate is not None:
+                validate(s, arrays)
+            self.resumed_at = [*head["resumed_at"], dict(burn=s["done"], blocks=s["b"])]
+        except CannotContinue:
+            raise
+        except (KeyError, IndexError, TypeError, ValueError, OverflowError, OSError) as exc:
+            raise CannotContinue(f"{self.path}: invalid saved state ({exc})") from exc
+        self._write(dict(head, resumed_at=self.resumed_at), data)
+        return s, arrays
+
+    def _restore(self, vs, rngs, head, data):
         saved = [data[f"s.{i}"] for i in range(head["leaves"])]
-        if [(a.shape, a.dtype) for a in now] != [(a.shape, a.dtype) for a in saved]:
-            raise CannotContinue(f"{self.path}: the sampler state has another layout")
-        vs.sampler_state = jax.tree_util.tree_unflatten(tree, [
-            jax.random.wrap_key_data(jnp.asarray(a), impl=jax.random.key_impl(old)) if t else jnp.asarray(a)
-            for a, t, old in zip(saved, typed, flat)])
+        vs.sampler_state = restore_tree(vs.sampler_state, saved)
         vs.reset()                                   # drop samples cached before the state was replaced
         self._same_amplitudes(vs)
         for name, g in rngs.items():
@@ -189,10 +224,7 @@ class Checkpoint:
         arrays = {k[2:]: v for k, v in data.items() if k.startswith("a.")}
         for name, n in head["lists"].items():
             arrays[name] = [arrays.pop(f"{name}.{i}") for i in range(n)]
-        s = head["scalars"]
-        self.resumed_at = [*head["resumed_at"], dict(burn=s["done"], blocks=s["b"])]
-        self._write(dict(head, resumed_at=self.resumed_at), data)       # count this stop even if the next comes soon
-        return s, arrays
+        return head["scalars"], arrays
 
     def _same_amplitudes(self, vs) -> None:
         """The probabilities saved with the chains (every replica) against the state loaded now."""

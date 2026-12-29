@@ -33,7 +33,7 @@ def card(d):
 def untimed(o):
     """A spin report without its clock readings."""
     if isinstance(o, dict):
-        return {k: untimed(v) for k, v in o.items() if k not in ("burn", "elapsed_s", "provenance")}
+        return {k: untimed(v) for k, v in o.items() if k not in ("burn", "elapsed_s", "provenance", "run_id")}
     return [untimed(v) for v in o] if isinstance(o, list) else o
 
 

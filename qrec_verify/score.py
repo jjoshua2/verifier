@@ -507,8 +507,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
 
     if spin_hybrid and (spin_guide is None or getattr(sampler, "n_replicas", 1) != SPIN["n_replicas"]):
         raise ValueError("hybrid production needs a guided PT sampler")
-    if checkpoint is not None and (spin_guide is not None or (spin_watch is not None and not spin_watch.continues)):
-        raise ValueError("screens, traces and guided burn keep state of their own and cannot be continued")
+    if checkpoint is not None and spin_watch is not None and spin_watch.screen:
+        raise ValueError("spin screens cannot be continued")
     if spin_watch is not None and (not stop_invalid or not isinstance(system.hilbert, nk.hilbert.Spin)):
         raise ValueError("spin diagnostics require a spin sampler with stop_invalid")
     model_args = dict(model=model)
@@ -551,8 +551,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         guide_sweeps = n_burn
         n_burn += EXTRA
     if spin_watch is not None:
-        spin_watch.begin(vs, seed, n_burn, max_seconds, min_samples, log,
-                         resume=checkpoint is not None and checkpoint.path.exists())
+        spin_watch.begin(vs, seed, n_burn, max_seconds, min_samples, log, resumable=checkpoint is not None,
+                         continuing=checkpoint is not None and checkpoint.path.exists())
     t0 = time.perf_counter()
     stop = None
     b = 0
@@ -610,19 +610,43 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
 
     def save():
         if checkpoint is not None:
-            checkpoint.save(vs, dict(done=done, b=b, rep_n=rep_n, rep_worst=rep_worst, checks=checks,
-                                     wall=time.perf_counter() - t0, compact_work=getattr(kernel, "compact_work", None),
-                                     fallback=getattr(kernel, "fallback", None),
-                                     pace=pace, spin_watch=spin_watch.state() if spin_watch is not None else None,
-                                     host=[host.n_calls, host.n_configs] if host is not None else None,
-                                     energy_host=[energy_host.work, energy_host.fallback, energy_host._check]
-                                     if energy_host is not None else None),
-                            dict(e_b=e_b, l_b=l_b, a_b=a_b, z_b=z_b, prev_last=prev_last, rep_x=rep_x, rep_l=rep_l), rngs)
+            scalars = dict(done=done, b=b, rep_n=rep_n, rep_worst=rep_worst, checks=checks,
+                           wall=time.perf_counter() - t0, compact_work=getattr(kernel, "compact_work", None),
+                           host=[host.n_calls, host.n_configs] if host is not None else None,
+                           fallback=getattr(kernel, "fallback", None), pace=pace,
+                           energy_host=[energy_host.work, energy_host.fallback, energy_host._check]
+                           if energy_host is not None else None)
+            arrays = dict(e_b=e_b, l_b=l_b, a_b=a_b, z_b=z_b, prev_last=prev_last, rep_x=rep_x, rep_l=rep_l)
+            if guided is not None or spin_watch is not None:
+                from . import spin_resume
+                spin_resume.capture(scalars, arrays, guided, production, spin_watch)
+            checkpoint.save(vs, scalars, arrays, rngs)
+            if spin_watch is not None:
+                spin_watch.publish()
             if checkpoint.failed is not None and not getattr(save, "told", False):
                 save.told = True
                 log(f"[score] progress can no longer be saved ({checkpoint.failed}), the run goes on without")
 
-    saved = checkpoint.load(vs, rngs) if checkpoint is not None else None
+    def validate(old, arr):
+        nonlocal guided, production
+        from .resume import CannotContinue
+        count, burn = old["b"], old["done"]
+        if (not 0 <= burn <= n_burn or count < 0 or (count and burn != n_burn)
+                or len(old["checks"]) != count or not np.isfinite(old["wall"]) or old["wall"] < 0
+                or any(len(arr[k]) != n or any(a.shape != shape for a in arr[k]) for k, n, shape in (
+                    ("e_b", count, (nc, block)), ("l_b", count, (nc, block)), ("a_b", count, (nc,)),
+                    ("z_b", count if own else 0, (nc, block))))):
+            raise CannotContinue("inconsistent burn or production history")
+        if spin_guide is not None or spin_watch is not None or "guide" in old or "watch" in old:
+            from . import spin_resume
+            guided, production = spin_resume.restore(old, arr, vs, spin_guide, seed, guide_sweeps, spin_hybrid,
+                                                     spin_watch, per_site, block, ladder)
+
+    saved = None
+    if checkpoint is not None:
+        ladder = (np.sort(np.asarray(vs.sampler_state.beta), axis=1)
+                  if spin_guide is not None and hasattr(vs.sampler_state, "beta") else None)
+        saved = checkpoint.load(vs, rngs, validate)
     if saved is not None:
         old, arr = saved
         done, b, rep_n, rep_worst, checks = (old[k] for k in ("done", "b", "rep_n", "rep_worst", "checks"))
@@ -638,11 +662,9 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             energy_host.work.update(old["energy_host"][0])
             energy_host.fallback, energy_host._check = old["energy_host"][1:]
         pace, mark = old["pace"], old["wall"]
-        if spin_watch is not None:
-            spin_watch.restore(old["spin_watch"])
         t0 -= old["wall"]
         log(f"[score] continued after {done} burn-in sweeps and {b} blocks, {old['wall'] / 60:.1f} min so far")
-    if spin_guide is not None:
+    if spin_guide is not None and guided is None:
         guided = GuidedBurn(vs, spin_guide, seed)
         log(f"[guide] {guide_sweeps} corrected sweeps plus {EXTRA} ordinary sweeps")
     while done < n_burn:
@@ -693,7 +715,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         if done < n_burn and out_of_time(wall):
             return incomplete("cannot_finish_in_time", 0)
         save()
-    if spin_hybrid:
+    if spin_hybrid and production is None:
         from .guided import GuidedProduction
         production = GuidedProduction(guided)
         log("[guide] production uses corrected PT, four physical guide refreshes and a full exchange sweep per draw")
