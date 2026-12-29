@@ -479,7 +479,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
                      max_samples: int | None = None, chunk_size: int | None = None,
                      kernel: Callable | None = None, log: Callable = print, per_site: float = 1.0,
                      own: bool = False, stop_invalid: bool = False, spin_batch: int | None = None,
-                     spin_watch=None, spin_guide=None) -> dict:
+                     spin_watch=None, spin_guide=None, spin_hybrid=False) -> dict:
     """Burn in n_burn sweeps per chain (in chunks of BURN_CHUNK, with progress lines), then run the
     chains block by block until at least min_samples are in and the largest of the three sigma
     estimates reaches the target, or the time cap or max_samples is hit. Returns the per-chain series as measure.collect does, plus
@@ -499,6 +499,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
     import jax
     import netket as nk
 
+    if spin_hybrid and (spin_guide is None or getattr(sampler, "n_replicas", 1) != SPIN["n_replicas"]):
+        raise ValueError("hybrid production needs a guided PT sampler")
     if spin_watch is not None and (not stop_invalid or not isinstance(system.hilbert, nk.hilbert.Spin)):
         raise ValueError("spin diagnostics require a spin sampler with stop_invalid")
     model_args = dict(model=model)
@@ -527,6 +529,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
     rep_x = rep_l = None
     rep_n, rep_worst = 0, 0.0
     guided = None
+    production = None
     guide_sweeps = 0
     if spin_guide is not None:
         from .guided import GuidedBurn, EXTRA
@@ -541,6 +544,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         # No statistical verdict can rescue a failed consistency check. Never
         # fabricate the acceptance blocks needed by the normal statistics.
         diagnostic = spin_watch.finish(vs, reason, incomplete=True) if spin_watch is not None else {}
+        if production is not None:
+            diagnostic["guided_production"] = dict(production.report)
         return dict(**diagnostic, incomplete=True, stop=reason, n_chains=nc, n_steps=blocks * block,
                     n_samples=nc * block * blocks, n_burn=done, seed=seed,
                     wall_s=time.perf_counter() - t0, kernel_checks=checks,
@@ -596,9 +601,25 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             if stop_invalid:
                 return incomplete(stop, 0)
             break
+    if spin_hybrid:
+        from .guided import GuidedProduction
+        production = GuidedProduction(guided)
+        log("[guide] production uses corrected PT, four physical guide refreshes and a full exchange sweep per draw")
     while stop is None or b < MIN_BLOCKS:   # at least MIN_BLOCKS blocks, even after a failed check or a cap in burn-in
         tb = time.perf_counter()
-        samples = vs.sample(chain_length=block, n_discard_per_chain=0)
+        if production is None:
+            samples = vs.sample(chain_length=block, n_discard_per_chain=0)
+        else:
+            try:
+                samples, sampled_logp = production.sample(block)
+            except ValueError as exc:
+                if not stop_invalid:
+                    raise
+                log(f"[guide] production block {b} failed: {exc}")
+                return incomplete("hybrid_sampling_failed", b)
+            log(f"[guide] block {b} sampling {time.perf_counter()-tb:.2f} s, "
+                f"physical exchanges accepted {production.report['physical_exchanges']}/"
+                f"{production.report['physical_attempts']} cumulative")
         samples = np.asarray(samples).reshape(nc, block, -1)
         flat = samples.reshape(nc * block, -1)
         if streamed is not None:
@@ -628,6 +649,16 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
                 return incomplete("non_finite_local_energy", b + 1)
         lp_all = np.asarray(vs.log_value(flat if rep_x is None else np.concatenate([flat, rep_x])))
         lp = lp_all[:len(flat)].reshape(nc, block)
+        if production is not None:
+            try:
+                production.check(sampled_logp, lp)
+            except ValueError as exc:
+                if not stop_invalid:
+                    raise
+                log(f"[guide] production block {b} failed: {exc}")
+                return incomplete("hybrid_probability_mismatch", b + 1)
+            if spin_watch is not None:
+                spin_watch.data["guided_production"] = dict(production.report)
         if spin_batch is not None:
             picked = batch_rng.choice(nc, size=min(nc, len(idx)), replace=False)
             test = spin_batch_check(vs, samples, lp, picked, singletons, spin_batch)
@@ -699,6 +730,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
     diagnostic = spin_watch.finish(vs, stop) if spin_watch is not None else {}
     if guided is not None:
         diagnostic["guided_burn"] = dict(guided.report)
+    if production is not None:
+        diagnostic["guided_production"] = dict(production.report)
     return {**diagnostic, "e_loc": np.real(e_all) if not np.iscomplexobj(e_all) or np.max(np.abs(np.imag(e_all))) < 1e-8
             else e_all,
             "zero_mean": np.concatenate(z_b, axis=1) if z_b else None,
@@ -716,7 +749,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
              min_samples: int | None = None, sigma_target: float | None = None,
              system=None, log: Callable = print, second: bool = False, spin_burn: int | None = None,
              spin_chains: int | None = None, spin_batch: int | None = None,
-             spin_watch=None, spin_compact: bool = False, spin_guide=None) -> dict:
+             spin_watch=None, spin_compact: bool = False, spin_guide=None, spin_hybrid=False) -> dict:
     """Score one state on one instance. Returns the scorecard (dict, JSON-ready).
 
     Since v1.3 (2026-10-08: lowest energy wins, one run per experiment) a score is a FIXED
@@ -729,6 +762,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     spin = is_spin(inst)
     if spin_guide is not None and inst["model"] not in ("Heisenberg", "J1J2"):
         raise ValueError("expected constrained spin exchange for guided burn")
+    if spin_hybrid and spin_guide is None:
+        raise ValueError("hybrid production requires a determinant guide")
     if spin_compact and not spin:
         raise ValueError("compact second estimator requires a spin instance")
     if spin_batch is not None:
@@ -763,7 +798,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
                            block=cfg["block"], min_samples=budget,
                            sigma_target_total=(tgt * div if tgt else None), max_seconds=max_hours * 3600,
                            chunk_size=chunk_size, kernel=kernel, log=log, per_site=div, own=own, stop_invalid=True,
-                           spin_batch=spin_batch, spin_watch=spin_watch, spin_guide=spin_guide)
+                           spin_batch=spin_batch, spin_watch=spin_watch, spin_guide=spin_guide,
+                           spin_hybrid=spin_hybrid and not second)
     if ser.get("incomplete"):
         # Emit the failed gate and raw work counts. There is no usable energy.
         return dict(ser, instance_id=inst["instance_id"], state_hash=Me.state_hash(variables),
@@ -781,7 +817,15 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
                             else "netket generic, cross-checked")
     if spin_guide is not None:
         card["guided_burn"] = ser["guided_burn"]
-        card["sampler"] += " (determinant-guided burn, ordinary production)"
+        if spin_hybrid and not second:
+            from .guided import HYBRID
+            card["production_protocol"] = HYBRID
+            card["guided_production"] = ser["guided_production"]
+            card["sampler"] += " (determinant-guided burn, hybrid PT with four physical guide refreshes and full exchange sweeps)"
+        else:
+            if spin_hybrid:
+                card["production_protocol"] = "netket-exchange"
+            card["sampler"] += " (determinant-guided burn, ordinary production)"
     if spin_compact and second:
         card["compact_work"] = dict(kernel.compact_work)
         card["local_energy"] += " (compact spin padding, checked energy and control)"

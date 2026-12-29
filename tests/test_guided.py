@@ -113,11 +113,17 @@ def test_fast_dense_paths(engine, size):
     ref,w = G.propose(engine, edges, f, x, b, seeds, 1)
     np.testing.assert_array_equal(y, ref)
     np.testing.assert_array_equal(z[:, :2], w[:, :2])
+    # The LU-only reference never reads an inverse. Every accepted move
+    # refreshes the canonical log determinant, without any accumulated drift.
+    np.testing.assert_array_equal(w[:, 3], w[:, 1])
+    assert not w[:, [2, 4, 5]].any()
     np.testing.assert_allclose(z[:, 0], determ(f, y) - determ(f, x), atol=1e-9)
     with pytest.raises(ValueError):
         G.propose(engine, edges, f, np.ones_like(x), b, seeds)
     with pytest.raises(ValueError):
         G.propose(engine, edges, f*0, x, b, seeds)
+    with pytest.raises(ValueError):
+        G.propose(engine, edges, f*0, x, b, seeds, 1)
     with pytest.raises(ValueError):
         G.propose(engine, np.vstack((edges,edges[1])), f, x, b, seeds)
 

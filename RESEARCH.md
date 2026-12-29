@@ -5,6 +5,20 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
+## Research-stable 2.9.0
+
+For a **new** research pair on a costly projected spin state, see the
+[hybrid PT protocol and checks](https://github.com/jjoshua2/verifier/tree/research-stable/experiments/spin_production).
+`--spin-guide FILE --spin-hybrid` retains a full ordinary exchange sweep at
+physical temperature on the first score. Corrected determinant proposals
+run across the ladder and four more times in each physical slot. The second sampler's production stays unchanged.
+The swap schedule changes, so compare mixing and uncertainty on fresh runs.
+This option requires a supported Heisenberg or J1–J2 determinant guide.
+Guide alone leaves production unchanged. Dense replays in both guided
+modes now use LU directly and skip unused inverse rebuilds.
+Check the [full-width diagnostic](https://github.com/jjoshua2/verifier/blob/research-stable/experiments/spin_production/refreshed/README.md)
+before planning a pair. Keep each run on its starting verifier revision.
+
 ## Research-stable 2.8.0
 
 ### Harmonic quantum dots
@@ -162,7 +176,7 @@ The optional determinant guide now also supports 196 sites.
 
 For an expensive projected-pair wavefunction, try [determinant-guided
 burn](experiments/lanczos_burn/README.md) with `--spin-guide weights.npz`.
-The full state corrects the guide on every sweep. Production uses the
+The full state corrects the guide on every sweep. By default production uses the
 normal exchange samplers. This opt-in research protocol changes warm-up
 and records the guide hash and actual proposal counts on each card.
 Keep guided results distinct from ordinary and official measurements.

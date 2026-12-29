@@ -146,7 +146,7 @@ template<int N> int one(State& s, const Graph& g, const int8_t *start, int8_t *o
         do {int k=2*index(rng);i=g.edges[k];j=g.edges[k+1];} while(s.spin[i]==s.spin[j]);
     };
     std::copy_n(start,N,s.spin.begin());
-    int active=g.count(s.spin.data()), accepted=0, builds=0;
+    int active=g.count(s.spin.data()), accepted=0, refreshes=0;
     if(active<=0) return 1;
     if(ref<0){ // direct exchange with the usual Hastings correction
         int i,j; choose(i,j);
@@ -155,8 +155,12 @@ template<int N> int one(State& s, const Graph& g, const int8_t *start, int8_t *o
         std::copy_n(s.spin.begin(),N,output);
         return 0;
     }
-    build<N>(s);
-    if(!std::isfinite(s.lg)) return 2;
+    // A dense replay computes every proposal from the spin vector by LU.
+    // It never uses the inverse, even after a move is accepted.
+    if(!ref) {
+        build<N>(s);
+        if(!std::isfinite(s.lg)) return 2;
+    }
     const double initial=dense<N>(s);
     if(!std::isfinite(initial)) return 2;
     s.lg=initial;
@@ -167,7 +171,7 @@ template<int N> int one(State& s, const Graph& g, const int8_t *start, int8_t *o
         if(s.spin[i]<0) std::swap(i,j);
         int m=active+g.delta(s.spin.data(),i,j)+g.delta(s.spin.data(),j,i);
         if(m<=0) return 3;
-        double r=std::abs(s.ratio(i,j)), log_r=std::log(r);
+        double r=ref ? 1. : std::abs(s.ratio(i,j)), log_r=std::log(r);
         bool fresh=ref || !std::isfinite(r) || r<.01 || r>100.;
         double canonical=0.;
         if(fresh || step==probe) {
@@ -184,9 +188,9 @@ template<int N> int one(State& s, const Graph& g, const int8_t *start, int8_t *o
         if(u<threshold){
             if(fresh){
                 std::swap(s.spin[i],s.spin[j]);
-                build<N>(s);
+                if(!ref) build<N>(s);
                 s.lg=canonical;
-                builds++;
+                refreshes++;
             } else s.swap<N>(i,j);
             accepted++;active=m;
         }
@@ -196,7 +200,7 @@ template<int N> int one(State& s, const Graph& g, const int8_t *start, int8_t *o
     meta[0]=end-initial;
     meta[1]=accepted;
     meta[2]=std::max(error,std::abs(end-s.lg));
-    meta[3]=builds;
+    meta[3]=refreshes;
     std::copy_n(s.spin.begin(),N,output);
     return 0;
 }

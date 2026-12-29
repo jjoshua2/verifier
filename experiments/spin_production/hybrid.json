@@ -1,0 +1,89 @@
+{
+  "chains": 32,
+  "replicas": 16,
+  "seed": 126341,
+  "steps": 1,
+  "start_sha256": "b50ddb9142b19b107c82f9780417c966d48905540d711ab9818709869ab4f477",
+  "threads": "8",
+  "host": {
+    "isolation": "child process in its own user, mount, network and PID namespaces (unshare -rmnpf); the scorer's files read-only to it",
+    "transport": "log psi over a pipe"
+  },
+  "dependencies": {
+    "python": "3.12.16",
+    "numpy": "2.5.3",
+    "scipy": "1.18.1",
+    "netket": "3.23.0",
+    "jax": "0.8.3",
+    "jaxlib": "0.8.3",
+    "flax": "0.12.6",
+    "h5py": null
+  },
+  "hashes": {
+    "state.npz": "53b5386d6b189083ffbf030ed37c4ecc4cfb3cd1b9888929bb3fab9c82a8fdfb",
+    "square.dat": "039394b162d6515b12487bc8bcfcd92bc95d54c2b9f26a741a13e30dc61f34a0",
+    "square.cpp": "a6afc080ef46e499b7d53d0e0102b152f449f8c42d1b3a4b88a84e181e559aaa",
+    "square.so": "2c32f0f1a0755370852f3d2abf235d23b0c452cf353a6b180fca483c2cec635e",
+    "ref-57013.npz": "dc14660ff4e5a9d51298de352593d40097ee2dc56e418f56d7270dd1be63c57e"
+  },
+  "mode": "hybrid",
+  "cold": {
+    "seconds": 9.24792289800098,
+    "rows": 7808,
+    "changed": 32
+  },
+  "warm": [
+    {
+      "seconds": 8.20328969900038,
+      "rows": 7808,
+      "changed": 32
+    },
+    {
+      "seconds": 14.020601016,
+      "rows": 7808,
+      "changed": 32
+    },
+    {
+      "seconds": 9.637778004998836,
+      "rows": 7808,
+      "changed": 32
+    }
+  ],
+  "median_s": 9.637778004998836,
+  "production": {
+    "sweeps": 4,
+    "physical_accepted": 70,
+    "physical_changed": 70,
+    "inner_attempts": 401408,
+    "inner_accepted": 252974,
+    "direct_attempts": 2048,
+    "direct_accepted": 1384,
+    "outer_accepted": 1109,
+    "swaps": 1024,
+    "swapped": 523,
+    "replays": 25,
+    "max_drift": 2.0734043459924578e-07,
+    "max_final_error": 9.592014293957618e-09,
+    "reference_paths": 4,
+    "repeat_max": 0.0,
+    "replicas": 16,
+    "sites": 196,
+    "ordinary_extra": 0,
+    "guide_sha256": "53b5386d6b189083ffbf030ed37c4ecc4cfb3cd1b9888929bb3fab9c82a8fdfb",
+    "checked_draws": 128,
+    "max_draw_error": 0.0,
+    "physical_attempts": 25088,
+    "physical_exchanges": 3507,
+    "physical_swaps": 1,
+    "min_physical_exchanges": 79,
+    "min_physical_changes": 0,
+    "min_moves": 0
+  },
+  "energy_check": {
+    "n": 32,
+    "max_abs_diff": 1.7053025658242404e-13,
+    "max_rel": 4.587379347099365e-16,
+    "rtol": 1e-07,
+    "pass": true
+  }
+}
