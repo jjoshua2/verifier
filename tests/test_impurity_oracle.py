@@ -95,8 +95,10 @@ def small(soc):
 def test_fock():
     for soc in (False, True):
         inst,p = small(soc)
-        for order in (list(range(6)), [4, 1, 5, 2, 0, 3]):
+        for order in (list(range(6)), [4, 1, 5, 2, 0, 3], [3, 4, 5, 0, 1, 2]):
             h = sparse_mpo(M.build_impurity_mpo(inst, order, p)).tocsc()
+            old = sparse_mpo(M.build_impurity_mpo(inst, order, p, group_bath=False))
+            assert sparse.linalg.norm(h - old) < 1e-10
             assert sparse.linalg.norm(h - h.getH()) < 1e-10
             worst = 0.
             for x in range(4096):

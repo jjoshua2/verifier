@@ -293,7 +293,7 @@ def _physical_electron_ops(ops: dict) -> dict:
             "n_up": cud @ cu, "n_dn": cdd @ cd}
 
 
-def build_impurity_mpo(inst: dict, order, par: dict | None = None) -> MPO:
+def build_impurity_mpo(inst: dict, order, par: dict | None = None, *, group_bath: bool = True) -> MPO:
     """Finite-state-machine MPO of an Anderson impurity instance, one MPS site per spatial orbital.
 
     The two NetKet/forkTPS blocks are the two fermionic modes of a site: the first block
@@ -394,16 +394,6 @@ def build_impurity_mpo(inst: dict, order, par: dict | None = None) -> MPO:
                 pa_mp = physical_c(role_mode(rdn[mp]), False) @ physical_c(role_mode(rup[mp]), False)
                 add_even(m, mp, pc_m, pa_mp, J)
 
-    # Finite-state-machine assembly, shared in structure with build_mpo. Channels are merged when
-    # both their fermionic parity class and their exact left local matrix agree.
-    closing: dict = {}
-    left_op, fermionic = {}, {}
-    for p, q, lop, rop, coef, ferm in pair_channels:
-        key = (p, _op_key(lop, ferm))
-        closing.setdefault(key, []).append((q, coef, rop))
-        left_op[key], fermionic[key] = lop, ferm
-    last = {key: max(q for q, *_ in v) for key, v in closing.items()}
-    cut = [[key for key in sorted(closing) if key[0] <= k < last[key]] for k in range(n)]
     def nonzero_imag(x) -> bool:
         return bool(np.iscomplexobj(x) and np.any(np.imag(x) != 0.0))
 
@@ -415,14 +405,26 @@ def build_impurity_mpo(inst: dict, order, par: dict | None = None) -> MPO:
         onsite_at = [np.asarray(x.real, dtype=float) for x in onsite_at]
         pair_channels = [(p, q, lop, rop, float(np.real(coef)), ferm)
                          for p, q, lop, rop, coef, ferm in pair_channels]
-        closing = {}
-        left_op, fermionic = {}, {}
-        for p, q, lop, rop, coef, ferm in pair_channels:
-            key = (p, _op_key(lop, ferm))
+    # A bath to the left of an impurity has just one local source per
+    # directed hop, but many sources share the same destination operator.
+    # Sum their weighted openings, propagate F and close ONCE there.
+    # Otherwise share one opening and weight each closing as before.
+    # Keeping the two kinds separate prevents spurious cross terms.
+    opening, closing, fermionic = {}, {}, {}
+    for p, q, lop, rop, coef, ferm in pair_channels:
+        if group_bath and ferm and order[p] >= M and order[q] < M:
+            key = (q, 1, _op_key(rop, ferm))
+            opening.setdefault(key, []).append((p, coef, lop))
+            closing[key] = [(q, 1, rop)]
+        else:
+            key = (p, 0, _op_key(lop, ferm))
+            opening[key] = [(p, 1, lop)]
             closing.setdefault(key, []).append((q, coef, rop))
-            left_op[key], fermionic[key] = lop, ferm
-        last = {key: max(q for q, *_ in v) for key, v in closing.items()}
-        cut = [[key for key in sorted(closing) if key[0] <= k < last[key]] for k in range(n)]
+        fermionic[key] = ferm
+    first = {key: min(p for p, *_ in v) for key, v in opening.items()}
+    last = {key: max(q for q, *_ in v) for key, v in closing.items()}
+    keys = sorted(opening)
+    cut = [[key for key in keys if first[key] <= k < last[key]] for k in range(n)]
     W = []
     for k in range(n):
         lch = cut[k - 1] if k > 0 else []
@@ -434,8 +436,9 @@ def build_impurity_mpo(inst: dict, order, par: dict | None = None) -> MPO:
         w[1, 1] = ops["I"]
         w[0, 1] = onsite_at[k]
         for key in rch:
-            if key[0] == k:
-                w[0, ri[key]] = left_op[key]
+            for p, c, lop in opening[key]:
+                if p == k:
+                    w[0, ri[key]] += c * lop
         for key in lch:
             if key in ri:
                 w[li[key], ri[key]] = ops["F"] if fermionic[key] else ops["I"]

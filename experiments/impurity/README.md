@@ -15,7 +15,7 @@ do
 done
 ```
 
-The oracle builds all columns of the six-orbital Fock matrix independently in two site orders. The second test uses 32 configurations per full Hamiltonian, including unbalanced SOC blocks. It compares the sparse term list and the particle-conserving NetKet operator against direct creation and annihilation. NetKet recommends its specialized representation at fixed filling. Its padding is larger for these sparse stars. The evaluator uses the generic operator for impurity sampling and drops only zero matrix elements before fetching amplitudes. Neither gate threshold changes. An expected failure on a Hermitian two-site state shows why the pointwise imaginary limit needs upstream review. Inspect the imaginary mean and standard error as diagnostics only.
+The oracle builds all columns of the six-orbital Fock matrix independently in three site orders. The second test uses 32 configurations per full Hamiltonian, including unbalanced SOC blocks. It compares the sparse term list and the particle-conserving NetKet operator against direct creation and annihilation. NetKet recommends its specialized representation at fixed filling. Its padding is larger for these sparse stars. The evaluator uses the generic operator for impurity sampling and drops only zero matrix elements before fetching amplitudes. Neither gate threshold changes. An expected failure on a Hermitian two-site state shows why the pointwise imaginary limit needs upstream review. Inspect the imaginary mean and standard error as diagnostics only.
 
 ### Reproduce queued checkpoints
 
@@ -78,3 +78,16 @@ The profile script reports entropy in nats at each cut and the sum of the square
 The comparison driver skips TeNPy's optional second moment after export. For a wide operator the second moment can run out of memory even when the energy is cheap. The TeNPy test script still computes it by default. Keep the energy, sector and sampling checks. If giving a timing, say whether it includes the second moment.
 
 For exact calibration rows this research branch reuses the [research-stable combined-energy check](https://github.com/jjoshua2/verifier/blob/9d3ac1701450cee06016a8e7cb9c863ca7537dc0/qrec_verify/instance.py). A 4×4 J1J2 state previously failed combine by two floating-point steps. The zero-error allowance is 16 steps, covered by a boundary regression in `tests/test_mps.py`. Exact targets remain ineligible for a record. No impurity reference in this experiment is an exact row.
+
+### Operator width with baths on both sides
+
+For left bath to right impurity hopping, combine all sources with the same final site and final operator. Put each coefficient at its source and keep the Jordan–Wigner string until the common destination. For impurity to right bath hopping, share the source and weight each destination. This only regroups terms. No SVD threshold is involved. The two kinds of channel must stay separate.
+
+Across any cut each of three impurity orbitals participates on one side only and needs at most four odd channels (two modes and two directions). At most two impurities have an even interaction crossing to their right, each with two densities, two spin flips and two pair terms. With start and finish this bounds the width by 26 for the three-orbital star, independent of bath count. Additional bath-bath hopping would change the argument.
+
+```bash
+python experiments/impurity/operator_cost.py
+python experiments/impurity/large_check.py > large.csv
+```
+
+The cost comparison expects a completed trial directory and uses the same exported tensors twice. The original orientation can exhaust memory on large stars. Run only the second command on the 119- and 309-bath inputs. That test uses a normalized one-particle superposition on each block and compares against the direct one-body matrix. It covers both directed hops, phases and site mapping, with no claim about interacting ground energies. The full Fock tests cover the interaction separately. Use `group_bath=False` on `build_impurity_mpo` for the old grouping. Archived energies and gate cards may differ in the last bits after regrouping.
