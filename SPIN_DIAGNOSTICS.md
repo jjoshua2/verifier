@@ -1,4 +1,4 @@
-# Spin diagnostics for research-stable 2.7.0rc1
+# Spin diagnostics for research-stable 2.7.0rc2
 
 Use a pilot to find an impractical budget, an extreme local energy or a persistent dependence on the initial configurations. For a measurement, choose fresh seeds before sampling and keep both complete runs. Selecting successful pilots, discarding warnings or retrying seeds until the results agree can bias an energy.
 
@@ -7,6 +7,7 @@ Use a pilot to find an impractical budget, an extreme local energy or a persiste
 | Option on this branch | Behavior | Eligible for a research pair |
 | --- | --- | --- |
 | No diagnostic flags | Existing sampler and checks | Under the usual rules |
+| [`--spin-compact`](experiments/compact_spin/README.md) | Accelerate the second local-energy calculation and check its control | Under the usual rules |
 | `score --abort-report PATH` | Observe existing burn chunks and production blocks | Under the usual rules |
 | `run_pair.py --spin-diagnostics` | Observe both runs, keeping one JSON file per sampler | Under the usual rules |
 | `score --early-abort` | Probe the burn rate and stop on severe problems | Never, including survivors |

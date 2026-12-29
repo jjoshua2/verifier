@@ -5,12 +5,19 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
-## Spin diagnostics preview, 2.7.0rc1
+## Spin diagnostics and compact estimator preview, 2.7.0rc2
 
 This branch is a research candidate. The index keeps its existing runtime.
 Read [Spin diagnostics](SPIN_DIAGNOSTICS.md) before using `--early-abort`.
 For a passive check on a fresh research pair, add `--spin-diagnostics` to
 this branch's `run_pair.py`. See the [failure replays and controls](experiments/spin_watch/README.md).
+
+For expensive spin wavefunctions add `--spin-compact` to a **new** research pair.
+It skips exact zero-weight copies of the current configuration when computing
+the second sampler's local energy. Both samplers retain all draws. Every block
+gets a dense reference check on the compact energies and on the Hermitian
+control. See [CPU timings, limits and exact commands](experiments/compact_spin/README.md).
+The first estimator, burn and chain counts are unchanged.
 
 ## Research-stable 2.6.2
 

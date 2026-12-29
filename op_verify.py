@@ -267,6 +267,8 @@ def main(argv=None):
             starts.add_argument("--spin-starts", help="screen with stored x and optional crowded spin rows (.npz)")
             starts.add_argument("--spin-warm-start", help="screen from an aborted run's physical spin rows (.npz)")
             p.add_argument("--spin-burn", type=int, help="spin sweeps for a screen (below 4096 cannot verify)")
+            p.add_argument("--spin-compact", action="store_true",
+                           help="pack zero-weight spin padding on the second sampler only. First stays unchanged")
             p.add_argument("--spin-batch", type=int,
                            help="bound spin proposal evaluation batches for JAX and Flax (keeps all chains)")
             p.add_argument("--spin-chains", type=int,
@@ -519,6 +521,8 @@ def main(argv=None):
         ap.error("--spin-burn requires a spin model and a positive number of sweeps")
     if a.spin_chains is not None and (not SC.is_spin(inst) or not a.second or a.spin_chains < 2):
         ap.error("--spin-chains requires --second on a spin model and at least two chains")
+    if a.spin_compact and not SC.is_spin(inst):
+        ap.error("--spin-compact requires a spin model")
     if a.spin_batch is not None and (a.spin_batch < 1 or not SC.is_spin(inst)
                                     or EX.parse_spec(a.state)[0] not in ("jax", "flax")):
         ap.error("--spin-batch requires a JAX or Flax spin model and a positive batch size")
@@ -586,7 +590,7 @@ def main(argv=None):
                            chunk_size=a.chunk_size, state_id=str(pathlib.Path(a.params or a.state)),
                            min_samples=a.min_samples, sigma_target=a.sigma_target, second=a.second,
                            spin_burn=a.spin_burn, spin_chains=a.spin_chains, spin_batch=a.spin_batch,
-                           spin_watch=watch)
+                           spin_watch=watch, spin_compact=a.spin_compact)
     finally:
         st.close()
     card["seed"] = a.seed

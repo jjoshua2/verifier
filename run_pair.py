@@ -71,6 +71,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     p.add_argument("--chunk-size", type=int)
     p.add_argument("--spin-diagnostics", action="store_true",
                    help="observe both research spin samplers without early stopping")
+    p.add_argument("--spin-compact", action="store_true",
+                   help="pack zero-weight spin padding on the second sampler only")
     p.add_argument("--spin-batch", type=int,
                    help="bound proposal evaluation batches without changing the spin protocol")
     p.add_argument("--host-chunk", type=int)
@@ -94,6 +96,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     if seeds[0] == seeds[1] or not all(0 <= s < 2**32 for s in seeds):
         p.error("expected two different seeds from 0 to 4294967295")
     inst = json.loads(Path(a.instance_file).read_text())
+    if a.spin_compact and (upstream or a.mps or not R.SC.is_spin(inst)):
+        p.error("--spin-compact requires a research spin pair")
     if a.spin_diagnostics and (upstream or a.mps or not R.SC.is_spin(inst)):
         p.error("--spin-diagnostics requires a research spin pair")
     if a.spin_batch is not None:
@@ -193,6 +197,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
                 args.append("--heg-residuals")
             if a.heg_burnin_refresh:
                 args.append("--heg-burnin-refresh")
+            if a.spin_compact:
+                args.append("--spin-compact")
             if a.spin_diagnostics:
                 args.extend(["--abort-report", str(a.dir / (label + ".diagnostics.json"))])
             if a.spin_batch is not None:

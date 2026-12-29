@@ -12,7 +12,7 @@ import subprocess
 
 from . import continuum as CT, instance as I, molecule as MOL, score as SC
 
-VERSION = "research-stable 2.7.0rc1 (based on QMBL v1.14.3)"
+VERSION = "research-stable 2.7.0rc2 (based on QMBL v1.14.3)"
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -68,6 +68,8 @@ def provenance(inst, args):
         return dict(meta, checkpoint_sha256=file_digest(args.mps))
     if getattr(args, "heg_workers", None) is not None:
         meta["heg_workers"] = args.heg_workers
+    if getattr(args, "spin_compact", False):
+        meta["spin_compact"] = True
     if getattr(args, "spin_batch", None) is not None:
         meta["spin_batch"] = args.spin_batch
     if getattr(args, "early_abort", False):
@@ -257,6 +259,29 @@ def audit_card(inst, c, tag, *, digest=None):
                 and type(count) is int and count > 0
                 and type(c.get("heg_workers")) is int and c["heg_workers"] == count,
                 "invalid or missing HEG worker count")
+    groups = c.get("kernel_checks")
+    compact_checks = isinstance(groups, list) and any(
+        isinstance(g, dict) and "control_check" in g for g in groups)
+    if "spin_compact" in meta or "compact_work" in c or compact_checks:
+        require(SC.is_spin(inst) and c.get("kind") != "mps" and meta.get("spin_compact") is True,
+                "invalid compact spin protocol")
+        if c.get("variant") == "first":
+            require("compact_work" not in c and not compact_checks, "first sampler must keep its original estimator")
+        else:
+            w = c.get("compact_work")
+            require(isinstance(w, dict) and all(type(w.get(k)) is int for k in
+                    ("samples", "connections", "padding_skipped", "model_rows"))
+                    and w["samples"] == c.get("n_samples") and w["connections"] >= w["samples"]
+                    and 0 <= w["padding_skipped"] <= w["connections"]
+                    and w["model_rows"] >= w["samples"] + w["connections"] - w["padding_skipped"],
+                    "missing or invalid compact spin counts")
+            for i, check in enumerate(groups if isinstance(groups, list) else []):
+                ctrl = check.get("control_check") if isinstance(check, dict) else None
+                n = SC.KERNEL_CHECK["n" if i == 0 else "n_block"]
+                require(isinstance(ctrl, dict) and ctrl.get("pass") is True and ctrl.get("n") == n
+                        and check.get("n") == n and finite_number(ctrl.get("max_rel"))
+                        and 0 <= ctrl["max_rel"] <= SC.KERNEL_CHECK["rtol"],
+                        "missing or failed compact spin control check")
     if "spin_batch" in meta:
         require(SC.is_spin(inst) and c.get("kind") != "mps" and meta.get("framework") in ("jax", "flax")
                 and type(meta["spin_batch"]) is int and meta["spin_batch"] > 0,

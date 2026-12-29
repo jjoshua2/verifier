@@ -280,7 +280,7 @@ def make_kernel(spec: str | None, model, inst: dict):
 
 # ------------------------------------------------------------------ local energies
 
-def own_local_energy_fn(system, model, chunk: int | None = None) -> Callable:
+def own_local_energy_fn(system, model, chunk: int | None = None, *, compact=False) -> Callable:
     """(v1.12) The second measurement's local energy: sum_x' H(x, x') psi(x') / psi(x) over the connected elements
     of the verifier's operator (get_conn_padded), log psi by one compiled call per `chunk` configurations (the last
     chunk padded, so there is one compilation). Code of its own: neither NetKet's estimator nor a state's kernel.
@@ -290,6 +290,8 @@ def own_local_energy_fn(system, model, chunk: int | None = None) -> Callable:
     import jax
     import jax.numpy as jnp
     chunk = int(chunk or OWN_CHUNK)
+    if chunk < 1:
+        raise ValueError("expected positive estimator chunk")
     apply = jax.jit(lambda v, x: model.apply(v, x))
     n_conn = max(1, int(getattr(system.hamiltonian, "max_conn_size", 1) or 1))
     per = max(1, (4 * chunk) // n_conn)                    # samples per get_conn_padded call
@@ -312,9 +314,25 @@ def own_local_energy_fn(system, model, chunk: int | None = None) -> Callable:
             xs = x[s:s + per]
             xp, mels = system.hamiltonian.get_conn_padded(xs)
             xp, mels = np.asarray(xp), np.asarray(mels)
-            l0 = logpsi(variables, xs.astype(xp.dtype))
-            lp = logpsi(variables, xp.reshape(-1, xp.shape[-1])).reshape(xp.shape[:-1])
-            dl = lp - l0[:, None]
+            if compact:
+                # NetKet's spin padding repeats the input x with exactly zero
+                # matrix element. Never threshold a physical matrix element.
+                # Keep even zero entries whose spin configuration is different.
+                keep = (mels != 0) | np.any(xp != xs[:, None, :], axis=-1)
+                rows = np.concatenate((xs.astype(xp.dtype), xp[keep]))
+                logs = logpsi(variables, rows)
+                # Restore operator order before reducing, including the zeros.
+                # All sampled rows were evaluated, including repeated draws.
+                dl = np.zeros(mels.shape, dtype=logs.dtype)
+                dl[keep] = logs[len(xs):] - logs[np.nonzero(keep)[0]]
+                f.compact_work["samples"] += len(xs)
+                f.compact_work["connections"] += mels.size
+                f.compact_work["padding_skipped"] += int(mels.size - np.count_nonzero(keep))
+                f.compact_work["model_rows"] += (len(rows) + chunk - 1) // chunk * chunk
+            else:
+                l0 = logpsi(variables, xs.astype(xp.dtype))
+                lp = logpsi(variables, xp.reshape(-1, xp.shape[-1])).reshape(xp.shape[:-1])
+                dl = lp - l0[:, None]
             terms = mels * np.exp(dl)
             res[s:s + per] = terms.sum(axis=-1)
             step = np.where(terms == 0, 0.0, np.real(dl))            # psi(x') = 0: the product is 0, not 0 x inf
@@ -323,10 +341,12 @@ def own_local_energy_fn(system, model, chunk: int | None = None) -> Callable:
         return res
     from collections import deque
     f.zero_mean = deque(maxlen=1)
+    if compact:
+        f.compact_work = dict(samples=0, connections=0, padding_skipped=0, model_rows=0)
     return f
 
 
-def generic_local_energy(system, model, variables, x, chunk: int = 64):
+def generic_local_energy(system, model, variables, x, chunk: int = 64, *, control=False):
     """NetKet's estimator, written out: sum_x' H(x,x') psi(x')/psi(x) with the verifier's operator."""
     import jax.numpy as jnp
     xp, mels = system.hamiltonian.get_conn_padded(np.asarray(x))
@@ -337,23 +357,38 @@ def generic_local_energy(system, model, variables, x, chunk: int = 64):
     for k in range(0, flat.shape[0], chunk):
         out.append(np.asarray(model.apply(variables, jnp.asarray(flat[k:k + chunk]))))
     lp = np.concatenate(out).reshape(xp.shape[:-1])
-    return (mels * np.exp(lp - l0[:, None])).sum(axis=-1)
+    diff = lp - l0[:, None]
+    terms = mels * np.exp(diff)
+    energy = terms.sum(axis=-1)
+    if control:
+        step = np.where(terms == 0, 0., diff.real)
+        return energy, (terms.real * step).sum(axis=-1)
+    return energy
 
 
-def kernel_check(system, model, variables, kernel, x, rtol: float | None = None, ek=None) -> dict:
+def kernel_check(system, model, variables, kernel, x, rtol: float | None = None, ek=None, *, control=None) -> dict:
     """The local energies ek (or kernel(variables, x)) against the generic estimator on x. Since v1.11 the scorer
     passes ek: values taken out of the full batch it measured, at positions the verifier draws."""
     rtol = KERNEL_CHECK["rtol"] if rtol is None else rtol
     if getattr(system.hamiltonian, "factorised", False):     # (v1.10) large-basis hydrogen: no NetKet operator
         from . import chem_large
         return chem_large.kernel_check(system, model, variables, kernel, x, rtol, ek=ek)
-    eg = generic_local_energy(system, model, variables, x)
+    if control is not None:
+        eg, ref = generic_local_energy(system, model, variables, x, control=True)
+    else:
+        eg = generic_local_energy(system, model, variables, x)
     ek = np.asarray(kernel(variables, x)) if ek is None else np.asarray(ek)
     d = np.abs(ek - eg)
     tol = rtol * np.maximum(1.0, np.abs(eg))
-    return {"n": int(len(x)), "max_abs_diff": float(d.max()), "max_rel": float((d / np.maximum(1.0, np.abs(eg))).max()),
+    result = {"n": int(len(x)), "max_abs_diff": float(d.max()), "max_rel": float((d / np.maximum(1.0, np.abs(eg))).max()),
             "rtol": rtol, "pass": bool(eg.shape == ek.shape == (len(x),) and np.isfinite(eg).all()
                                         and np.isfinite(ek).all() and np.all(d <= tol))}
+    if control is not None:
+        dz = np.abs(ref - control) / np.maximum(1., np.abs(ref))
+        ok = bool(ref.shape == np.shape(control) == (len(x),) and np.isfinite(dz).all() and np.all(dz <= rtol))
+        result["control_check"] = {"n": len(x), "pass": ok, "max_rel": float(dz.max())}
+        result["pass"] &= ok
+    return result
 
 
 # ------------------------------------------------------------------ measurement
@@ -553,7 +588,10 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             if own:
                 z_b.append(kernel.zero_mean.pop().reshape(nc, block))
         idx = rng.choice(len(flat), size=min(KERNEL_CHECK["n" if b == 0 else "n_block"], len(flat)), replace=False)
-        c = kernel_check(system, model, vs.variables, kernel, flat[idx], ek=e.reshape(-1)[idx])
+        ctrl = z_b[-1].reshape(-1)[idx] if own and hasattr(kernel, "compact_work") else None
+        c = kernel_check(system, model, vs.variables, kernel, flat[idx], ek=e.reshape(-1)[idx], control=ctrl)
+        if ctrl is not None and not c["control_check"]["pass"]:
+            log(f"[score] Hermitian control mismatch at block {b}, max relative error {c['control_check']['max_rel']:.2e}")
         c["when"] = f"block {b}"
         checks.append(c)
         if b == 0 or not c["pass"]:
@@ -653,7 +691,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
              min_samples: int | None = None, sigma_target: float | None = None,
              system=None, log: Callable = print, second: bool = False, spin_burn: int | None = None,
              spin_chains: int | None = None, spin_batch: int | None = None,
-             spin_watch=None) -> dict:
+             spin_watch=None, spin_compact: bool = False) -> dict:
     """Score one state on one instance. Returns the scorecard (dict, JSON-ready).
 
     Since v1.3 (2026-10-08: lowest energy wins, one run per experiment) a score is a FIXED
@@ -664,6 +702,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     jax.config.update("jax_enable_x64", True)
     system = system or Hm.build(inst)
     spin = is_spin(inst)
+    if spin_compact and not spin:
+        raise ValueError("compact second estimator requires a spin instance")
     if spin_batch is not None:
         if not spin or type(spin_batch) is not int or spin_batch < 1:
             raise ValueError("spin batching requires a spin model and positive batch size")
@@ -687,7 +727,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
         # checked in the first measurement); factorised integrals have no connected elements, so their states keep
         # the verifier's determinant kernel
         if not getattr(system.hamiltonian, "factorised", False):
-            kernel, own = own_local_energy_fn(system, model, chunk_size), True
+            kernel, own = own_local_energy_fn(system, model, chunk_size, compact=spin_compact), True
         le_desc = ("verifier's own estimator over the connected elements (compiled), cross-checked against the "
                    "unchunked one" if own else "verifier's determinant kernel (factorised integrals: no second code)")
     log(f"[score] {inst['instance_id']}: {desc}; budget {budget} samples"
@@ -712,6 +752,9 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     card["repeat_check"] = ser["repeat_check"]
     card["local_energy"] = (le_desc if second else "submitted kernel, cross-checked" if kernel is not None
                             else "netket generic, cross-checked")
+    if spin_compact and second:
+        card["compact_work"] = dict(kernel.compact_work)
+        card["local_energy"] += " (compact spin padding, checked energy and control)"
     card["variant"] = "second" if second else "first"
     card["budget_samples"] = budget
     card["sigma_target_per_site"] = tgt
