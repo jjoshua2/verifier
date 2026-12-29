@@ -12,7 +12,7 @@ import subprocess
 
 from . import continuum as CT, instance as I, molecule as MOL, score as SC
 
-VERSION = "research-stable 2.7.0rc2 (based on QMBL v1.14.3)"
+VERSION = "research-stable 2.7.0rc3 (based on QMBL v1.14.3)"
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -29,7 +29,7 @@ def file_digest(path):
 
 def source_digest():
     h = hashlib.sha256()
-    files = [ROOT / "op_verify.py"]
+    files = [ROOT / "op_verify.py", ROOT / "qrec_verify/guide.cpp"]
     for directory in ("qrec_verify", "adapters"):
         files.extend(sorted((ROOT / directory).rglob("*.py")))
     for path in files:
@@ -68,6 +68,8 @@ def provenance(inst, args):
         return dict(meta, checkpoint_sha256=file_digest(args.mps))
     if getattr(args, "heg_workers", None) is not None:
         meta["heg_workers"] = args.heg_workers
+    if getattr(args, "spin_guide", None) is not None:
+        meta["spin_guide_sha256"] = file_digest(args.spin_guide)
     if getattr(args, "spin_compact", False):
         meta["spin_compact"] = True
     if getattr(args, "spin_batch", None) is not None:
@@ -282,6 +284,33 @@ def audit_card(inst, c, tag, *, digest=None):
                         and check.get("n") == n and finite_number(ctrl.get("max_rel"))
                         and 0 <= ctrl["max_rel"] <= SC.KERNEL_CHECK["rtol"],
                         "missing or failed compact spin control check")
+    if "spin_guide_sha256" in meta or "guided_burn" in c:
+        from .guided import EXTRA
+        from .score import SPIN
+        w = c.get("guided_burn")
+        reps = SPIN["n_replicas"] if c.get("variant") == "first" else 1
+        require(inst["model"] in ("Heisenberg", "J1J2") and isinstance(w, dict)
+                and c.get("kind") != "mps" and isinstance(meta.get("spin_guide_sha256"), str)
+                and len(meta["spin_guide_sha256"]) == 64 and w.get("guide_sha256") == meta["spin_guide_sha256"]
+                and w.get("replicas") == reps and w.get("sites") == inst.get("n_sites")
+                and type(w.get("sweeps")) is int and w["sweeps"] >= SPIN["n_burn"]
+                and w.get("reference_paths") == w["sweeps"] and w.get("ordinary_extra") == EXTRA
+                and c.get("n_burn") == w["sweeps"] + EXTRA and type(c.get("n_chains")) is int
+                and w.get("direct_attempts") == c["n_chains"] * reps * w["sweeps"]
+                and type(w.get("sites")) is int and w.get("inner_attempts") == w["direct_attempts"] * w["sites"]
+                and w.get("swaps") == (w["direct_attempts"] // 2 if reps > 1 else 0)
+                and all(type(w.get(k)) is int and 0 < w[k] <= w["direct_attempts"]
+                        for k in ("outer_accepted", "direct_accepted"))
+                and type(w.get("min_moves")) is int and w["min_moves"] > 0
+                and type(w.get("min_physical_changes")) is int and w["min_physical_changes"] > 0
+                and type(w.get("physical_changed")) is int and type(w.get("physical_accepted")) is int
+                and 0 < w["physical_changed"] <= w["physical_accepted"] <= c["n_chains"] * w["sweeps"]
+                and type(w.get("inner_accepted")) is int and 0 < w["inner_accepted"] <= w["inner_attempts"]
+                and type(w.get("swapped")) is int and 0 <= w["swapped"] <= w["swaps"]
+                and (reps == 1 or w["swapped"] > 0)
+                and all(finite_number(w.get(k)) and 0 <= w[k] <= 1e-8
+                        for k in ("max_final_error", "repeat_max")),
+                "missing, inconsistent or failed guided burn evidence")
     if "spin_batch" in meta:
         require(SC.is_spin(inst) and c.get("kind") != "mps" and meta.get("framework") in ("jax", "flax")
                 and type(meta["spin_batch"]) is int and meta["spin_batch"] > 0,
