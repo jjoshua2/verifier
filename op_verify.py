@@ -263,6 +263,8 @@ def main(argv=None):
             p.add_argument("--early-abort", action="store_true",
                            help="spin screen only, stop on extreme samples, start mismatch or infeasible burn")
             p.add_argument("--abort-report", help="new spin diagnostics JSON path (alone, observe only)")
+            p.add_argument("--spin-trace", action="store_true",
+                           help="save per-site energies and two configurations per block next to the spin report")
             starts = p.add_mutually_exclusive_group()
             starts.add_argument("--spin-starts", help="screen with stored x and optional crowded spin rows (.npz)")
             starts.add_argument("--spin-warm-start", help="screen from an aborted run's physical spin rows (.npz)")
@@ -544,12 +546,13 @@ def main(argv=None):
     from qrec_verify import progress
     meta = R.provenance(inst, a)
     watch = None
-    if a.early_abort or a.abort_report or a.spin_starts or a.spin_warm_start:
+    if a.early_abort or a.abort_report or a.spin_starts or a.spin_warm_start or a.spin_trace:
         from qrec_verify.spin_watch import SpinWatch
         if not SC.is_spin(inst):
             ap.error("spin diagnostics require a spin instance")
         report = a.abort_report or (a.out + ".abort.json" if a.out else "abort-report.json")
-        watch = SpinWatch(report, meta, early=a.early_abort, starts=a.spin_starts, warm=a.spin_warm_start)
+        watch = SpinWatch(report, meta, early=a.early_abort, starts=a.spin_starts, warm=a.spin_warm_start,
+                          trace=a.spin_trace)
         watch.data.update(instance_id=inst["instance_id"], variant="second" if a.second else "first",
                           host_chunk=a.host_chunk, chunk_size=a.chunk_size)
         watch.report.parent.mkdir(parents=True, exist_ok=True)
@@ -560,9 +563,11 @@ def main(argv=None):
         for source in (a.spin_starts, a.spin_warm_start):
             if source:
                 ro.append(str(pathlib.Path(source).resolve().parent))
-        for path in (watch.report, watch.checkpoint):
+        for path in (watch.report, watch.checkpoint, watch.trace):
+            if path is None:
+                continue
             if path.exists() or path.is_symlink() or path.resolve() in reserved:
-                ap.error(f"use new, distinct report and checkpoint paths ({path})")
+                ap.error(f"use new, distinct report, checkpoint and trace paths ({path})")
     progress.start(getattr(a, "progress", None))
     st = load(inst)
     model, variables = st.model, st.variables

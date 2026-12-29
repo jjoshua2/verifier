@@ -673,7 +673,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             stop = "non_finite_local_energy"
             break
         if spin_watch is not None:
-            reason = spin_watch.block(e_b, per_site, wall)
+            reason = spin_watch.block(e_b, per_site, wall, samples=samples, logpsi=lp)
             if reason:
                 return incomplete(reason, b)
         if b % 4 == 0:
