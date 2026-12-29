@@ -201,7 +201,24 @@ class SpinWatch:
         payload = (measure.to_json(self.data) + "\n").encode()
         _atomic(self.report, lambda f: f.write(payload))
 
-    def begin(self, vs, seed, n_burn, cap, budget, log):
+    @property
+    def continues(self):
+        """A passive report can go on after a stop. Screens and traces keep more than is saved."""
+        return not self.screen and self.trace is None
+
+    def state(self):
+        """Everything block() and finish() build on, as JSON values."""
+        def plain(o):
+            return o.item() if isinstance(o, np.generic) else o.tolist()
+        return json.loads(json.dumps(dict(data=self.data, durations=self.durations, warned=sorted(self.warned),
+                                          previous=[sorted(map(list, s)) for s in self.previous]), default=plain))
+
+    def restore(self, state):
+        self.data.update(state["data"])
+        self.durations, self.warned = state["durations"], set(state["warned"])
+        self.previous = [set(map(tuple, s)) for s in state["previous"]]
+
+    def begin(self, vs, seed, n_burn, cap, budget, log, *, resume=False):
         import jax.numpy as jnp
         self.log = log
         if not math.isfinite(cap) or cap <= 0:
@@ -247,6 +264,8 @@ class SpinWatch:
             raise FileExistsError(self.checkpoint)
         if self.trace is not None and (self.trace.exists() or self.trace.is_symlink()):
             raise FileExistsError(self.trace)
+        if resume:
+            return                                # restore() brings the report back as it was at the last save
         self.report.touch(exist_ok=False)
         self.save()
 

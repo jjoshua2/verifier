@@ -60,6 +60,18 @@ def revision():
     return None
 
 
+def automatic(inst, args):
+    """What a plain command turns on by itself, the same for score and pair. Only what leaves every number as it is:
+    the ordinary path stays one switch away (--plain), and an option given by hand always counts."""
+    if args.plain:
+        return
+    if SC.is_spin(inst):
+        args.spin_compact = True
+        from .external import parse_spec
+        if getattr(args, "state", None) and not getattr(args, "kernel", None):
+            args.spin_host_dedup |= parse_spec(args.state)[0] == "c"
+
+
 def provenance(inst, args):
     """Capture the files before the measurement. Also retain the scorer's in-memory state_hash."""
     from .external import parse_spec
@@ -422,6 +434,10 @@ def audit_card(inst, c, tag, *, digest=None):
                     and w["requested"] >= c["n_samples"], "invalid spin host work counts")
         else:
             require("spin_host_work" not in c, "spin host deduplication on second sampler")
+        if "spin_host_fallback" in c:
+            w = c.get("spin_host_work")
+            require(isinstance(c["spin_host_fallback"], str) and c["spin_host_fallback"] and isinstance(w, dict)
+                    and w.get("evaluated") == w.get("requested"), "invalid record of the return to ordinary host calls")
     compact_checks = isinstance(groups, list) and any(
         isinstance(g, dict) and "control_check" in g for g in groups)
     if "spin_compact" in meta or "compact_work" in c or compact_checks:
@@ -429,6 +445,9 @@ def audit_card(inst, c, tag, *, digest=None):
                 "invalid compact spin protocol")
         if c.get("variant") == "first":
             require("compact_work" not in c and not compact_checks, "first sampler must keep its original estimator")
+        elif "compact_fallback" in c:
+            require(isinstance(c["compact_fallback"], str) and c["compact_fallback"] and "compact_work" not in c
+                    and not compact_checks, "invalid record of the return to the ordinary estimator")
         else:
             w = c.get("compact_work")
             require(isinstance(w, dict) and all(type(w.get(k)) is int for k in

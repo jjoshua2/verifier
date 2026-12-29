@@ -5,6 +5,36 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
+## The plain command is enough on lattices
+
+```bash
+python run_pair.py --instance-file instance.json --state jax:state.py:build --params params.npz \
+  --max-hours 8 --dir runs/candidate
+```
+
+What leaves every number as it is happens by itself, for `pair` and `score` alike:
+
+| By itself | Where | What it does | When it steps back |
+|---|---|---|---|
+| Saved progress | Hubbard, t-J, spins | the same command continues a killed run | see the next section |
+| Compact second estimator (`--spin-compact`) | spins, second sampler | skips connected rows with zero weight. Every block is checked against the dense estimator | if the first check differs, the block and the rest of the run use the dense estimator. The log and `compact_fallback` on the card say why |
+| Reuse of repeated inputs (`--spin-host-dedup`) | spins with a `c:` state, first sampler | evaluates runs of identical configurations once per energy call | if the first call with repeats differs in any bit, all calls are ordinary from then on. `spin_host_fallback` on the card says why |
+| Spin report (`--spin-diagnostics`) | spins, both samplers | writes `*.diagnostics.json` and prints warnings | it never stops a run, because its signs can be wrong |
+| Stop of a run that can't finish | Hubbard, t-J, spins | ends burn-in or sampling once the rest would miss `--max-hours` even at twice the best speed measured so far | time alone decides, never an energy. While other work keeps the machine busy it only warns. The card is unqualified with `stop: cannot_finish_in_time`, and the log suggests a longer limit |
+
+`--plain` turns all of them off. An option given by hand still counts next to it.
+
+These change the sampling, the starts, the budget or the kind of evidence, so they stay a choice:
+
+- `--spin-guide` and `--spin-hybrid`: other proposals. Worth trying on costly projected states.
+- `--spin-burn`, `--spin-starts`, `--spin-warm-start`, `--spin-chains`: other budgets or starts, for
+  screens and tests. Such a run may not count as a full measurement.
+- `--early-abort`: stops on alarms that can be wrong, so its result is never evidence, also when the
+  run survives. Use it for a cheap look at a new state.
+- `--spin-batch`: for a machine short of memory. It isn't faster, and rounding in other batch
+  sizes can send a chain another way.
+- `--spin-trace`: keeps sampled configurations on disk. A run with a trace can't continue after a stop.
+
 ## A stopped lattice run continues by itself
 
 On Hubbard, t-J and spin states, `pair` and `score --out FILE` save their progress after every
@@ -34,10 +64,9 @@ the same positions and stops at the same block as an unbroken one. The scorecard
   valid run, but not the same one. A state that computes log psi from the configuration alone
   has no such difference.
 - **Without progress:** HEG, quantum dots, hydrogen, impurity models and MPS runs, spin
-  diagnostics and traces, early abort, guided burn, `--upstream`, and a score without `--out`,
+  screens and traces, early abort, guided burn, `--upstream`, and a score without `--out`,
   which says so in its first lines. If the disk is full, the run goes on and the log says why it
   can't be continued.
-- **`--plain`** on `pair` or `score` turns this off.
 
 A host state (`python:`, `c:`, `julia:`) also receives integer configurations without a detour
 through floating point. The numbers are the same. On 400,000 rows of 512 occupations the
@@ -50,14 +79,14 @@ QMBL_FULL_PAIR=1 python -m pytest -q tests/test_resume.py  # and a full pair kil
 
 ## Research-stable 2.9.1
 
-On a new pair with a deterministic, row-independent C spin state, add
-`--spin-host-dedup` to evaluate each consecutive run of identical inputs
+On a new pair with a deterministic, row-independent C spin state,
+`--spin-host-dedup` (on by itself, after a check) evaluates each consecutive run of identical inputs
 once per NetKet energy callback. All copies return to their original slots
 before reduction. The first score records requested and evaluated rows in
 `spin_host_work`. Both cards record the option. All sampling, repeated
 amplitudes, dense checks and the second estimator use their usual paths.
 See [square-196 checks and limitations](https://github.com/jjoshua2/verifier/tree/research-stable/experiments/spin_host).
-Leave it off for any host whose output depends on batch size or row position.
+A host whose output depends on batch size or row position fails the check.
 
 ## Research-stable 2.9.0
 
@@ -218,8 +247,8 @@ done
 
 ### Spin uncertainty and trace
 
-Add `--spin-diagnostics` to a pair for a passive check of variance
-concentration and tail sensitivity to chain membership. Add `--spin-trace`
+A spin pair makes a passive check of variance concentration and tail
+sensitivity to chain membership (`--spin-diagnostics`, on by itself). Add `--spin-trace`
 to a score or pair to also retain the real per-site energy series and two
 spin configurations per block. The trace can be audited offline. The new
 advisories leave the energy, uncertainty, sampling and gates unchanged.
@@ -238,10 +267,9 @@ Keep guided results distinct from ordinary and official measurements.
 ### Spin diagnostics and compact estimator
 
 Read [Spin diagnostics](SPIN_DIAGNOSTICS.md) before using `--early-abort`.
-For a passive check on a fresh research pair, add `--spin-diagnostics` to
-this branch's `run_pair.py`. See the [failure replays and controls](experiments/spin_watch/README.md).
+The passive check of a research pair runs by itself. See the [failure replays and controls](experiments/spin_watch/README.md).
 
-For expensive spin wavefunctions add `--spin-compact` to a **new** research pair.
+The compact estimator (`--spin-compact`) is on by itself since it leaves the numbers as they are.
 It skips exact zero-weight copies of the current configuration when computing
 the second sampler's local energy. Both samplers retain all draws. Every block
 gets a dense reference check on the compact energies and on the Hermitian
