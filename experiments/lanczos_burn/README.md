@@ -5,7 +5,7 @@ real, symmetric, finite matrix `f` with shape (N, N). Its determinant
 on the up/down partition should have support on all accessible
 configurations and be a useful proxy for the state. A zero or numerically
 invalid guide determinant fails the run. The method supports zero-magnetization
-Heisenberg and J1-J2 exchange at N = 8, 16, 64 or 96 on CPU with g++,
+Heisenberg and J1-J2 exchange at N = 8, 16, 64, 96 or 196 on CPU with g++,
 OpenMP and the dependencies in requirements.txt. The verifier compiles
 its own fixed source in a temporary directory. It reads only numeric
 guide data and evaluates the actual state through the existing interface.

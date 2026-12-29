@@ -100,7 +100,7 @@ def test_live_transitions(engine, tmp_path, monkeypatch):
         burn.step()
 
 
-@pytest.mark.parametrize("size", [16, 64, 96])
+@pytest.mark.parametrize("size", [16, 64, 96, 196])
 def test_fast_dense_paths(engine, size):
     rng = np.random.default_rng(size+1234)
     a = rng.normal(size=(size, size))

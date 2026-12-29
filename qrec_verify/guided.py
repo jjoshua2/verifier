@@ -30,7 +30,7 @@ def load_engine():
 
 def propose(engine, edges, f, x, beta, seeds, mode=0):
     batch, n = x.shape
-    if (mode not in (-1, 0, 1) or n not in (8, 16, 64, 96) or f.shape != (n, n) or edges.ndim != 2 or edges.shape[1] != 2
+    if (mode not in (-1, 0, 1) or n not in (8, 16, 64, 96, 196) or f.shape != (n, n) or edges.ndim != 2 or edges.shape[1] != 2
             or beta.shape != (batch,) or seeds.shape != (batch,) or batch > 1000000):
         raise ValueError("inconsistent proposal dimensions")
     y = np.empty((batch, n), np.int8)

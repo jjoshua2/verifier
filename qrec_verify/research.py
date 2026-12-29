@@ -12,7 +12,7 @@ import subprocess
 
 from . import continuum as CT, instance as I, molecule as MOL, score as SC
 
-VERSION = "research-stable 2.7.0rc3 (based on QMBL v1.14.3)"
+VERSION = "research-stable 2.7.0rc4 (based on QMBL v1.14.3)"
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -270,7 +270,7 @@ def valid_guide_report(inst, card, meta):
     # physical change is also an outer acceptance. No change can occur
     # without an accepted outer proposal or direct exchange.
     return (w["replicas"] == r and w["sites"] == inst.get("n_sites")
-            and w["sites"] in (8, 16, 64, 96) and w["sweeps"] >= SC.SPIN["n_burn"]
+            and w["sites"] in (8, 16, 64, 96, 196) and w["sweeps"] >= SC.SPIN["n_burn"]
             and w["reference_paths"] == w["sweeps"] and w["ordinary_extra"] == EXTRA
             and card.get("n_burn") == w["sweeps"] + EXTRA
             and w["direct_attempts"] == paths and w["inner_attempts"] == paths * w["sites"]

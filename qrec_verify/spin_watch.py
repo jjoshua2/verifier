@@ -292,6 +292,8 @@ class SpinWatch:
         if self.trace is not None:
             # Take the most extreme draw of this block and a predetermined
             # comparator. Neither changes the energy or consumes sampler RNG.
+            self.trace_divisor = float(divisor)
+            self.trace_blocks = blocks
             width = blocks[-1].shape[1]
             recent = prefix[:, -width:]
             if (np.shape(samples)[:2] != recent.shape or np.shape(logpsi) != recent.shape
@@ -301,7 +303,7 @@ class SpinWatch:
             for a, b in ((i, j), (0, 0)):
                 self.witnesses.append((a, prefix.shape[1] - width + b, samples[a, b].astype(np.int8),
                                        logpsi[a, b]))
-            self.trace_values = prefix
+        self.latest = prefix
         self.previous = self.previous[-1:] + [flags]
         row.update(block=len(blocks), elapsed_s=wall)
         self.data["blocks"].append(row)
@@ -324,14 +326,25 @@ class SpinWatch:
             _atomic(self.checkpoint, lambda f: np.savez(f, x=x, identity=json.dumps(self.identity)))
             self.data["checkpoint"] = str(self.checkpoint)
             self.log(f"[spin] screen aborted: {reason}, saved physical starts to {self.checkpoint}")
+        if self.data["blocks"]:
+            from .spin_stability import assess
+            stability = self.data["tail_stability"] = assess(self.latest)
+            for msg in stability["warnings"]:
+                self.warned.add(msg)
+                self.log(f"[spin] final diagnostic: {msg} (see {self.report})")
         if self.trace is not None and self.witnesses:
             chain, step, x, lp = zip(*self.witnesses)
+            total = np.concatenate(self.trace_blocks, axis=1).real
+            # Keep the exact totals if per-site rounding would change the
+            # variance checks. Eigenstate and tied-value checks are delicate.
+            extra = {} if np.array_equal(total, self.latest * self.trace_divisor) else {"total": total}
             with self.trace.open("xb") as f:
-                np.savez(f, energy=self.trace_values, chain=chain, step=step, x=x, logpsi=lp,
-                         seed=self.data["seed"], identity=json.dumps(self.identity, sort_keys=True))
+                np.savez(f, energy=self.latest, chain=chain, step=step, x=x, logpsi=lp,
+                         seed=self.data["seed"], identity=json.dumps(self.identity, sort_keys=True),
+                         divisor=self.trace_divisor, **extra)
             with self.trace.open("rb") as f:
                 digest = hashlib.file_digest(f, "sha256").hexdigest()
-            self.data["trace"] = dict(path=str(self.trace), sha256=digest, samples=self.trace_values.size,
+            self.data["trace"] = dict(path=str(self.trace), sha256=digest, samples=self.latest.size,
                                       rows_per_block=["max_abs_from_block_median", "first"],
                                       indexing="zero-based chain and step")
         self.data.update(aborted=aborted, stop=reason,

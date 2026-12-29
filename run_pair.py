@@ -71,6 +71,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     p.add_argument("--chunk-size", type=int)
     p.add_argument("--spin-diagnostics", action="store_true",
                    help="observe both research spin samplers without early stopping")
+    p.add_argument("--spin-trace", action="store_true",
+                   help="also retain the spin energy series and two configurations per block on each score")
     p.add_argument("--spin-guide", help="NPZ pairing matrix for corrected determinant-guided burn on both samplers")
     p.add_argument("--spin-compact", action="store_true",
                    help="pack zero-weight spin padding on the second sampler only")
@@ -85,6 +87,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     p.add_argument("--max-hours", type=float, default=4, help="per score, as in remeasure.sh")
     p.add_argument("--dir", required=True, type=Path, help="a NEW directory for the plan, logs and scorecards")
     a = p.parse_args(argv)
+    if a.spin_trace:
+        a.spin_diagnostics = True
     if not math.isfinite(a.max_hours) or a.max_hours <= 0:
         p.error("expected a finite positive time budget")
     if any(value is not None and value < 1 for value in (a.chunk_size, a.host_chunk)):
@@ -147,6 +151,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         plan["spin_guide"] = a.spin_guide
     if a.spin_diagnostics:
         plan["spin_diagnostics"] = True
+    if a.spin_trace:
+        plan["spin_trace"] = True
     if a.heg_residuals:
         plan["heg_residuals"] = True
     if upstream:
@@ -208,6 +214,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
                 args.append("--spin-compact")
             if a.spin_diagnostics:
                 args.extend(["--abort-report", str(a.dir / (label + ".diagnostics.json"))])
+            if a.spin_trace:
+                args.append("--spin-trace")
             if a.spin_batch is not None:
                 args.extend(["--spin-batch", str(a.spin_batch)])
         rc = run(label, a.cmd, args)
@@ -218,6 +226,9 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         try:
             card = json.loads(path.read_text())
             issues = check_score(inst, card, seed, label, a.mps, meta, upstream)
+            if a.spin_trace and not issues:
+                from qrec_verify.spin_stability import verify_trace
+                verify_trace(a.dir / (label + ".diagnostics.json"), card)
         except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError) as exc:
             return abort(label, rc, f"unreadable {label} score: {exc}")
         if rc or issues:
@@ -253,6 +264,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
                    sigma_per_site=result.get("sigma_per_site"), agreement_sigmas=result.get("agreement_sigmas"),
                    warnings=[[g["name"] for g in c.get("gates", []) + c.get("physics_gates", [])
                               if g.get("status") == "warn"] for c in cards])
+    if a.spin_trace:
+        summary["spin_advisories"] = [c["spin_advisories"] for c in cards]
     if any("heg_diagnostics" in c for c in cards):
         summary["heg_advisories"] = [c.get("heg_diagnostics", {}).get("kinetic", {}).get("alerts", [])
                                      for c in cards]

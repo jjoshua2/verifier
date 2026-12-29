@@ -5,6 +5,16 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
+## Spin uncertainty preview, 2.7.0rc4
+
+Add `--spin-diagnostics` to a pair for a passive check of variance
+concentration and tail sensitivity to chain membership. Add `--spin-trace`
+to a score or pair to also retain the real per-site energy series and two
+spin configurations per block. The trace can be audited offline. The new
+advisories leave the energy, uncertainty, sampling and gates unchanged.
+See [thresholds, trace format and limitations](SPIN_DIAGNOSTICS.md#tail-stability-and-replay).
+The optional determinant guide now also supports 196 sites.
+
 ## Guided spin burn preview, 2.7.0rc3
 
 For an expensive projected-pair wavefunction, try [determinant-guided
