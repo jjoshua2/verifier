@@ -434,3 +434,45 @@ def test_capped3d_pivoted_panels_and_remainders(nu, nd):
     got, la = k.logpsi((frac@k.cell.A).reshape(len(frac), -1))
     np.testing.assert_array_equal(got, sign)
     np.testing.assert_allclose(la, lp, rtol=0, atol=1.e-8)
+
+
+@pytest.mark.parametrize("n,dim,chains,count", [(113, 2, 7, 65), (184, 3, 128, 50)])
+def test_selected_draws_match_dense_bits(n, dim, chains, count):
+    import jax
+    jax.config.update("jax_enable_x64", True)
+    key = jax.random.PRNGKey(184031)
+    a, b = [list(HK.make_draws(chains, n, dim, "one", sparse=use)(key, count))
+            for use in (False, True)]
+    assert len(a) == len(b)
+    for old, new in zip(a, b):
+        assert len(old) == len(new) == 3
+        for x, y in zip(old, new):
+            assert x.dtype == y.dtype and x.shape == y.shape
+            assert x.tobytes() == y.tobytes()
+
+
+def test_selected_coordinates_are_the_dense_endpoints():
+    import jax
+    import jax.numpy as jnp
+    jax.config.update("jax_enable_x64", True)
+    if jax.__version__ != "0.8.3" or not jax.config.jax_threefry_partitionable:
+        pytest.skip("requires pinned partitionable JAX")
+    i = jnp.array([0, 183, 0, 183])
+    for seed in (0, 1, 9001):
+        key = jax.random.key(seed, impl="threefry2x32")
+        full = jax.random.normal(key, (len(i), 184, 3))
+        actual = HK._selected_normal(key, i, 184, 3)
+        np.testing.assert_array_equal(np.asarray(actual), np.asarray(full[jnp.arange(len(i)), i]))
+
+
+def test_selected_draws_reject_a_changed_coordinate(monkeypatch):
+    import jax
+    jax.config.update("jax_enable_x64", True)
+    if (jax.__version__ != "0.8.3" or jax.default_backend() != "cpu"
+            or not jax.config.jax_threefry_partitionable
+            or jax.config.jax_default_prng_impl != "threefry2x32"):
+        pytest.skip("requires pinned partitionable CPU JAX")
+    normal = HK._selected_normal
+    monkeypatch.setattr(HK, "_selected_normal", lambda *args: normal(*args) + 0.001)
+    with pytest.raises(ArithmeticError, match="sparse proposals"):
+        next(HK.make_draws(4, 32, 2, "one")(jax.random.PRNGKey(5), 7))
