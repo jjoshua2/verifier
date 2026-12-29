@@ -92,6 +92,7 @@ interrupted run has no usable score. In-flight work can exceed the cap.
 Save time for the closing checks. Gate positions are selected in advance
 and the recorded kinetic energies at those positions are checked against
 the independent evaluation, in units scaled by the trap frequency.
+
 ## Research-stable 2.7.2
 
 ### HEG time and memory
