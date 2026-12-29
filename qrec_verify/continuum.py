@@ -871,7 +871,7 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
 def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0,
              min_samples: int | None = None, method: str | None = None, state_id: str = "",
              log: Callable = print, second: bool = False, chunk: int = 64,
-             heg_residuals: bool = False, **overrides) -> dict:
+             heg_residuals: bool = False, crowding: bool = True, **overrides) -> dict:
     """Score one electron-gas state: the scorecard of measure.scorecard plus the physics gates. second (v1.12): the
     second measurement, with one-electron moves and the other Laplacian (molecule.kinetic_methods)."""
     from . import measure as Me
@@ -926,6 +926,10 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                "detail": f"log|psi| of {ser['repeat_check']['n']} samples asked again = the sampler's value "
                          f"(tol {ser['repeat_check']['tol']:g})"}]
              + state_gates(ser["logpsi"], cell, ser["gate_samples"], seed=seed))
+    from . import heg_crowding
+    card["heg_crowding"] = (heg_crowding.after_score(cell, ser, seed=seed, log=log) if crowding else
+                            heg_crowding.unavailable("skipped on request", log))
+    gates.append(heg_crowding.gate(card["heg_crowding"]))
     card["state_hash"] = Me.state_hash(variables)
     card["physics_gates"] = gates
     card["stop"] = ser["stop"]
@@ -944,6 +948,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     card["budget_samples"] = budget
     if not all(g["pass"] for g in gates):
         card["status"] = "fail"
+    elif gates[-1]["status"] == "warn" and card["status"] == "pass":    # crowded starts: borderline or not run
+        card["status"] = "warn"
     card["qualified"] = bool(card["status"] != "fail" and card["stop"] == "budget")
     card["__METRIC__"] = card["energy_per_site"]
     card["scorer"] = "qrec_verify.continuum v1.14.3"

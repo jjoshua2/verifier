@@ -5,6 +5,27 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
+## Every electron-gas score now ends with a crowded-start check
+
+A state can hold most of its weight in tight clusters of electrons that no other gate sees. Each HEG `score`, and so each
+run of a `pair`, now starts 128 short chains from its own samples with one cluster squeezed together. It takes about 5 %
+of the moves. Read `heg_crowding` in the scorecard and `crowded_starts` in the pair summary.
+
+- **clear**: nothing to do.
+- **hidden weight**: the score is not qualified and the pair fails. The energy describes only part of the state. Put a limit
+  on the term that grows with the local density, for example `c * tanh(w / c)` for each electron, refit and score again. Don't
+  change the seed to get a pass.
+- **borderline** or **not run**: a warning. Say so with the result.
+
+Try it on a new state before paying for a score. `--moves 1000` gives a first look.
+
+```sh
+python op_verify.py heg-crowding --instance-file "$INSTANCE" --state jax:state.py:build --params params.npz
+```
+
+`--no-heg-crowding` skips it on `score` and `pair`, and the card says so. Energies, error bars and random streams are the
+same with and without it. [DESIGN.md](DESIGN.md) has the rules and limits.
+
 ## Research-stable 2.9.1
 
 On a new pair with a deterministic, row-independent C spin state, add
