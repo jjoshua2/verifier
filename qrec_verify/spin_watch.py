@@ -246,15 +246,35 @@ class SpinWatch:
         self.save()
 
     def burn(self, done, step, seconds, wall):
-        if done > step and seconds > 0:
-            self.durations.append(seconds / step)
-        forecast = burn_forecast(done, self.total, wall, self.durations, self.cap, self.nc, self.budget)
+        guide = self.data.get("guided_burn")
+        extra = guide is not None and guide["ordinary_extra"] > 0
+        # A guided sweep, an ordinary sweep and a scored block have
+        # different costs. Never price the latter two at the guide rate.
+        if extra:
+            forecast = dict(phase="ordinary", burn_finish_s=wall, infeasible=False)
+        else:
+            total = self.total
+            if guide is not None:
+                from .guided import EXTRA
+                total -= EXTRA
+            if done > step and seconds > 0:
+                self.durations.append(seconds / step)
+            forecast = burn_forecast(done, total, wall, self.durations, self.cap, self.nc, self.budget)
+            if guide is not None:
+                forecast.pop("sampling_finish_s", None)
+                forecast["phase"] = "guide"
+                for prefix in ("", "cold_"):
+                    key = prefix + "burn_finish_s"
+                    if key in forecast:
+                        forecast[prefix + "guide_finish_s"] = forecast.pop(key)
         self.data["burn"].append(dict(sweeps=done, seconds=seconds, elapsed_s=wall, **forecast))
-        if forecast.get("cold_burn_finish_s", 0) > self.cap and done < self.total:
+        phase = "guide" if guide is not None else "burn"
+        if forecast.get("cold_" + phase + "_finish_s", 0) > self.cap and done < self.total:
             self.log("[spin] cold burn estimate exceeds the cap, awaiting warm timings")
         if "suggested_screen" in forecast:
             self.warned.add("burn_over_cap")
-            self.log(f"[spin] estimated burn {forecast['burn_finish_s']/3600:.2f} h "
+            finish = forecast[phase + "_finish_s"]
+            self.log(f"[spin] estimated {phase} {finish/3600:.2f} h "
                      f"vs {self.cap/3600:g} h cap, screen options {forecast['suggested_screen']}")
         self.save()
         if self.early and forecast.get("infeasible"):

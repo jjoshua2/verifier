@@ -147,6 +147,12 @@ def stamp(inst, card, meta):
             (card.get("n_burn", 0) >= burn_floor(inst, card.get("variant")) and
              card.get("n_chains") in standard_chains(inst, card.get("variant")) and
              meta.get("spin_chains") is None))
+    if "spin_guide_sha256" in meta or "guided_burn" in card:
+        from .guided import EXTRA
+        w = card.get("guided_burn")
+        full = (full and isinstance(w, dict) and type(w.get("sweeps")) is int
+                and w["sweeps"] >= SC.SPIN["n_burn"] and w.get("ordinary_extra") == EXTRA
+                and card.get("n_burn") == w["sweeps"] + EXTRA)
     card.update(verifier=VERSION, research=meta, full_budget=full,
                 evidence="research" if full else "screen")
 

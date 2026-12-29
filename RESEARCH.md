@@ -5,6 +5,15 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
+## Guided spin burn preview, 2.7.0rc3
+
+For an expensive projected-pair wavefunction, try [determinant-guided
+burn](experiments/lanczos_burn/README.md) with `--spin-guide weights.npz`.
+The full state corrects the guide on every sweep. Production uses the
+normal exchange samplers. This opt-in research protocol changes warm-up
+and records the guide hash and actual proposal counts on each card.
+Keep guided results distinct from ordinary and official measurements.
+
 ## Spin diagnostics and compact estimator preview, 2.7.0rc2
 
 This branch is a research candidate. The index keeps its existing runtime.
