@@ -29,7 +29,7 @@ def run(d, guide, *, stop=None, second=False, trace=True, hybrid=True, observe=T
     sampler = SC.second_sampler(system, inst, spin_chains=4) if second else SC.spin_sampler(system, 4)
     host = EX.HostLogPsi(lambda x: 0.1 * x[:, 0] * x[:, 5] - 0.2j * (x[:, 1] * x[:, 2]), 16, name="c:test")
     model = EX._host_module()(host)
-    energy = None if second else EX.SpinEnergyHost(host)
+    energy = None if second else EX.SpinEnergyHost(host, check=True)
     kernel = SC.own_local_energy_fn(system, model, 128, compact=True) if second else None
     watch = SpinWatch(d / "report.json", {}, trace=trace) if observe else None
     ck = None
@@ -38,7 +38,7 @@ def run(d, guide, *, stop=None, second=False, trace=True, hybrid=True, observe=T
         ck.left = stop
     out = SC.collect_adaptive(system, model, {"params": {}}, sampler, seed=7, n_burn=8, block=4,
                               min_samples=64, sigma_target_total=None, max_seconds=3600, per_site=16,
-                              own=second, kernel=kernel, energy_host=energy, stop_invalid=True, checkpoint=ck,
+                              own=second, kernel=kernel, energy_host=energy, stop_invalid=True, checkpoint=ck, fallback=True,
                               spin_watch=watch, spin_guide=guide, spin_hybrid=bool(guide and hybrid and not second),
                               log=lambda *a: None)
     out["host"] = (host.n_calls, host.n_configs)
@@ -175,7 +175,7 @@ sys.exit(op_verify.main(sys.argv[1:]))
     def invoke(out, action, *extra):
         args = [sys.executable, "-u", "-c", code, action, "score", "--instance-file", str(path),
                 "--state", f"jax:{state}:build", "--params", str(params), "--spin-guide", str(params),
-                "--spin-hybrid", "--spin-trace", "--spin-burn", "8", "--min-samples", "64",
+                "--spin-hybrid", "--spin-trace", "--spin-compact", "--spin-burn", "8", "--min-samples", "64",
                 "--out", str(out), "--seed", "7", *extra]
         return subprocess.run(args, cwd=Path(__file__).resolve().parents[1], timeout=240).returncode
 

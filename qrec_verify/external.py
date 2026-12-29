@@ -159,13 +159,18 @@ class SpinEnergyHost:
 
     Keep no cache across callbacks. The original model handles all proposals,
     repeat tests, sampled amplitudes and independent local-energy checks.
+
+    With check=True the first callback with repeated rows also evaluates every row as usual. If one value differs in
+    any bit, `fallback` says so and this and all later callbacks use the ordinary evaluation.
     """
 
-    def __init__(self, host):
+    def __init__(self, host, check=False):
         if not isinstance(host, HostLogPsi) or not host.name.startswith("c:"):
             raise ValueError("spin energy deduplication needs a C host")
         self.host = host
         self.work = dict(calls=0, requested=0, evaluated=0)
+        self.fallback = None
+        self._check = check
         self._lock = threading.Lock()
 
     def __call__(self, x):
@@ -175,12 +180,20 @@ class SpinEnergyHost:
                 or not np.all((flat == 1) | (flat == -1))):
             raise ValueError("invalid C host spin energy inputs")
         first = np.r_[True, np.any(flat[1:] != flat[:-1], axis=1)]
-        distinct = flat[first]
-        values = self.host(distinct)
-        with self._lock:
+        with self._lock:                                   # calls can overlap, the check must end before the next one
+            if self.fallback is not None:
+                first[:] = True
+            values = self.host(flat[first])
+            if self._check and not first.all():
+                self._check = False
+                full, spread = self.host(flat), values[np.cumsum(first)-1]
+                if not np.array_equal(full, spread, equal_nan=True):
+                    self.fallback = f"first repeated rows: {int(np.sum(full != spread))} of {len(full)} log psi differ"
+                    first[:] = True
+                    values = full
             self.work["calls"] += 1
             self.work["requested"] += len(flat)
-            self.work["evaluated"] += len(distinct)
+            self.work["evaluated"] += len(values)
         # Restore all multiplicities and order before NetKet sees a log psi.
         return values[np.cumsum(first)-1].reshape(x.shape[:-1])
 

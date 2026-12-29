@@ -273,15 +273,17 @@ def main(argv=None):
             p.add_argument("--spin-hybrid", action="store_true",
                            help="with --spin-guide, use corrected PT, four physical guide refreshes and a full exchange sweep on the first score")
             p.add_argument("--spin-compact", action="store_true",
-                           help="pack zero-weight spin padding on the second sampler only. First stays unchanged")
+                           help="pack zero-weight spin padding on the second sampler only (on unless --plain)")
             p.add_argument("--spin-host-dedup", action="store_true",
-                           help="evaluate runs of identical C host inputs once in the first NetKet energy callback")
+                           help="evaluate runs of identical C host inputs once in the first NetKet energy callback, "
+                                "if a first check agrees (on for C spin states unless --plain)")
             p.add_argument("--spin-batch", type=int,
                            help="bound spin proposal evaluation batches for JAX and Flax (keeps all chains)")
             p.add_argument("--spin-chains", type=int,
                            help="diagnostic only: change chain count for --second on a spin lattice")
             p.add_argument("--plain", action="store_true",
-                           help="ordinary code only: do not save progress next to --out or continue a stopped run")
+                           help="ordinary code only: turn off everything that happens by itself (saved progress, "
+                                "faster spin estimator, spin report, stop of a run that can't finish in time)")
             p.add_argument("--heg-workers", type=int,
                            help="concurrent HEG local-energy chunks on CPU (default one)")
             p.add_argument("--heg-residuals", action="store_true",
@@ -561,6 +563,10 @@ def main(argv=None):
     if a.heg_burnin_refresh and inst["model"] not in I.HEG_MODELS:
         ap.error("--heg-burnin-refresh is only supported for HEG2D and HEG3D")
     from qrec_verify import resume
+    R.automatic(inst, a)
+    own_report = not (a.plain or a.abort_report or a.early_abort or a.spin_starts or a.spin_warm_start or a.spin_trace)
+    if own_report and a.out and SC.is_spin(inst):
+        a.abort_report = a.out + ".diagnostics.json"
     own_state = a.early_abort or a.spin_starts or a.spin_warm_start
     a.checkpoint = bool(a.out and not a.plain and inst["model"] in resume.MODELS and not own_state)
     if inst["model"] in resume.MODELS and not a.checkpoint:
@@ -656,7 +662,8 @@ def main(argv=None):
                            min_samples=a.min_samples, sigma_target=a.sigma_target, second=a.second,
                            spin_burn=a.spin_burn, spin_chains=a.spin_chains, spin_batch=a.spin_batch,
                            spin_watch=watch, spin_compact=a.spin_compact, spin_guide=a.spin_guide,
-                           spin_hybrid=a.spin_hybrid, spin_host_dedup=a.spin_host_dedup, checkpoint=checkpoint)
+                           spin_hybrid=a.spin_hybrid, spin_host_dedup=a.spin_host_dedup, checkpoint=checkpoint,
+                           forecast=not a.plain, fallback=not a.plain)
     except resume.CannotContinue as exc:
         return refuse(exc)
     finally:

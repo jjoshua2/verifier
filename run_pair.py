@@ -95,16 +95,17 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     p.add_argument("--kernel")
     p.add_argument("--chunk-size", type=int)
     p.add_argument("--spin-diagnostics", action="store_true",
-                   help="observe both research spin samplers without early stopping")
+                   help="observe both research spin samplers without early stopping (on unless --plain)")
     p.add_argument("--spin-trace", action="store_true",
                    help="also retain the spin energy series and two configurations per block on each score")
     p.add_argument("--spin-guide", help="NPZ pairing matrix for corrected determinant-guided burn on both samplers")
     p.add_argument("--spin-hybrid", action="store_true",
                    help="with --spin-guide, use corrected PT, four physical guide refreshes and a full exchange sweep on the first score")
     p.add_argument("--spin-compact", action="store_true",
-                   help="pack zero-weight spin padding on the second sampler only")
+                   help="pack zero-weight spin padding on the second sampler only (on unless --plain)")
     p.add_argument("--spin-host-dedup", action="store_true",
-                   help="evaluate runs of identical C host inputs once in the first NetKet energy callback")
+                   help="evaluate runs of identical C host inputs once in the first NetKet energy callback, "
+                                "if a first check agrees (on for C spin states unless --plain)")
     p.add_argument("--spin-batch", type=int,
                    help="bound proposal evaluation batches without changing the spin protocol")
     p.add_argument("--host-chunk", type=int)
@@ -115,7 +116,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     p.add_argument("--seeds", nargs=2, type=int, help="two distinct uint32 seeds, otherwise chosen before scoring")
     p.add_argument("--max-hours", type=float, default=4, help="per score, as in remeasure.sh")
     p.add_argument("--plain", action="store_true",
-                   help="ordinary code only: do not save progress or continue a stopped pair")
+                   help="ordinary code only: turn off everything that happens by itself (saved progress, faster spin "
+                        "estimator, spin report, stop of a run that can't finish in time)")
     p.add_argument("--dir", required=True, type=Path,
                    help="a NEW directory for the plan, logs and scorecards, or that of the same pair if it was killed")
     a = p.parse_args(argv)
@@ -160,6 +162,9 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         p.error("--heg-workers requires a research HEG pair and a positive count")
     if a.heg_residuals and (upstream or inst["model"] not in R.I.HEG_MODELS):
         p.error("--heg-residuals requires a research HEG pair")
+    if not (upstream or a.mps):
+        R.automatic(inst, a)
+        a.spin_diagnostics |= R.SC.is_spin(inst) and not a.plain
     common = ["--instance-file", a.instance_file]
     inputs = ["--mps", a.mps] if a.mps else ["--state", a.state]
     for key in ("params", "kernel", "chunk_size", "host_chunk"):
