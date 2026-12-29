@@ -285,6 +285,13 @@ with "<samples> <budget> <seconds>". open-problems maintainer/remeasure.sh reads
 sample in 2 h, or whose rate projects more than 48 h for the budget (Open Problems #109: 24 h of XLA compilation, no
 sample). The measurement does not depend on it.
 
+## v1.14.4 (2026-12-28): float tolerance below the exact energy
+
+The check "below the exact energy" allows, besides 3 combined error bars, a relative 1e-9 (EXACT_RTOL, the same as
+open-problems maintainer/publish.mjs DETERMINISTIC_RTOL). A deterministic entry (exact diagonalization, an exact
+contraction) equal to the exact energy has no error bar, and float rounding put TFIsing/chain_8_P_2 1e-15 below it
+(Open Problems #67), which v1.14.3 flagged as a bug. Nothing else changes.
+
 ## Open: ways not closed yet
 
 - **Weight the compression maps do not reach** (v1.13 sees only what its maps reach). Continuous space: a cluster

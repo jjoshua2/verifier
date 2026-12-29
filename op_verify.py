@@ -65,7 +65,8 @@ from qrec_verify import score as SC            # noqa: E402
 from qrec_verify import external as EX         # noqa: E402
 from qrec_verify import continuum as CT       # noqa: E402
 
-VERSION = "op-verify 1 (qrec_verify v1.14.3)"
+VERSION = "op-verify 1 (qrec_verify v1.14.4)"
+EXACT_RTOL = 1e-9   # (v1.14.4) relative float tolerance of the below-exact check, as publish.mjs DETERMINISTIC_RTOL
 AGREE_SIGMAS = 2.5
 RECORD_SIGMAS = 2.0
 DETERMINISTIC_RTOL = 1e-11      # two exact evaluations of one state (sigma 0) must agree to this
@@ -168,7 +169,9 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
                                for r in inst["rows"] if r.get("bound_type") in ("projected", "extrapolated")
                                and not r.get("defect") and out["energy_total"] < r["energy"]]
     ex = I.exact_record(inst)
-    if ex is not None and out["energy_total"] < ex["energy"] - 3 * math.hypot(out["sigma_total"], ex.get("sigma") or 0.0):
+    # (v1.14.4) plus float rounding: a deterministic energy equal to the exact one may sit 1e-15 below it
+    if ex is not None and out["energy_total"] < ex["energy"] - 3 * math.hypot(out["sigma_total"], ex.get("sigma") or 0.0) \
+            - EXACT_RTOL * abs(ex["energy"]):
         problems.append("below the exact energy: a bug, not a result")
     out["problems"] = problems
     out["verified"] = not problems
