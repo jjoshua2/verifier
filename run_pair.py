@@ -130,8 +130,7 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     if upstream and a.heg_burnin_refresh:
         p.error("uniform redraw is a research option")
     inst = json.loads(Path(a.instance_file).read_text())
-    a.checkpoint = not (a.plain or upstream or a.mps or a.spin_diagnostics or a.spin_guide
-                        or inst["model"] not in resume.MODELS)
+    a.checkpoint = not (a.plain or upstream or a.mps or inst["model"] not in resume.MODELS)
     old_plan = stopped_pair(p, a) if a.checkpoint else None
     seeds = a.seeds or (old_plan or {}).get("seeds") or random.SystemRandom().sample(range(2**32), 2)
     if seeds[0] == seeds[1] or not all(0 <= s < 2**32 for s in seeds):

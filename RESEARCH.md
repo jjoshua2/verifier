@@ -5,10 +5,10 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
-## A stopped lattice run continues by itself
+## Continue a stopped lattice run
 
 On Hubbard, t-J and spin states, `pair` and `score --out FILE` save their progress after every
-burn-in chunk (256 sweeps) and every block. If the job was killed, **give the same command again**.
+burn-in chunk and each block followed by another one. If the job was killed, **give the same command again**.
 It continues with the same seeds in the same directory. There is no option to remember.
 
 ```bash
@@ -16,9 +16,10 @@ python run_pair.py --instance-file instance.json --state jax:state.py:build --pa
   --max-hours 8 --dir runs/candidate        # and the same line again after a stop
 ```
 
-Saving changes no number. A continued run draws the same chains with the same random keys, checks
-the same positions and stops at the same block as an unbroken one. The scorecards agree except for
-`wall_s` and `resumed_at`, which lists every stop.
+The checkpoint holds the sampler and check generators, chain histories, checks and elapsed time.
+For a deterministic state at a fixed sample budget, the same random keys reproduce the chains and
+check positions. Timings and forecasts can differ. Near a time limit, the stopping block can also
+differ. The scorecard lists each restart in `resumed_at`.
 
 - **Refused, with the difference named and nothing overwritten:** progress of another seed,
   sampler, budget, time limit, chunk size, instance, state file, parameter file, kernel, verifier
@@ -33,10 +34,19 @@ the same positions and stops at the same block as an unbroken one. The scorecard
   digits after a restart, and its chains can then part from those of the unbroken run. That is a
   valid run, but not the same one. A state that computes log psi from the configuration alone
   has no such difference.
-- **Without progress:** HEG, quantum dots, hydrogen, impurity models and MPS runs, spin
-  diagnostics and traces, early abort, guided burn, `--upstream`, and a score without `--out`,
-  which says so in its first lines. If the disk is full, the run goes on and the log says why it
-  can't be continued.
+- **Guided and hybrid spin runs** save after the first four guided sweeps, each further
+  chunk of up to 64, the 16 ordinary sweeps and each continuing production block. The
+  checkpoint includes the hybrid physical sampler, movement counts and both guide random streams.
+  A restart checks the guide file and compiled engine, every replica and the physical slots.
+  Keep the compiler, flags and guide fixed.
+- **Passive spin diagnostics and traces** continue from the same progress file, including prior
+  warnings, history and trace witnesses. The first report appears with the first checkpoint.
+  An existing trace must match the report and the replay. The diagnostics alone cannot restore
+  a run. Earlier revisions and warm-start screens cannot supply a checkpoint for this code.
+- **Without progress** are HEG, quantum dots, hydrogen, impurity models and MPS runs, spin
+  screens (early abort or custom starts), `--upstream`, and scores without `--out`. If a save
+  fails, the log says so and the measurement proceeds from memory. Keep progress files private.
+  Their checksum catches accidental damage. It cannot authenticate someone else's measurement.
 - **`--plain`** on `pair` or `score` turns this off.
 
 A host state (`python:`, `c:`, `julia:`) also receives integer configurations without a detour

@@ -387,6 +387,30 @@ def valid_hybrid(inst, card, meta):
     return card.get("production_protocol") == HYBRID and valid_guide_report(inst, card, meta, production=True)
 
 
+def valid_stops(inst, card):
+    """Reject impossible or reversed restart histories. A second kill can repeat the same boundary."""
+    stops = card.get("resumed_at")
+    if card.get("kind") == "mps" or inst["model"] not in CHECKPOINT_MODELS or not isinstance(stops, list):
+        return False
+    if not stops:
+        return True
+    total, steps = card.get("n_burn"), card.get("n_steps")
+    if type(total) is not int or type(steps) is not int:
+        return False
+    block = (SC.SPIN if SC.is_spin(inst) else SC.FERMION)["block"]
+    prev = (0, 0)
+    for row in stops:
+        if not isinstance(row, dict):
+            return False
+        burn, blocks = row.get("burn"), row.get("blocks")
+        if (type(burn) is not int or type(blocks) is not int or not 0 < burn <= total
+                or not 0 <= blocks * block < steps or (blocks and burn != total)
+                or (burn, blocks) < prev):
+            return False
+        prev = (burn, blocks)
+    return True
+
+
 def audit_card(inst, c, tag, *, digest=None):
     """Check the evidence from a single research measurement independently."""
     errors = []
@@ -452,11 +476,7 @@ def audit_card(inst, c, tag, *, digest=None):
                 and type(meta["spin_batch"]) is int and meta["spin_batch"] > 0,
                 "invalid spin batch settings")
     if "resumed_at" in c:
-        stops = c.get("resumed_at")
-        require(c.get("kind") != "mps" and inst["model"] in CHECKPOINT_MODELS
-                and isinstance(stops, list)
-                and all(isinstance(r, dict) and type(r.get("burn")) is int and type(r.get("blocks")) is int
-                        for r in stops), "invalid record of stops")
+        require(valid_stops(inst, c), "invalid record of stops")
     require(isinstance(c.get("state_hash"), str) and c.get("state_hash"), "missing state hash")
     require(type(c.get("seed")) is int and 0 <= c["seed"] < 2**32, "missing or invalid seed")
     require(c.get("qualified") is True and c.get("status") in ("pass", "warn"), "unqualified score")
