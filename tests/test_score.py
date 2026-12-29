@@ -159,10 +159,14 @@ def test_evaluate_with_kernel():
     inst = fake_hubbard_inst(3, 4, 3)
     model = nk.models.Slater2nd(system.hilbert, param_dtype=float)
     variables = model.init(jax.random.key(9), system.hilbert.all_states()[:1])
-    kern = lambda v, xs: SC.generic_local_energy(system, model, v, xs)
+    # Batch the toy submitted kernel. A chunk of 64 is for sparse spot checks
+    # and can exhaust the time cap before four complete blocks on a CPU.
+    kern = lambda v, xs: SC.generic_local_energy(system, model, v, xs, chunk=4096)
     card = SC.evaluate(inst, model, variables, seed=1, max_hours=0.05, kernel=kern, min_samples=8192,
-                       sigma_target=1e-3, system=system)
-    assert all(c["pass"] for c in card["kernel_checks"]) and len(card["kernel_checks"]) >= 2
+                       system=system)
+    assert not card.get("incomplete"), (card["stop"], card["n_samples"])
+    assert card["n_samples"] >= 8192 and np.isfinite(card["energy_per_site"])
+    assert all(c["pass"] for c in card["kernel_checks"]) and len(card["kernel_checks"]) >= 4
     assert card["repeat_check"]["pass"] and card["repeat_check"]["n"] > 0, card["repeat_check"]
     print(f"  evaluate with kernel: E/site {card['energy_per_site']:.5f} +- {card['sigma_per_site']:.1e}, "
           f"stop {card['stop']}, qualified {card['qualified']}")
