@@ -91,8 +91,8 @@ NetKet Hamiltonian, the spin sampler's exchange moves, the MPO and the exact dia
 built from it. Square and Hubbard systems are unchanged bit for bit.
 
 MPS route (`mps-score`): the new spin lattices, TFIsing and t-J are built as MPOs (checked against NetKet's operators
-in `tests/test_mps.py`). Hydrogen (an MPO of the full two-electron Hamiltonian has bond dimension of order n_orb^2) and
-the impurity models (spin-dependent complex hybridisation, Kanamori terms) are refused with that reason.
+in `tests/test_mps.py`). Hydrogen in a Gaussian basis is contracted without an MPO (`mps_chem.py`, below). The impurity
+models (spin-dependent complex hybridisation, Kanamori terms) are refused with that reason.
 
 Gates of the new models (the statistics are unchanged):
 - Hamiltonian identity: every new lattice or model reproduces QMBL's exact rows (1e-8 relative, or half a unit of the
@@ -355,6 +355,20 @@ States that conserve particle number or S^z are contracted by blocks (`qrec_veri
 charges are read from the exact zeros of the tensors and of the verifier's own MPO, never from a label in the
 file, so only products with an exact zero are left out. A state without charges takes the dense route. The size
 gate judges the route that is taken. `tests/test_mps_blocks.py` compares both routes.
+
+### Hydrogen in a Gaussian basis
+
+An MPO of the full two-electron Hamiltonian has a bond dimension of order n_orb^2, so `mps_chem.py` sums
+`<psi|H|psi>` by parts instead: the chain is cut in the middle, and the terms with 4, 3, 2, 1 and 0 operators left of
+the cut are contracted from the reduced matrices of c, c c and c+ c and of the sums of three operators that end on one
+operator across the cut. The cost is about 5 n^3 chi^3 / 3 operations before the particle numbers divide it, the memory
+n^2 chi^2 / 2. Checks: `tests/test_mps.py` compares it with the sum over all orbital quadruples on random states, at
+every cut, and with NetKet's operator; on the scorecard, a second cut and perfect samples with NetKet's local energies.
+
+A state may bring its own orbitals (`chem.attach_orbitals`), m <= 128 orthonormal combinations of the basis functions.
+With P the projector on Fock states of these orbitals, psi = P psi and <psi|H|psi> = <psi|P H P|psi>, and P H P is the
+same Hamiltonian with the integrals over the m orbitals: the energy is exact for the instance's full basis. That is
+what opens the instances above 128 orbitals.
 
 ## Decision
 

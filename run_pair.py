@@ -93,6 +93,7 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     p.add_argument("--params")
     p.add_argument("--configs", help="FP64 reference x and logpsi for logpsi-check")
     p.add_argument("--kernel")
+    p.add_argument("--orbitals", help="research hydrogen in a basis: .npz with the orbitals the sampled state is written in")
     p.add_argument("--chunk-size", type=int)
     p.add_argument("--spin-diagnostics", action="store_true",
                    help="observe both research spin samplers without early stopping (on unless --plain)")
@@ -162,12 +163,14 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         p.error("--heg-workers requires a research HEG pair and a positive count")
     if a.heg_residuals and (upstream or inst["model"] not in R.I.HEG_MODELS):
         p.error("--heg-residuals requires a research HEG pair")
+    if a.orbitals and (upstream or a.mps or inst["model"] not in ("Hchain", "Hsheet")):
+        p.error("--orbitals requires a research pair of a sampled hydrogen state in a Gaussian basis")
     if not (upstream or a.mps):
         R.automatic(inst, a)
         a.spin_diagnostics |= R.SC.is_spin(inst) and not a.plain
     common = ["--instance-file", a.instance_file]
     inputs = ["--mps", a.mps] if a.mps else ["--state", a.state]
-    for key in ("params", "kernel", "chunk_size", "host_chunk"):
+    for key in ("params", "kernel", "orbitals", "chunk_size", "host_chunk"):
         val = getattr(a, key)
         if val is not None:
             inputs.extend(["--" + key.replace("_", "-"), str(val)])

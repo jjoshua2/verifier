@@ -88,6 +88,20 @@ python -m pytest -q tests/test_resume.py                   # small runs for both
 QMBL_FULL_PAIR=1 python -m pytest -q tests/test_resume.py  # and a full pair killed twice
 ```
 
+## Hydrogen above 128 orbitals
+
+`mps-score` and `run_pair.py --mps` now take matrix product states for hydrogen in a Gaussian basis, of any size.
+The energy is exact: the chain of orbitals is cut in the middle and the two-electron sum is contracted by parts
+(`qrec_verify/mps_chem.py`), so there is no sampling error. A state may live in at most 128 orthonormal orbitals of its
+own out of a larger basis: the file's dataset `orbitals`, or `--orbitals FILE.npz` for a sampled state. All other
+orbitals are empty, so the energy is an upper bound for the whole basis. Nothing has to be switched on: the verifier
+picks this route from the instance and the file, and says so when a file doesn't fit it. Determinants (`det:`) are scored
+as before. [MPS_FORMAT.md](MPS_FORMAT.md) has the file format and `adapters/mps_block2.py` writes it from block2.
+
+A second sum with the chain cut elsewhere must agree to 1e-9. The sampling check with NetKet's operator runs up to 80
+orbitals and is skipped with a warning above. Both scores of a pair contract the same sum, so a pair checks the
+contraction and not a second method. There is no variance on these rows.
+
 ## Research-stable 2.9.1
 
 On a new pair with a deterministic, row-independent C spin state,

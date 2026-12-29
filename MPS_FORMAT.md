@@ -11,12 +11,13 @@ reads the tensors, builds the instance's Hamiltonian itself and contracts the en
 |---|---|---|
 | `/` attribute `format` | string | `"qmbl-mps"` |
 | `/` attribute `format_version` | integer | `1` |
-| `/` attribute `local_basis` | string | `"spin-half"` (J1-J2, Heisenberg) or `"electron"` (Hubbard, t-J, Impurity) |
+| `/` attribute `local_basis` | string | `"spin-half"` (J1-J2, Heisenberg) or `"electron"` (Hubbard, t-J, Impurity, hydrogen in a Gaussian basis) |
 | `/` attribute `n_sites` | integer | N, the number of lattice sites |
 | `/` attribute `instance_id` | string, optional | the QMBL instance, e.g. `"Hubbard/square_16_P_4_8"`; checked when present |
 | `/` attribute `energy` | float, optional | the energy of these tensors as the producing code computes it, total, in QMBL's units (below); checked when present |
 | `/` attribute `producer` | string, optional | code and version |
 | `/site_order` | int64, shape (N,) | `site_order[k]` = the QMBL site of chain position k |
+| `/orbitals` | float64, shape (n_ao, N), optional | hydrogen in a Gaussian basis only: the state's own orbitals, column i = orbital i (below) |
 | `/tensors/0` ... `/tensors/{N-1}` | float64 or complex128, shape (chi_l, d, chi_r) | the tensor of chain position k |
 | `/quantum_numbers/...` | anything, optional | ignored by the verifier |
 
@@ -75,6 +76,32 @@ The Hubbard Hamiltonian is the verifier's (`qrec_verify/hamiltonians.py`):
 `H = - sum_s sum_bonds t_b s_b (c+_i c_j + h.c.) + U sum_i n_i,up n_i,dn + V1 sum_<ij> n_i n_j + V2 sum_<<ij>> n_i n_j`,
 t_b = t1 on nearest and t2 on next-nearest bonds, s_b = -1 on a bond that wraps an antiperiodic axis.
 
+## Hydrogen in a Gaussian basis
+
+`Hchain` and `Hsheet` instances with a basis set (not `none`) take the `electron` basis; N is the number of
+orbitals, not of atoms, at most 128. `site_order[k]` is the orbital at chain position k:
+
+- without `/orbitals`: the verifier's Loewdin orbitals (`qrec_verify/chem.py`: S^-1/2 of pyscf's atomic orbitals in
+  pyscf's order); N must be the size of the basis;
+- with `/orbitals`: column i holds the coefficients of orbital i in pyscf's atomic orbitals (`mol.ao_labels()`,
+  `cart=False`), N of them, at most as many as the basis has. Any orthonormal set: natural orbitals, localised ones,
+  all of a small basis or a part of a large one. This is how a state of a basis with more than 128 orbitals is
+  submitted.
+
+A state in N orthonormal orbitals, with all others empty, is a state of the instance's own Hilbert space. Its energy
+is therefore an upper bound to the instance's ground state whatever the orbitals are; a poor choice only costs energy.
+The verifier computes all integrals itself from the orbitals. It refuses orbitals that are not orthonormal to 1e-6
+(what is below that it removes) and ones built on nearly dependent combinations of the basis (a singular value of the
+coefficients above 1000), where rounding in the integrals would show.
+
+Every bond state must have definite (N_up, N_dn), i.e. the tensors have exact zeros elsewhere: DMRG with both
+particle numbers conserved gives this. A state from an SU(2) code must be expanded to that form first.
+`adapters/mps_block2.py` writes the file from block2 with SU(2) or SZ symmetry.
+
+    H = E_nuc + sum_{pq,s} h_pq c+_ps c_qs + 1/2 sum_{pqrs,s,t} (pq|rs) c+_ps c+_rt c_st c_qs
+
+`energy` is the total in hartree with the nuclear repulsion.
+
 ## Units of the stated energy
 
 `energy` is a total, in QMBL's convention: spins in Pauli units (4 x the S.S total; QMBL's per-site
@@ -92,6 +119,11 @@ operators, multiply its energy by 4.
 | stated energy | the file's `energy` against the verifier's | relative difference > 1e-8 (warn if no energy is stated) |
 | sampling | perfect samples from the MPS, local energies with the verifier's NetKet Hamiltonian, which uses its own fermion ordering; mean against the exact energy | \|z\| > 4 (skipped with a warning above `max_gb_sampling`) |
 | variance | `<H^2> - <H>^2 >= 0`, computed where `chi^2 D^2` fits in memory | negative |
+
+For hydrogen `sector` holds exactly or the file is refused; there is no `variance`; and one gate is added:
+`second cut`, the energy summed with the chain divided at another place (N/3 instead of N/2), which moves terms
+between all parts of the sum, must agree to 1e-9 relative. `sampling` runs up to 80 orbitals and about 6 x 10^5
+connected configurations per sample and is skipped with a warning above.
 
 A wrong site order, local basis or fermion convention cannot produce a too-low energy: the verifier
 evaluates whatever state the file describes with the correct Hamiltonian, which is always an upper

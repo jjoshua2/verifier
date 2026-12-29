@@ -61,6 +61,7 @@ first verified entry sets the target and takes the mark; combine leaves that to 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import pathlib
@@ -251,6 +252,9 @@ def main(argv=None):
         p.add_argument("--seed", type=int, default=None)
         p.add_argument("--out", default=None)
         p.add_argument("--kernel", default=None, help="file.py:factory(model, instance) -> fn(variables, x) -> e_loc")
+        p.add_argument("--orbitals", default=None,
+                       help="hydrogen in a Gaussian basis: .npz with `orbitals` (n_ao, m), the orthonormal orbitals "
+                            "the state is written in (at most 128; default: the Loewdin orbitals of the whole basis)")
         p.add_argument("--max-hours", type=float, default=SC.MAX_HOURS_DEFAULT)
         p.add_argument("--chunk-size", type=int, default=None)
         p.add_argument("--progress", default=None,
@@ -452,6 +456,17 @@ def main(argv=None):
     if a.cmd == "fermi-sea":
         print(SC.to_json(SC.fermi_sea_reference(inst)))
         return 0
+
+    orbitals_sha = None
+    if getattr(a, "orbitals", None):
+        from qrec_verify import chem
+        if a.cmd == "ed-gate":
+            ap.error("--orbitals is for the instance itself; ed-gate runs on a smaller system")
+        try:
+            inst = chem.attach_orbitals(inst, chem.load_orbitals(a.orbitals))
+        except (ValueError, OSError) as exc:
+            ap.error(str(exc))
+        orbitals_sha = hashlib.sha256(pathlib.Path(a.orbitals).read_bytes()).hexdigest()
 
     # (v1.12) What the child that runs the state may read but never change: the score's directory, the instance file
     # and the configurations (the state's own files are added by load_state).
@@ -675,6 +690,8 @@ def main(argv=None):
     card["isolation"] = st.info
     if checkpoint is not None:
         card["resumed_at"] = checkpoint.resumed_at
+    if orbitals_sha is not None:
+        card["orbitals"] = {"file": a.orbitals, "sha256": orbitals_sha, "n": chem.n_orbitals(inst)}
     if st.host is not None:
         card["host_calls"] = {"calls": st.host.n_calls, "configurations": st.host.n_configs}
     out = SC.to_json(card)

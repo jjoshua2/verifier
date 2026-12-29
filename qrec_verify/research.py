@@ -86,6 +86,8 @@ def provenance(inst, args):
         return dict(meta, checkpoint_sha256=file_digest(args.mps))
     if getattr(args, "heg_workers", None) is not None:
         meta["heg_workers"] = args.heg_workers
+    if getattr(args, "orbitals", None):
+        meta["orbitals_sha256"] = file_digest(args.orbitals)
     if getattr(args, "spin_guide", None) is not None:
         meta["spin_guide_sha256"] = file_digest(args.spin_guide)
     if getattr(args, "spin_hybrid", False):
