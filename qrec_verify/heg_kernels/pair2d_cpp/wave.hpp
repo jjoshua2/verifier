@@ -168,7 +168,19 @@ struct Wave {
     const Re L = N.L, Lc = L / 2, rs = N.rs, Fc[2] = {Re(2.4) / std::sqrt(rs), Re(1.5) / std::sqrt(rs)}, ga[2] = {rs / 3, rs};
     const Re *p = N.p.data();
     const int As = N.As, Av = N.Av, At = N.At, Mv = N.Mv, Mt = N.Mt, Mx = N.Mx, H = N.H, G = N.gi.size();
-    V U{};
+    V U{}, low{};
+    // Keep roundoff when summing thousands of terms. Constrain reassociation
+    // of these three additions even with the engine's -ffast-math.
+    auto accumulate = [&](V term) {
+      V y = term + low;
+      asm("" : "+v"(y));
+      V next = U + y;
+      asm("" : "+v"(next));
+      V used = next - U;
+      asm("" : "+v"(used));
+      low = y - used;
+      U = next;
+    };
     std::fill(S.begin(), S.end(), V{}), std::fill(e.begin(), e.end(), V{});
     for (int k = 0; k < G; k++) { // long waves of the density and of the spin density
       V *c = &C[k * n], *s = &Sn[k * n], a{}, b{}, az{}, bz{};
@@ -182,8 +194,8 @@ struct Wave {
       rc[k] = a, rs_[k] = b, rz[k] = az, rw[k] = bz;
       int q = N.gi[k];
       Re w = p[N.pwb + q] / n, wz = N.spin ? p[N.swb + q] / n : 0;
-      U += p[N.pw + q] / n * (a * a + b * b);
-      if (N.spin) U += p[N.sw + q] / n * (az * az + bz * bz);
+      accumulate(p[N.pw + q] / n * (a * a + b * b));
+      if (N.spin) accumulate(p[N.sw + q] / n * (az * az + bz * bz));
       for (int i = 0; i < n; i++) {
         V v = w * (s[i] * a - c[i] * b) + (i < m[0] ? wz : -wz) * (s[i] * az - c[i] * bz);
         e[2 * i] += v * Gx, e[2 * i + 1] += v * Gy;
@@ -200,7 +212,7 @@ struct Wave {
           dx -= L * Round(dx / L), dy -= L * Round(dy / L);
           V r2 = dx * dx + dy * dy, r = Sqrt(r2), a = dx * dx - dy * dy, b = 2 * dx * dy;
           R.at(r2, r, Lc), R.values(B);
-          if (!l) U -= ga[c] * Fc[c] * R.c0 * Exp(-r / Fc[c]);
+          if (!l) accumulate(-ga[c] * Fc[c] * R.c0 * Exp(-r / Fc[c]));
           V *u = si + c * 5 * K, *v = sums(l, j) + c * 5 * K;
           for (int k = 0; k < K; k++) {
             V t = B[k], tx = t * dx, ty = t * dy, ta = t * a, tb = t * b;
@@ -218,7 +230,7 @@ struct Wave {
           for (int k = 0; k < K; k++) {
             int ck = c * K + k;
             V s0 = s[c * 5 * K + k], s1 = s[c * 5 * K + K + k], s2 = s[c * 5 * K + 2 * K + k], s3 = s[c * 5 * K + 3 * K + k], s4 = s[c * 5 * K + 4 * K + k];
-            U += .5f * p[q.u + ck] * s0, ex += p[q.eta + ck] * s1, ey += p[q.eta + ck] * s2;
+            accumulate(.5f * p[q.u + ck] * s0), ex += p[q.eta + ck] * s1, ey += p[q.eta + ck] * s2;
             for (int a = 0; a < As; a++) zz[a] += p[q.ws + ck * As + a] * s0;
             for (int a = 0; a < Av; a++) vx[a] += p[q.wv + ck * Av + a] * s1, vy[a] += p[q.wv + ck * Av + a] * s2;
             for (int a = 0; a < At; a++) ta[a] += p[q.wt + ck * At + a] * s3, tb[a] += p[q.wt + ck * At + a] * s4;
@@ -231,7 +243,7 @@ struct Wave {
           zz[As + Mv + Mt + a] = dot(q.X3 + a * At, ta, At) * (ax * bx - ay * by) + dot(q.X3 + a * At, tb, At) * (ax * by + ay * bx);
         }
         if (l) std::copy(hh - n * H, hh - n * H + H, zz + As + Mv + Mt + Mx);
-        for (int a = 0; a < H; a++) hh[a] = Tanh(dot(q.W + a * q.nin, zz, q.nin) + p[q.b + a]), U += p[q.uh + a] * hh[a];
+        for (int a = 0; a < H; a++) hh[a] = Tanh(dot(q.W + a * q.nin, zz, q.nin) + p[q.b + a]), accumulate(p[q.uh + a] * hh[a]);
         for (int a = 0; a < Av; a++) {
           gg[a] = dot(q.cv + a * H, hh, H), a1[a] = dot(q.ct + a * At, ta, At), a2[a] = dot(q.ct + a * At, tb, At);
           ex += (gg[a] + a1[a]) * vx[a] + a2[a] * vy[a], ey += (gg[a] - a1[a]) * vy[a] + a2[a] * vx[a];

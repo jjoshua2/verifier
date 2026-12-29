@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Entry points of the kernel for the 2D iterated-backflow state form, see wave.hpp. Called from ../pair2d.py. Prepared by an AI system.
 // This folder comes from research/heg2d-ladder/claude-pair-motion/train of jjoshua2/open-problems, 6d7eb07f0cf95efee78fc71d1397a9fcdfdde990:
-// wave.hpp, energy.hpp and bracket.hpp are unchanged, this file lost the trainer's sampler and the crystals.
+// energy.hpp and bracket.hpp are unchanged, wave.hpp has the compensated sum of audit/heg-reference/compensated.patch (research-index of
+// that repository, by Codex), and this file lost the trainer's sampler and the crystals.
 #include <immintrin.h>
 #include <omp.h>
 #include <cstdint>

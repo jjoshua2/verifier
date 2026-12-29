@@ -51,6 +51,10 @@ A pair gets `accelerated_pair`. It is never `verified` or `claim_ready`, and it 
 mixed with a standard card. The two runs share the energy code, so they check the
 sampling and not that code. The comparison above does that.
 
+The second measurement ordinarily takes finite differences of psi. With a kernel both
+runs record its forward Laplacian. Finite differences of the packaged state are still taken
+on the 256 samples of `kinetic_paths`.
+
 The kernels need g++ and a CPU with AVX-512, and `capped3d` links the OpenBLAS in
 numpy's wheel. They are compiled in a private temporary directory at every start (4 and
 8 seconds). `--heg-workers` and `--heg-burnin-refresh` are refused beside them.

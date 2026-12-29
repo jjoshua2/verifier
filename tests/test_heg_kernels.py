@@ -119,6 +119,25 @@ def test_kernel_equals_the_packaged_state(form, tmp_path):
     assert check.amplitudes(x) and check.energies(x, 16) and check.report()["pass"]
 
 
+@needs_kernel
+@pytest.mark.parametrize("form", ["capped3d-both-spins", "pair2d-backflow", "pair2d-everything"])
+def test_displaced_amplitudes_give_the_kinetic_energy(form):
+    """-lap(psi) / 2 psi from the kernel's own signed amplitudes at displaced electrons, without its forward Laplacian."""
+    model, nu, nd, make = FORMS[form]
+    k = HK.select(instance(model, nu, nd, 10), make(nu, nd))
+    d = k.cell.n * k.cell.dim
+    x = (np.random.default_rng(3).uniform(size=(40, k.cell.n, k.cell.dim)) @ k.cell.A).reshape(40, -1)
+    x = x[np.argsort(k.logpsi(x)[1])[20:]]
+    h, (s0, l0) = 10 * C.fd_step(k.cell), k.logpsi(x)
+
+    def lap(h):
+        y = x[:, None] + h * np.concatenate([np.eye(d), -np.eye(d)])
+        s, la = k.logpsi(y.reshape(-1, d))
+        return (s.reshape(20, -1) * s0[:, None] * np.exp(la.reshape(20, -1) - l0[:, None]) - 1).sum(1) / h ** 2
+    kinetic = -(4 * lap(h) - lap(2 * h)) / 6
+    np.testing.assert_allclose(np.median(np.abs(kinetic - k.energy(x)[1])), 0, atol=1e-6)
+
+
 @pytest.mark.parametrize("moves", ["all", "one"])
 def test_draws_are_the_samplers_own(moves):
     import jax
