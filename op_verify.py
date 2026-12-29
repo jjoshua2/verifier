@@ -289,6 +289,8 @@ def main(argv=None):
             p.add_argument("--atol", type=float, default=1e-7)
             p.add_argument("--rtol", type=float, default=1e-7)
             p.add_argument("--allow-global-phase", action="store_true")
+            p.add_argument("--heg-fd-screen", action="store_true",
+                           help="HEG fixtures only: screen kinetic via fourth-order differences without using AD")
         if name in ("logpsi-check", "compare-evaluators"):
             p.add_argument("--configs", required=True)
     p = sub.add_parser("mps-score", help="exact energy of an MPS file (MPS_FORMAT.md)")
@@ -459,7 +461,8 @@ def main(argv=None):
         st = load(inst)
         try:
             result = compare.replay(inst, st, a.configs, atol=a.atol, rtol=a.rtol,
-                                    phase_offset=a.allow_global_phase, chunk=a.chunk_size or 16)
+                                    phase_offset=a.allow_global_phase, chunk=a.chunk_size or 16,
+                                    heg_fd_screen=a.heg_fd_screen)
         except ValueError as exc:
             ap.error(str(exc))
         finally:
@@ -588,6 +591,9 @@ def main(argv=None):
         out = SC.to_json(card)
         if a.out:
             pathlib.Path(a.out).write_text(out)
+        if card.get("incomplete"):
+            print(f"[score] {card['stop']} after {card['n_samples']} samples, no estimate", flush=True)
+            return 3
         print(f"[score] E/{'electron' if inst['model'] in I.HEG_MODELS else 'atom'} {card['energy_per_site']:.8f} "
               f"+- {card['sigma_per_site']:.2g} Ha, "
               f"status {card['status']}, qualified {card['qualified']}")

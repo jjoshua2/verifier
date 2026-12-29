@@ -513,6 +513,18 @@ def _spread(blocks: list, per_chain: int = COMPRESSION["per_chain"]) -> np.ndarr
     return keep
 
 
+def _compression_columns(n_chains, block, min_samples, per_chain=COMPRESSION["per_chain"]):
+    """Absolute steps retained by _spread over the quarter-block slices of a full run."""
+    # Successful HEG runs always complete an integral number of blocks.
+    # Timed-out runs never enter a gate with an incomplete buffer.
+    blocks = (min_samples + n_chains * block - 1) // (n_chains * block)
+    stride = max(block // 4, 1)
+    count = len(range(0, block, stride))
+    total = blocks * count
+    idx = np.unique(np.linspace(0, total - 1, min(per_chain, total)).astype(int))
+    return (idx // count) * block + (idx % count) * stride
+
+
 def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cell | None = None,
                      centre: np.ndarray | None = None, seed: int = 0, what: str = "", **kw) -> dict:
     """The samples carry the weight of |psi|^2 (v1.13).
@@ -651,6 +663,42 @@ def _uniform_refresh(key, x, la, A, n, dim, logabs):
     return jnp.where(acc[:, None], y, x), jnp.where(acc, lb, la), acc
 
 
+def _energy_batches(xs, eloc, chunk, workers, expired):
+    """Return ordered, bounded batches or a stop reason and actual evaluated row count."""
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import nullcontext
+    import jax
+
+    def evaluate_chunk(x):
+        return jax.device_get(eloc(x))
+
+    # Synchronize at each CPU window. A full 4096-row block can take hours.
+    # Keep the existing accelerator pipeline of at most eight chunks.
+    parallel = workers > 1
+    width = min(workers if parallel or jax.default_backend() == "cpu" else 8,
+                (len(xs) + chunk - 1) // chunk)
+    out = []
+    rows = 0
+    with (ThreadPoolExecutor(max_workers=width) if parallel else nullcontext()) as pool:
+        for start in range(0, len(xs), width * chunk):
+            if expired():
+                return None, "time", rows
+            group = (xs[i:i+chunk] for i in range(start, min(start+width*chunk, len(xs)), chunk))
+            if parallel:
+                results = list(pool.map(evaluate_chunk, group))
+            else:
+                results = jax.device_get([eloc(x) for x in group])
+            rows += min(len(xs) - start, width * chunk)
+            for vals in results:
+                for key, vector in zip(("energy", "t_lap", "t_grad"), vals, strict=True):
+                    if not np.isfinite(vector).all():
+                        return None, "nonfinite_" + key, rows
+            if expired():
+                return None, "time", rows
+            out.extend(results)
+    return tuple(np.concatenate([o[j] for o in out]) for j in range(3)), None, rows
+
+
 def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: int, thin: int,
             block: int, min_samples: int, max_seconds: float, chunk: int = 64,
             method: str = "fwdlap", target_acc: float = 0.5, log: Callable = print, moves: str = "all",
@@ -701,6 +749,21 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
     step = (0.3 if moves == "all" else 1.0) * float(np.mean(np.linalg.norm(cell.A, axis=1))) / n ** (1.0 / dim)
     t0 = time.perf_counter()
     done = refresh_attempted = refresh_accepted = 0
+    completed = 0
+
+    def expired():
+        return time.perf_counter() - t0 > max_seconds
+
+    def incomplete(reason, stage, partial=0):
+        # No estimated energy from a timed-out prefix, even with earlier complete blocks.
+        log(f"[heg] {reason} during {stage}, {completed} complete draws, "
+            f"{partial} energy rows evaluated in the unfinished block")
+        return dict(incomplete=True, stop=reason, failed_stage=stage, n_samples=completed,
+                    partial_energy_rows=partial, n_chains=n_chains, n_steps=completed // n_chains,
+                    n_burn=done, step=step, thin=thin, block=block, seed=seed,
+                    burnin_refresh_attempted=refresh_attempted, burnin_refresh_accepted=refresh_accepted,
+                    wall_s=time.perf_counter() - t0)
+
     while done < burn_moves(cell, step, n_burn, burn_paths):      # step tuned during burn-in only
         if refresh_burnin and done:
             # At least one Gaussian block follows every redraw; its acceptance
@@ -713,38 +776,12 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         x, la, acc = run(k, x, la, step, 50)
         step *= float(np.exp(np.mean(np.asarray(acc)) - target_acc))
         done += 50
-        if time.perf_counter() - t0 > max_seconds:
-            break  # as on lattices, retain a diagnostic block and mark the run unqualified
+        if expired():
+            return incomplete("time", "burn")
     log(f"[heg] burn-in {done} moves, step {step:.4g} bohr, {time.perf_counter() - t0:.1f} s")
 
     if refresh_burnin:
         log(f"[heg] burn-in uniform proposals accepted {refresh_accepted}/{refresh_attempted}")
-
-    def eval_e(xs):
-        # Dispatch a small window before synchronizing. This keeps the
-        # requested chunk size even on memory-limited accelerators and
-        # transfers only the three output vectors per call.
-        out = []
-        if heg_workers > 1:
-            # Use the same executable, with identical shapes even for a
-            # final short chunk. Collect in submission order. All scoring
-            # and checks stay on the main thread. Bound in-flight batches.
-            from concurrent.futures import ThreadPoolExecutor
-
-            def evaluate_chunk(x):
-                return jax.device_get(eloc(x))
-
-            width = min(heg_workers, (len(xs)+chunk-1)//chunk)
-            with ThreadPoolExecutor(max_workers=width) as pool:
-                for start in range(0, len(xs), width*chunk):
-                    group = (xs[i:i+chunk] for i in range(start, min(start+width*chunk, len(xs)), chunk))
-                    out.extend(pool.map(evaluate_chunk, group))
-            return tuple(np.concatenate([o[j] for o in out]) for j in range(3))
-        window = 8 * chunk
-        for start in range(0, len(xs), window):
-            pending = [eloc(xs[i:i + chunk]) for i in range(start, min(start + window, len(xs)), chunk)]
-            out.extend(jax.device_get(pending))
-        return tuple(np.concatenate([o[j] for o in out]) for j in range(3))
 
     # Repeat check (v1.11): log|psi| of samples the sampler accepted, asked again together with samples of
     # earlier blocks, must equal the value the sampler used (score.py's REPEAT_CHECK).
@@ -755,12 +792,15 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
     rep_n, rep_worst = 0, 0.0
 
     e_blocks, tl_blocks, tg_blocks, l_blocks, m_blocks = [], [], [], [], []
-    comp = []                                   # samples for the compression gate (v1.13)
+    cols = _compression_columns(n_chains, block, min_samples)
+    comp = np.empty((n_chains, len(cols), n*dim), dtype=x.dtype)
     prev = np.asarray(x)
     stop = "budget"
-    while sum(b.shape[1] for b in e_blocks) * n_chains < min_samples:
+    while completed < min_samples:
         xs, ls = [], []
         for _ in range(block):
+            if expired():
+                return incomplete("time", "sampling")
             key, k = jax.random.split(key)
             x, la, _ = run(k, x, la, step, thin)
             xs.append(x)
@@ -769,6 +809,9 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         # stream, moves, acceptance decisions and configuration order.
         xs, ls = jax.device_get((xs, ls))
         xs = np.stack(xs, 1)                                   # (chains, block, n * dim)
+        ls = np.stack(ls, 1)
+        if not np.isfinite(xs).all() or not np.isfinite(ls).all():
+            return incomplete("nonfinite_sample", "sampling")
         moved = np.empty((n_chains, block), dtype=bool)
         moved[:, 0] = np.any(xs[:, 0] != prev, axis=-1)
         moved[:, 1:] = np.any(xs[:, 1:] != xs[:, :-1], axis=-1)
@@ -776,14 +819,19 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         m_blocks.extend(moved[:, i:i + q].mean(1) for i in range(0, block, q))
         # Views would keep each full position block alive until scoring.
         prev = xs[:, -1].copy()
-        comp.append(xs[:, ::q].copy())
-        e, tl, tg = eval_e(xs.reshape(-1, n * dim))
+        first = completed // n_chains
+        lo, hi = np.searchsorted(cols, [first, first + block])
+        for dest in range(lo, hi):
+            comp[:, dest] = xs[:, cols[dest] - first]
+        energies, reason, rows = _energy_batches(xs.reshape(-1, n * dim), eloc, chunk, heg_workers, expired)
+        if reason:
+            return incomplete(reason, "local_energy", rows)
+        e, tl, tg = energies
         e_blocks.append(e.reshape(n_chains, block))
         if band_probe is not None:
             band_probe.add(xs, e_blocks[-1])
         tl_blocks.append(tl.reshape(n_chains, block))
         tg_blocks.append(tg.reshape(n_chains, block))
-        ls = np.stack(ls, 1)
         l_blocks.append(ls)
         pick = rng.choice(n_chains * block, size=min(REPEAT_CHECK["n_block"], n_chains * block), replace=False)
         new_x, new_l = xs.reshape(-1, n * dim)[pick], ls.reshape(-1)[pick]
@@ -796,25 +844,26 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         rep_l = np.concatenate([rep_l, new_l])[-REPEAT_CHECK["keep"]:]
         if not rep_worst <= REPEAT_CHECK["tol"]:
             log(f"[heg] repeat check: log|psi| of a sample changed by {rep_worst:.2e}")
-            stop = "state_not_repeatable"
-            break
+            return incomplete("state_not_repeatable", "repeat", rows)
+        completed += n_chains * block
         from . import progress
-        progress.report(sum(b.shape[1] for b in e_blocks) * n_chains, min_samples, time.perf_counter() - t0)
-        if time.perf_counter() - t0 > max_seconds:
-            stop = "time"
-            break
+        progress.report(completed, min_samples, time.perf_counter() - t0)
+        if expired():
+            return incomplete("time", "block")
     e = np.concatenate(e_blocks, 1)
-    return {"e_loc": np.real(e), "t_lap": np.concatenate(tl_blocks, 1), "t_grad": np.concatenate(tg_blocks, 1),
+    tl = np.concatenate(tl_blocks, 1)
+    la = np.concatenate(l_blocks, 1)
+    return {"e_loc": np.real(e), "t_lap": tl, "t_grad": np.concatenate(tg_blocks, 1),
             "repeat_check": {"n": rep_n, "max_diff": rep_worst, "tol": REPEAT_CHECK["tol"],
                              "pass": bool(rep_worst <= REPEAT_CHECK["tol"])},
-            "logabs": np.concatenate(l_blocks, 1), "acc": np.stack(m_blocks, 1),
+            "logabs": la, "acc": np.stack(m_blocks, 1),
             "imag_max": float(np.max(np.abs(np.imag(e)))), "wall_s": time.perf_counter() - t0,
             "step": step, "stop": stop, "seed": seed, "n_burn": done, "thin": thin, "block": block,
             "burnin_refresh_attempted": refresh_attempted, "burnin_refresh_accepted": refresh_accepted,
-            "gate_samples": prev[: min(16, n_chains)], "compression_samples": _spread(comp),
-            "compression_t_lap": _spread([b[:, ::q, None] for b in tl_blocks]),
-            "compression_logabs": _spread([b[:, ::q, None] for b in l_blocks]),
-            "compression_e": _spread([b.real[:, ::q, None] for b in e_blocks]),
+            "gate_samples": prev[: min(16, n_chains)], "compression_samples": comp,
+            "compression_t_lap": np.take(tl, cols, axis=1)[:, :, None],
+            "compression_logabs": np.take(la, cols, axis=1)[:, :, None],
+            "compression_e": np.take(e.real, cols, axis=1)[:, :, None],
             "ewald": ewald, "logpsi": lp, "energy_fn": eloc,
             "device": str(jax.devices()[0]), "jax": jax.__version__}
 
@@ -852,6 +901,13 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                   method=method, target_acc=cfg["target_acc"], log=log, moves=moves, chunk=chunk,
                   burn_paths=cfg["burn_paths"], refresh_burnin=refresh_burnin, band_probe=band_probe,
                   heg_workers=cfg.get("heg_workers", 1))
+    if ser.get("incomplete"):
+        return dict(ser, instance_id=inst["instance_id"], state_hash=Me.state_hash(variables),
+                    variant="second" if second else "first", moves=moves, budget_samples=budget,
+                    gates=[dict(name=ser["stop"], status="fail", detail=ser["failed_stage"])],
+                    energy_total=None, energy_per_site=None, sigma_total=None, sigma_per_site=None,
+                    __METRIC__=None, qualified=False, status="fail",
+                    **({"heg_workers": cfg["heg_workers"]} if "heg_workers" in cfg else {}))
     from .molecule import KINETIC_PATHS_SAMPLES, kinetic_estimators_gate, kinetic_paths, paths_methods
     card = Me.scorecard(inst, ser, state_id=state_id or Me.state_hash(variables), sampler_desc=desc)
     captured = {}
