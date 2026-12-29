@@ -77,7 +77,7 @@ def main(argv=None, *, scorer=HERE, upstream=False):
                    help="also retain the spin energy series and two configurations per block on each score")
     p.add_argument("--spin-guide", help="NPZ pairing matrix for corrected determinant-guided burn on both samplers")
     p.add_argument("--spin-hybrid", action="store_true",
-                   help="with --spin-guide, use corrected PT plus full physical sweeps on the first score")
+                   help="with --spin-guide, use corrected PT, four physical guide refreshes and a full exchange sweep on the first score")
     p.add_argument("--spin-compact", action="store_true",
                    help="pack zero-weight spin padding on the second sampler only")
     p.add_argument("--spin-batch", type=int,

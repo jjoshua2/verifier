@@ -12,7 +12,8 @@ import numpy as np
 
 # Ordinary NetKet sweeps in addition to the entire guided budget.
 EXTRA = 16
-HYBRID = "pt-full-physical-v1"
+HYBRID = "pt-full-physical-v2"
+PHYSICAL_REFRESH = 4
 SOURCE = Path(__file__).with_name("guide.cpp")
 
 
@@ -108,17 +109,17 @@ class GuidedBurn:
             raise ValueError("invalid full-state log amplitude during guided exchange")
         return 2. * lp.real
 
-    def step(self):
-        b = self.beta.reshape(-1)
-        w = self.report
+    def _moves(self, x, lp, b, moves, changes, w):
+        """Corrected determinant path and direct exchange at fixed temperatures."""
+        k = len(x)
         for mode in (0, -1):
-            seeds = self.rng.bit_generator.random_raw(self.k)
-            y, stats = propose(self.engine, self.edges, self.f, self.x, b, seeds, mode)
+            seeds = self.rng.bit_generator.random_raw(k)
+            y, stats = propose(self.engine, self.edges, self.f, x, b, seeds, mode)
             if mode == 0:
                 # Check an entire randomly selected proposal path in every sweep.
-                i = self.probes.integers(self.k)
+                i = self.probes.integers(k)
                 sl = slice(i, i+1)
-                yr, sr = propose(self.engine, self.edges, self.f, self.x[sl], b[sl], seeds[sl], 1)
+                yr, sr = propose(self.engine, self.edges, self.f, x[sl], b[sl], seeds[sl], 1)
                 if (not np.array_equal(yr, y[sl]) or stats[i, 1] != sr[0, 1]
                         or abs(stats[i, 0] - sr[0, 0]) > 1.e-8):
                     raise ValueError("proposal disagrees with dense determinant path")
@@ -126,31 +127,35 @@ class GuidedBurn:
                 w["replays"] += int(stats[:, 4].sum())
                 w["max_drift"] = max(w["max_drift"], float(stats[:, 5].max()))
                 w["max_final_error"] = max(w["max_final_error"], float(stats[:, 2].max()))
-                w["inner_attempts"] += self.n * self.k
+                w["inner_attempts"] += self.n * k
                 w["inner_accepted"] += int(stats[:, 1].sum())
                 # Q is reversible under |det|^(2 beta). Its reverse/forward
                 # ratio is exactly the inverse ratio of guide probabilities.
                 correction = -2 * b * stats[:, 0]
             else:
-                w["direct_attempts"] += self.k
+                w["direct_attempts"] += k
                 correction = stats[:, 0]  # log(active_start / active_end)
             new_lp = self.target(y)
-            ratio = b * (new_lp - self.lp) + correction
+            ratio = b * (new_lp - lp) + correction
             if not np.isfinite(ratio).all():
                 raise ValueError("invalid Metropolis ratio")
-            take = np.log1p(-self.rng.random(self.k)) < ratio
-            moved = take & np.any(self.x != y, axis=1)
-            self.moved += moved
+            take = np.log1p(-self.rng.random(k)) < ratio
+            moved = take & np.any(x != y, axis=1)
+            moves += moved
             if mode == 0:
-                self.changes += moved[b == 1.]
+                changes += moved[b == 1.]
                 w["physical_accepted"] += int(take[b == 1.].sum())
                 w["physical_changed"] += int(moved[b == 1.].sum())
-            self.x[take], self.lp[take] = y[take], new_lp[take]
+            x[take], lp[take] = y[take], new_lp[take]
             w["outer_accepted" if mode == 0 else "direct_accepted"] += int(take.sum())
+        w["sweeps"] += 1
+
+    def step(self):
+        w = self.report
+        self._moves(self.x, self.lp, self.beta.reshape(-1), self.moved, self.changes, w)
         if self.r > 1:
             w["swaps"] += self.k // 2
             w["swapped"] += exchange_temperatures(self.beta, self.lp.reshape(self.beta.shape), self.rng)
-        w["sweeps"] += 1
 
     def advance(self, count):
         for _ in range(count):
@@ -179,7 +184,7 @@ class GuidedBurn:
 
 
 class GuidedProduction(GuidedBurn):
-    """One corrected PT sweep, then N ordinary exchanges at physical temperature.
+    """Corrected PT, four physical refreshes and N ordinary physical exchanges.
 
     Continue both independent guide streams. Read configurations and temperatures
     back from NetKet *after* the extra ordinary burn, never from the burn cache.
@@ -197,6 +202,10 @@ class GuidedProduction(GuidedBurn):
         self.engine, self.f = burn.engine, burn.f
         self.rng, self.probes = burn.rng, burn.probes
         self.lp = self.target(self.x)
+        self.refresh_moves = np.zeros(s.n_chains, dtype=np.int64)
+        self.refresh_changes = np.zeros_like(self.refresh_moves)
+        self.report["physical_refresh"] = dict(self.report, replicas=1,
+                                               guide_sha256=burn.report["guide_sha256"])
         self.report.update(guide_sha256=burn.report["guide_sha256"], checked_draws=0,
                            max_draw_error=0., physical_attempts=0, physical_exchanges=0,
                            physical_swaps=0)
@@ -206,6 +215,22 @@ class GuidedProduction(GuidedBurn):
             s.hilbert, s.rule, n_chains=s.n_chains, sweep_size=self.n, dtype=s.dtype)
         self.state = self.physical.init_state(
             self.vs._apply_fun, self.vs.variables, seed=jax.random.fold_in(state.rng, 0x50524F44))
+
+    def _refresh(self, idx):
+        # Fixed work on every beta-one slot. Never choose a path length
+        # based on the current amplitude, acceptance rate or diagnostics.
+        x, lp = self.x[idx], self.lp[idx]
+        beta = np.ones(len(idx))
+        w = self.report["physical_refresh"]
+        for _ in range(PHYSICAL_REFRESH):
+            self._moves(x, lp, beta, self.refresh_moves, self.refresh_changes, w)
+        error = float(np.max(np.abs(self.target(x) - lp)))
+        if not error <= 1.e-8:
+            raise ValueError("physical refresh target mismatch")
+        w["repeat_max"] = max(w["repeat_max"], error)
+        w["min_moves"] = int(self.refresh_moves.min())
+        w["min_physical_changes"] = int(self.refresh_changes.min())
+        return x, lp
 
     def sample(self, count):
         import jax.numpy as jnp
@@ -222,8 +247,9 @@ class GuidedProduction(GuidedBurn):
             idx = np.arange(chains) * self.r + current
             if not np.all(self.beta.ravel()[idx] == 1.):
                 raise ValueError("missing physical replica")
-            start = self.state.replace(σ=jnp.asarray(self.x[idx], dtype=self.state.σ.dtype),
-                                       log_prob=jnp.asarray(self.lp[idx]))
+            x, lp = self._refresh(idx)
+            start = self.state.replace(σ=jnp.asarray(x, dtype=self.state.σ.dtype),
+                                       log_prob=jnp.asarray(lp))
             _, self.state = self.physical.sample(self.vs._apply_fun, self.vs.variables,
                                                  state=start, chain_length=1)
             rows[:, t] = self.state.σ

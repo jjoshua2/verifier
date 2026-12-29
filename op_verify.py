@@ -271,7 +271,7 @@ def main(argv=None):
             p.add_argument("--spin-burn", type=int, help="spin sweeps for a screen (below 4096 cannot verify)")
             p.add_argument("--spin-guide", help="NPZ with symmetric f for corrected determinant-guided spin burn")
             p.add_argument("--spin-hybrid", action="store_true",
-                           help="with --spin-guide, use corrected PT plus full physical sweeps on the first score")
+                           help="with --spin-guide, use corrected PT, four physical guide refreshes and a full exchange sweep on the first score")
             p.add_argument("--spin-compact", action="store_true",
                            help="pack zero-weight spin padding on the second sampler only. First stays unchanged")
             p.add_argument("--spin-batch", type=int,

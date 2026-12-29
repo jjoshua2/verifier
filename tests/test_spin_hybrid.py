@@ -70,6 +70,12 @@ def test_physical_rows_and_rng_across_blocks(guide, engine, monkeypatch):
     assert (a.beta.ravel()[idx] == 1.).all() and np.any(idx % 16)
     assert a.report["physical_attempts"] == 8 * 16 * 6
     assert a.report["swaps"] == 8 * 8 * 6
+    refresh = a.report["physical_refresh"]
+    assert refresh == b.report["physical_refresh"]
+    assert refresh["sweeps"] == refresh["reference_paths"] == 4*6
+    assert refresh["direct_attempts"] == 4*6*8
+    assert refresh["inner_attempts"] == 4*6*8*16
+    assert refresh["repeat_max"] <= 1e-8
     lp = np.asarray(a.vs.log_value(x.reshape(-1, 16))).reshape(8, 6)
     a.check(logp, lp)
     assert a.report["checked_draws"] == 48
@@ -148,6 +154,8 @@ def hybrid_cards(inst):
     w = a["guided_production"] = report(a, a["n_steps"], 0)
     w.update(physical_attempts=65536*16, physical_exchanges=260000, min_physical_exchanges=122,
              checked_draws=65536, max_draw_error=1e-12, physical_swaps=50)
+    refresh = w["physical_refresh"] = report(dict(a, variant="second"), 4*a["n_steps"], 0)
+    refresh["outer_accepted"] = refresh["physical_accepted"]
     return a, b
 
 
@@ -166,6 +174,18 @@ def test_pair_audits_work_movement_and_all_draws():
         assert R.audit(inst, bad, b), k
         R.stamp(inst, bad, bad["research"])
         assert not bad["qualified"] and not bad["full_budget"]
+    for k, val in (("replicas", 16), ("direct_attempts", 0), ("swaps", 1),
+                   ("reference_paths", 0), ("ordinary_extra", 1), ("min_moves", 0),
+                   ("guide_sha256", "c"*64), ("repeat_max", np.nan), ("sweeps", 256)):
+        bad = deepcopy(a)
+        bad["guided_production"]["physical_refresh"][k] = val
+        assert R.audit(inst, bad, b), k
+    old = deepcopy(a)
+    del old["guided_production"]["physical_refresh"]
+    assert R.audit(inst, old, b)
+    old["research"]["spin_hybrid"] = "pt-full-physical-v1"
+    old["production_protocol"] = "pt-full-physical-v1"
+    assert R.audit_card(inst, old, "old")
     assert R.audit(inst, a, dict(b, guided_production=w))
     for k in ("production_protocol", "guided_production", "guided_burn"):
         broken = deepcopy(a)
@@ -192,6 +212,7 @@ def test_pair_records_both_flags_in_plan_and_scores(tmp_path, monkeypatch):
         first["research"] = json.loads((out / "plan.json").read_text())["provenance"]
         for key in ("guided_burn", "guided_production"):
             first[key]["guide_sha256"] = R.file_digest(path)
+        first["guided_production"]["physical_refresh"]["guide_sha256"] = R.file_digest(path)
         (out / "first.json").write_text(json.dumps(first))
         return 0
 

@@ -1,11 +1,15 @@
 # Hybrid production for costly spin states
 
-**Research preview.** The first sampler can now retain one ordinary physical
+**Opt-in research protocol.** The first sampler can now retain one ordinary physical
 exchange sweep per draw while using a cheap guide for the temperature ladder.
 This targets signed determinant states such as
 [square 196](https://github.com/quantum-many-body-leaderboard/open-problems/pull/634).
 Use a fresh pair with a frozen verifier, state and guide. Leave existing pairs
-on their original revisions. The release pin and upstream scorer are unchanged.
+on their original revisions. The upstream scorer is unchanged.
+See the [two 256-chain screens](refreshed/README.md) for the mixing
+checks. The initial protocol failed the log-amplitude R-hat gate on a short
+history. The current protocol is `pt-full-physical-v2`. Keep v1 measurements
+pinned to their original revision.
 
 ## Where the saving comes from
 
@@ -27,12 +31,17 @@ Each production draw consists of these steps.
    Hastings factor. With ℓ = 2 log |ψ| and g = 2 log |det|, the whole path
    accepts with probability min(1, exp(β(Δℓ − Δg))). Follow with one direct
    full-state exchange on each replica and one temperature-swap round.
-2. Locate the β = 1 slot **after** swaps for each chain. Use NetKet's
-   Metropolis sampler with the first sampler's original distance-two exchange
+2. Locate the β = 1 slot **after** swaps for each chain. Run four
+   additional corrected paths, each with its direct exchange, on that
+   physical slot only. Hold temperatures fixed. Recheck each resulting
+   log probability against the full target before handing it to NetKet.
+   The number four is fixed for every draw and chain. No acceptance or
+   energy statistics select the amount of work.
+3. Use NetKet's Metropolis sampler with the first sampler's original distance-two exchange
    rule, the full submitted wavefunction and N attempts per physical chain.
    A separate key is derived from the post-burn JAX key. This sampler's RNG
    and acceptance counters persist between draws and across block boundaries.
-3. Write the physical endpoints back to those slots for the next step. Retain
+4. Write the physical endpoints back to those slots for the next step. Retain
    all endpoints in chain order, including repeats. The first estimator and
    all generic checks see exactly this block. Production on the independent
    second measurement remains ordinary distance-one exchange.
@@ -40,7 +49,9 @@ Each production draw consists of these steps.
 At fixed temperatures the corrected path and direct exchange each preserve
 the corresponding tempered target. Pair swaps preserve the joint target on
 configurations and temperature labels. Conditional on the resulting labels,
-the physical kernel preserves |ψ|² and leaves every other coordinate fixed.
+each additional guide path with its correction, direct exchange and the
+ordinary physical kernel preserves |ψ|² on the physical coordinate. All other
+coordinates stay fixed during these moves.
 Their composition therefore preserves the same joint distribution. This
 argument assumes a valid guide and correct numerical transitions. It says
 nothing about the time needed to reach equilibrium.
@@ -61,12 +72,14 @@ and common block log-amplitude checks.
 | Full-state evaluations, counted by row | Ordinary PT | Hybrid PT |
 | --- | ---: | ---: |
 | Proposals on all 16 replicas | 205,520,896 | 2,097,152 |
+| Four physical guide paths with direct exchanges | 0 | 524,288 |
+| Recheck before the ordinary exchange sweep | 0 | 65,536 |
 | Additional physical exchanges | 0 | 12,845,056 |
 | Block resets or replica rechecks | 65,536 | 65,536 |
 | Re-evaluate the post-burn handoff | 0 | 4,096 |
-| Total | 205,586,432 | 15,011,840 |
+| Total | 205,586,432 | 15,601,664 |
 
-The 13.7× reduction in rows excludes the determinant work. The number of
+The 13.2× reduction in rows excludes the determinant work. The number of
 local energies stays at 65,536. No estimator is shared between the two scores.
 
 * Keep the guide's existing LU endpoint, interior, dense path and replay
@@ -78,6 +91,9 @@ local energies stays at 65,536. No estimator is shared between the two scores.
   `physical_exchanges` counts accepted ordinary physical exchanges.
   `min_physical_exchanges` is the smallest such total among the chains.
   `physical_changed` counts guide endpoint changes before the direct step.
+  The `physical_refresh` section records all four extra sweeps per draw.
+  Both sets of paths undergo dense reference, drift and movement checks.
+  The audit rejects missing or inconsistent refresh work.
 * The pair plan and both cards record the hybrid protocol and guide digest.
   The audit checks work counts, all retained probabilities, movement, drift
   and the ordinary second protocol. Missing evidence, mixed protocols and
@@ -89,7 +105,10 @@ local energies stays at 65,536. No estimator is shared between the two scores.
   NetKet version are required. The sample handoff checks NetKet's cache at
   runtime. Revalidate it when upgrading NetKet.
 
-## CPU check on square 196
+## Initial CPU check on square 196
+
+These are the original **v1** timings. They exclude the four extra
+physical paths. See [v2 results](refreshed/README.md) for current work.
 
 [Ordinary timings](ordinary.json) · [Hybrid timings and counters](hybrid.json) ·
 [Reference check](logpsi.json)
@@ -109,10 +128,8 @@ the median.
 
 **5.54× by median sampler time** on these probes. Each single-sweep call
 includes a reset or a full-replica recheck. The table above for the full
-budget amortizes that cost over blocks of 16. No comparison here measures
-the 256-chain wall time, local-energy throughput or effective samples per
-hour. The baseline used the ordinary 2.7.2 sampler. Its code is identical
-on the 2.8.0 base of this preview.
+budget amortizes that cost over blocks of 16. These 32-chain timings exclude local energies. The baseline used the ordinary 2.7.2 sampler. Its code is identical
+on the 2.8.0 base of this change.
 
 All 132 reference amplitudes passed. All 128 hybrid physical log
 probabilities matched the independent evaluation. Both final blocks
@@ -130,7 +147,10 @@ buffer on CPU. This distorted a benchmark movement counter. The handoff
 now copies its arrays, and the benchmark checks the previous snapshot
 against a copy taken before each sweep.
 
-## Signed-state calibration
+## Initial signed-state calibration
+
+This table is for **v1**. The revised protocol has a [separate signed
+control](refreshed/README.md).
 
 [Four seed pairs](signed.json) · [Reproduction script](signed.py)
 
@@ -172,13 +192,15 @@ export JAX_ENABLE_X64=true
 (cd "$ENTRY" && PYTHONPATH="$V" python native.py --build)
 python op_verify.py logpsi-check --instance-file "$ENTRY/instance.json" \
   --state "c:$ENTRY/square.so" --params "$ENTRY/square.dat" --configs "$ENTRY/ref-57013.npz"
+# These commands exercise the checked-out protocol. For v1, check out
+# 0eda27c64799433b63dcb93e4df2633d42c17e5e in a separate worktree.
 python experiments/spin_production/bench.py ordinary "$ENTRY" > ordinary.json
 python experiments/spin_production/bench.py hybrid "$ENTRY" > hybrid.json
 OMP_NUM_THREADS=2 python experiments/spin_production/signed.py > signed.json
 OMP_NUM_THREADS=2 python -m pytest -q tests/test_guided.py tests/test_spin_hybrid.py
 ```
 
-For a separately planned research measurement after review, use a fresh
+For a separately planned research measurement, use a fresh
 directory and a sufficient **per-score** cap. The example generates two
 new seeds before scoring. Keep the entire directory and all warnings.
 

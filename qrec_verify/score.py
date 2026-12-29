@@ -604,7 +604,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
     if spin_hybrid:
         from .guided import GuidedProduction
         production = GuidedProduction(guided)
-        log("[guide] production uses corrected PT plus a full physical exchange sweep per draw")
+        log("[guide] production uses corrected PT, four physical guide refreshes and a full exchange sweep per draw")
     while stop is None or b < MIN_BLOCKS:   # at least MIN_BLOCKS blocks, even after a failed check or a cap in burn-in
         tb = time.perf_counter()
         if production is None:
@@ -821,7 +821,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
             from .guided import HYBRID
             card["production_protocol"] = HYBRID
             card["guided_production"] = ser["guided_production"]
-            card["sampler"] += " (determinant-guided burn, hybrid PT with full physical sweeps)"
+            card["sampler"] += " (determinant-guided burn, hybrid PT with four physical guide refreshes and full exchange sweeps)"
         else:
             if spin_hybrid:
                 card["production_protocol"] = "netket-exchange"
