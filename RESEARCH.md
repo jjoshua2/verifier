@@ -5,6 +5,17 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
+## Research-stable 2.9.1
+
+On a new pair with a deterministic, row-independent C spin state, add
+`--spin-host-dedup` to evaluate each consecutive run of identical inputs
+once per NetKet energy callback. All copies return to their original slots
+before reduction. The first score records requested and evaluated rows in
+`spin_host_work`. Both cards record the option. All sampling, repeated
+amplitudes, dense checks and the second estimator use their usual paths.
+See [square-196 checks and limitations](https://github.com/jjoshua2/verifier/tree/research-stable/experiments/spin_host).
+Leave it off for any host whose output depends on batch size or row position.
+
 ## Research-stable 2.9.0
 
 For a **new** research pair on a costly projected spin state, see the

@@ -12,7 +12,7 @@ import subprocess
 
 from . import continuum as CT, instance as I, molecule as MOL, quantum_dot as QD, score as SC
 
-VERSION = "research 2.9.0 + C spin energy preview (based on QMBL v1.14.3)"
+VERSION = "research 2.9.1 (based on QMBL v1.14.3)"
 ROOT = Path(__file__).resolve().parent.parent
 
 

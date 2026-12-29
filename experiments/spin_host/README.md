@@ -1,6 +1,6 @@
 # Repeated C inputs in the first NetKet spin estimator
 
-**Research preview.** Add `--spin-host-dedup` to a new C spin pair to test
+**Research 2.9.1.** Add `--spin-host-dedup` to a new C spin pair to test
 this option. It can be combined with `--spin-guide FILE --spin-hybrid` and
 the independent `--spin-compact` option on the second score. Keep existing
 pairs frozen. The ordinary estimator remains the default.
@@ -23,7 +23,7 @@ rows. The audit checks the framework, variant and work counts. Use only with
 a deterministic, row-independent C host. A batch-dependent implementation
 violates that contract and spot checks cannot detect every possible violation.
 
-## Square 196 test
+## Initial square 196 test on v1 inputs
 
 [Raw results](benchmark.json) · [Code](bench.py)
 
@@ -55,4 +55,38 @@ archived full.npz or reproduce the screen. From this branch run
 export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE JAX_ENABLE_X64=true
 OMP_NUM_THREADS=3 python experiments/spin_host/bench.py "$ENTRY" experiments/spin_production/full.npz
 OMP_NUM_THREADS=1 python -m pytest -q tests/test_spin_host.py
+```
+
+## Square 196 on hybrid v2
+
+The [fixed replay](benchmark_v2.json) covers one predetermined draw from
+each of the 256 chains of the [v2 screen](../spin_production/refreshed).
+A separate stress batch includes all eight extreme energies, three near-node
+inputs and 21 archived controls. All 288 complex energies matched ordinary
+NetKet exactly. The maximum discrepancy from the independent JAX replay of
+the eight extremes was 3.49e−12 per site. An initial indexing error in the
+diagnostic stopped before evaluation. The archive numbers draws starting at
+one and chains starting at zero.
+
+| Warm draws, four OpenMP threads | C rows | Total seconds |
+| --- | ---: | ---: |
+| Ordinary | 201,216 | 121.19 |
+| Reusing identical inputs | 114,800 | 72.39 |
+
+All eight warm batches were faster. The stable comparison is the 42.95%
+reduction in inputs. The 1.67× ratio of aggregate times includes shared CPU
+load, and applies only to these local energy calculations.
+
+A [live test](live.json) also used two corrected guide steps followed by one
+fresh v2 draw from each of 32 chains, seed 96341803. Both energy callbacks
+received the same NetKet sample cache. All complex energies matched exactly
+and the full-state probability check was exact. Independent dense checks
+passed on all 32 with maximum absolute difference 1.71e−13 in total Pauli
+energy. This is an integration check with abbreviated warm-up. It gives no
+evidence of convergence or score.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE JAX_ENABLE_X64=true
+OMP_NUM_THREADS=4 python experiments/spin_host/bench.py "$ENTRY" experiments/spin_production/refreshed/full.npz --v2
+OMP_NUM_THREADS=2 python experiments/spin_host/live.py "$ENTRY"
 ```
