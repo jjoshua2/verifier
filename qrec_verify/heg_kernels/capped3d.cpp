@@ -758,15 +758,100 @@ struct F {
     ch.resize(n);
   }
 };
+// GCC does not auto-vectorize sin/cos with -fno-finite-math-only.
+// Use the vector ABI of the already linked glibc libmvec for whole groups
+// of eight while keeping nonfinite checks enabled throughout the kernel.
+extern "C" __m512d _ZGVeN8v_sin(__m512d);
+extern "C" __m512d _ZGVeN8v_cos(__m512d);
+
 static inline void orb(double *p, double yx, double yy, double yz, const double *k, int nk) {
   p[0] = 1;
+  int a = 0;
+  for (; a + 8 <= nk; a += 8) {
+    alignas(64) double angles[8];
 #pragma omp simd
-  for (int a = 0; a < nk; a++) {
+    for (int j = 0; j < 8; ++j) {
+      const double *q = k + 3 * (a + j);
+      angles[j] = q[0] * yx + q[1] * yy + q[2] * yz;
+    }
+    __m512d f = _mm512_load_pd(angles);
+    _mm512_storeu_pd(p + 1 + a, _ZGVeN8v_cos(f));
+    _mm512_storeu_pd(p + 1 + nk + a, _ZGVeN8v_sin(f));
+  }
+  for (; a < nk; a++) {
     double f = k[3 * a] * yx + k[3 * a + 1] * yy + k[3 * a + 2] * yz;
     p[1 + a] = std::cos(f);
     p[1 + nk + a] = std::sin(f);
   }
 }
+// Apply eight pivoted columns to the rest of the matrix. ld is a multiple of 8.
+// Process eight columns per microkernel. Loads in the tail only use initialized
+// row padding. Partial pivoting and the order of the panel updates are unchanged.
+template<int Width>
+static inline __attribute__((always_inline))
+void trailing(double *a, int ld, int k, int col, const int *pv) {
+    const double *l = a + k + (size_t)ld*k;
+    double *d = a + k + (size_t)ld*col;
+    alignas(64) double u[8][Width];
+    #pragma GCC unroll 8
+    for (int z=0; z<Width; ++z) {
+        double *p = d + (size_t)ld*z;
+        #pragma GCC unroll 8
+        for (int j=0; j<8; ++j) std::swap(p[j],p[pv[j]-k]);
+    }
+    // Solve the small triangular system together for all right-hand sides.
+    #pragma GCC unroll 8
+    for (int j=0; j<8; ++j) {
+        #pragma GCC unroll 8
+        for (int z=0; z<Width; ++z) {
+            double t = d[(size_t)ld*z+j];
+            #pragma GCC unroll 8
+            for (int h=0; h<j; ++h) t -= l[(size_t)ld*h+j]*u[h][z];
+            u[j][z] = t;
+        }
+    }
+    // Only the trailing rows are needed for a determinant.
+    int i = k+8;
+    for (; i+16<=ld; i+=16) {
+        __m512d x[Width], y[Width];
+        #pragma GCC unroll 8
+        for (int z=0; z<Width; ++z) {
+            const double *p = d + (size_t)ld*z + (i-k);
+            x[z] = _mm512_load_pd(p);
+            y[z] = _mm512_load_pd(p+8);
+        }
+        #pragma GCC unroll 8
+        for (int h=0; h<8; ++h) {
+            const double *p = l + (size_t)ld*h + (i-k);
+            __m512d l0 = _mm512_load_pd(p), l1 = _mm512_load_pd(p+8);
+            #pragma GCC unroll 8
+            for (int z=0; z<Width; ++z) {
+                __m512d f = _mm512_set1_pd(u[h][z]);
+                x[z] = _mm512_fnmadd_pd(f,l0,x[z]);
+                y[z] = _mm512_fnmadd_pd(f,l1,y[z]);
+            }
+        }
+        #pragma GCC unroll 8
+        for (int z=0; z<Width; ++z) {
+            double *p = d + (size_t)ld*z + (i-k);
+            _mm512_store_pd(p,x[z]);
+            _mm512_store_pd(p+8,y[z]);
+        }
+    }
+    if (i < ld) {
+        #pragma GCC unroll 8
+        for (int z=0; z<Width; ++z) {
+            double *p = d + (size_t)ld*z + (i-k);
+            __m512d t = _mm512_load_pd(p);
+            #pragma GCC unroll 8
+            for (int h=0; h<8; ++h)
+                t = _mm512_fnmadd_pd(_mm512_set1_pd(u[h][z]),
+                                      _mm512_load_pd(l+(size_t)ld*h+(i-k)),t);
+            _mm512_store_pd(p,t);
+        }
+    }
+}
+
 // blocked right-looking LU with partial pivoting, column-major, lda multiple of 8; returns log|det| and multiplies sg by the sign
 static double lu(double *A, int n, int ld, double &sg) {
   const int nb = 8;
@@ -812,60 +897,9 @@ static double lu(double *A, int n, int ld, double &sg) {
     }
     int k2 = k + b;
     if (k2 >= n) break;
-    int m = n - k2;
-    // triangular solve for U12 and update, 4 columns at a time
-    const double *L = A + (size_t)ld * k + k2;
-    for (int q = k2; q < n; q += 6) {
-      int w = std::min(6, n - q);
-      double u[8][6];
-      for (int z = 0; z < w; z++) {
-        double *d = A + (size_t)ld * (q + z) + k;
-        for (int a = 0; a < b; a++) std::swap(d[a], d[pv[a] - k]);
-        for (int a = 0; a < b; a++) {
-          double t = d[a];
-          for (int e = 0; e < a; e++) t -= A[k + a + (size_t)ld * (k + e)] * u[e][z];
-          u[a][z] = t;
-          d[a] = t;
-        }
-      }
-      if (w == 6 && b == 8) {
-        __m512d U;
-        for (int i = 0; i < m; i += 16) {
-          int r = m - i;
-          __mmask8 m0 = r >= 8 ? 0xff : (1 << r) - 1, m1 = r >= 16 ? 0xff : r > 8 ? (1 << (r - 8)) - 1 : 0;
-          __m512d x[6], y[6];
-          double *d = A + (size_t)ld * q + k2 + i;
-#pragma GCC unroll 6
-          for (int z = 0; z < 6; z++) {
-            x[z] = _mm512_maskz_loadu_pd(m0, d + ld * z);
-            y[z] = _mm512_maskz_loadu_pd(m1, d + ld * z + 8);
-          }
-#pragma GCC unroll 8
-          for (int a = 0; a < 8; a++) {
-            __m512d l0 = _mm512_maskz_loadu_pd(m0, L + (size_t)ld * a + i), l1 = _mm512_maskz_loadu_pd(m1, L + (size_t)ld * a + i + 8);
-#pragma GCC unroll 6
-            for (int z = 0; z < 6; z++) {
-              U = _mm512_set1_pd(u[a][z]);
-              x[z] = _mm512_fnmadd_pd(l0, U, x[z]);
-              y[z] = _mm512_fnmadd_pd(l1, U, y[z]);
-            }
-          }
-#pragma GCC unroll 6
-          for (int z = 0; z < 6; z++) {
-            _mm512_mask_storeu_pd(d + ld * z, m0, x[z]);
-            _mm512_mask_storeu_pd(d + ld * z + 8, m1, y[z]);
-          }
-        }
-      } else
-        for (int z = 0; z < w; z++) {
-          double *d = A + (size_t)ld * (q + z) + k2;
-          for (int a = 0; a < b; a++) {
-            const double f = u[a][z], *l = L + (size_t)ld * a;
-#pragma omp simd
-            for (int i = 0; i < m; i++) d[i] -= f * l[i];
-          }
-        }
-    }
+    int q = k2;
+    for (; q + 8 <= n; q += 8) trailing<8>(A, ld, k, q, pv);
+    for (; q < n; ++q) trailing<1>(A, ld, k, q, pv);
   }
   return lg + std::log(pr);
 }
@@ -1010,11 +1044,18 @@ static double value(const double *R, F &f) {
   for (int k = 0; k < S.nG; k++) {
     double kx = S.G[3 * k], ky = S.G[3 * k + 1], kz = S.G[3 * k + 2];
     double *c = f.co.data(), *s = f.si.data();
-#pragma omp simd
-    for (int i = 0; i < n; i++) {
-      double p = kx * X[i] + ky * Y[i] + kz * Z[i];
-      c[i] = std::cos(p);
-      s[i] = std::sin(p);
+    int j = 0;
+    for (; j + 8 <= n; j += 8) {
+      __m512d p = _mm512_set1_pd(kx) * _mm512_loadu_pd(X+j)
+                + _mm512_set1_pd(ky) * _mm512_loadu_pd(Y+j)
+                + _mm512_set1_pd(kz) * _mm512_loadu_pd(Z+j);
+      _mm512_storeu_pd(c+j, _ZGVeN8v_cos(p));
+      _mm512_storeu_pd(s+j, _ZGVeN8v_sin(p));
+    }
+    for (; j < n; ++j) {
+      double p = kx * X[j] + ky * Y[j] + kz * Z[j];
+      c[j] = std::cos(p);
+      s[j] = std::sin(p);
     }
     double a = 0, b = 0, c2 = 0, d = 0;
     for (int i = 0; i < m; i++) {

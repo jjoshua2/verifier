@@ -28,7 +28,7 @@ FLAGS = ("-O3", "-march=native", "-mprefer-vector-width=512", "-ffast-math", "-f
 TOL = dict(logpsi=1e-7, atol=1e-7, rtol=1e-7)
 START_RTOL = 1e-6           # the first configurations are uniform random: crowded, with huge energies
 # A sample can lie within 1e-6 bohr of a zero of a determinant while psi itself is not small (the pair motion of pair2d
-# puts another term there). Both codes then lose digits in the kinetic energy. One row in a hundred, or a single one, may
+# puts another term there). Both codes then lose digits in the kinetic energy. One row per complete hundred may
 # differ by up to LOOSE * max(1, |reference|). kinetic_paths bounds the mean of the recorded energies separately.
 LOOSE, SPARE = 1e-3, 100
 CHECK_ROWS = dict(start=2, first=8)
@@ -191,10 +191,13 @@ class Check:
 
     def _note(self, name, error, limit, loose=None):
         error, limit = np.abs(np.asarray(error)), np.broadcast_to(limit, np.shape(error))
-        bad = ~(error <= limit)                                 # not finite counts as bad
-        if loose is not None and 0 < bad.sum() <= max(1, len(bad) // SPARE) < len(bad):
-            self.spared[name] = self.spared.get(name, 0) + int(bad.sum())
-            bad = ~(error <= np.maximum(limit, loose))
+        finite = np.isfinite(error) & np.isfinite(limit)
+        bad = ~finite | (error > limit)
+        if loose is not None and finite.all() and 0 < bad.sum() <= len(bad) // SPARE:
+            relaxed = np.maximum(limit, loose)
+            if np.isfinite(relaxed).all() and (error <= relaxed).all():
+                self.spared[name] = self.spared.get(name, 0) + int(bad.sum())
+                bad = error > relaxed
         i = int(np.argmax(np.where(np.isfinite(error), error, np.inf)))
         self.rows[name] = self.rows.get(name, 0) + len(error)
         self.worst[name] = max(self.worst.get(name, 0.0), float(error[i]) if np.isfinite(error[i]) else float("inf"))
@@ -208,6 +211,7 @@ class Check:
         ref = np.asarray(self.lp(x)) if reference is None else np.asarray(reference)
         sign, la = self.kernel.logpsi(x)
         phase = np.angle(np.exp(1j * (np.where(sign < 0, np.pi, 0.0) - np.imag(ref))))
+        phase = np.where(np.abs(sign) == 1, phase, np.inf)
         return self._note("log_abs", la - np.real(ref), TOL["logpsi"]) & self._note("phase", phase, TOL["logpsi"])
 
     def energies(self, x, chunk, rtol=TOL["rtol"]):
