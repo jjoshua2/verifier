@@ -88,6 +88,22 @@ python -m pytest -q tests/test_resume.py                   # small runs for both
 QMBL_FULL_PAIR=1 python -m pytest -q tests/test_resume.py  # and a full pair killed twice
 ```
 
+## Not yet released
+
+### The independent local-energy check
+
+`score` recomputes some local energies in every block with code of its own (32 samples in the first block, 4 in
+every later one). It asked for log psi on every row of `get_conn_padded`, 64 rows per call, and that includes the rows
+that only fill a sample up to `max_conn_size`: x itself with matrix element 0. On hydrogen chains in STO-6G these are
+two rows in three at 16 atoms and five in six at 70, where one sample has two million rows.
+
+The filled-in rows are now left out, and the number of rows per call grows from 64 as long as this pays
+(`qrec_verify/rowbatch.py`). No option is needed. The batch stops growing, and the log and the card's `energy_check`
+say why, when a doubled batch is less than 10% faster, when it may not fit into the memory that is free, at
+`--chunk-size` (or `--spin-batch`) if one is given, or if log psi of the same rows depends on the batch. In that last
+case the check goes back to 64 rows and repeats what it had done. Samples, matrix elements and tolerances are the
+same. `--no-fast` on `score` and `run_pair.py` evaluates every padded row, 64 per call, as QMBL's verifier does.
+
 ## Research-stable 2.9.1
 
 On a new pair with a deterministic, row-independent C spin state,
@@ -352,8 +368,8 @@ This option splits the wavefunction calls inside the existing NetKet computation
 All configurations stay in order. A partial final group is evaluated at its true size.
 The proposal rules, seeds, replica swaps, burn-in, chain counts and sample budgets
 are unchanged. The second estimator also uses the smaller of its normal chunk and
-the spin batch. The independent generic local-energy check still uses its own groups
-of up to 64, so the option cannot guarantee a process memory limit.
+the spin batch. The independent local-energy check asks for at most that many rows
+per call too. The option cannot guarantee a process memory limit.
 
 Each measured block includes an extra check of the sampler's actual log probabilities
 at the final configurations. For tempering we select the physical replica separately

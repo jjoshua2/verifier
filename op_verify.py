@@ -258,6 +258,9 @@ def main(argv=None):
         p.add_argument("--min-samples", type=int, default=None)
         p.add_argument("--sigma-target", type=float, default=None)
         if name == "score":
+            p.add_argument("--no-fast", action="store_true",
+                           help="(lattices, hydrogen in a basis) evaluate the independent local-energy check as QMBL's "
+                                "verifier does: every padded row, 64 per call. Same energies, for comparisons only")
             p.add_argument("--second", action="store_true",
                            help="the second measurement: another sampler and another local-energy code (DESIGN.md)")
             p.add_argument("--early-abort", action="store_true",
@@ -663,7 +666,7 @@ def main(argv=None):
                            spin_burn=a.spin_burn, spin_chains=a.spin_chains, spin_batch=a.spin_batch,
                            spin_watch=watch, spin_compact=a.spin_compact, spin_guide=a.spin_guide,
                            spin_hybrid=a.spin_hybrid, spin_host_dedup=a.spin_host_dedup, checkpoint=checkpoint,
-                           forecast=not a.plain, fallback=not a.plain)
+                           forecast=not a.plain, fallback=not a.plain, fast=not a.plain)
     except resume.CannotContinue as exc:
         return refuse(exc)
     finally:
