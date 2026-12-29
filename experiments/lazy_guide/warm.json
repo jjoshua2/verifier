@@ -1,0 +1,120 @@
+{
+  "seed": 97634029,
+  "base": "9c7d73c1d59fa71d780adfb0178a738c012641677712b5ca9b6714cc3ef257d1",
+  "optimized": "fc2909a824839553b603218dfa803452b459471568efcc23b55401e311685d93",
+  "dependencies": {
+    "python": "3.12.16",
+    "numpy": "2.5.3",
+    "scipy": "1.18.1",
+    "netket": "3.23.0",
+    "jax": "0.8.3",
+    "jaxlib": "0.8.3",
+    "flax": "0.12.6",
+    "h5py": "3.16.0"
+  },
+  "threads": "1",
+  "host": {
+    "isolation": "child process in its own user, mount, network and PID namespaces (unshare -rmnpf); the scorer's files read-only to it",
+    "transport": "log psi over a pipe"
+  },
+  "chains": 256,
+  "replicas": 16,
+  "seconds": {
+    "base": [
+      56.26437807399998,
+      85.74277257699941,
+      87.26027733500086,
+      55.327617889000976
+    ],
+    "optimized": [
+      46.86735475599926,
+      63.2627023870009,
+      67.50889504800216,
+      58.07613751300232
+    ]
+  },
+  "components": {
+    "base": [
+      {
+        "propose_cpu": 38.330747451,
+        "propose_wall": 41.959464215997286,
+        "target_cpu": 0.02927740300000181,
+        "target_wall": 14.298059856999316
+      },
+      {
+        "propose_cpu": 46.26364716699999,
+        "propose_wall": 61.9775125519991,
+        "target_cpu": 0.24618398699999489,
+        "target_wall": 23.733792954004457
+      },
+      {
+        "propose_cpu": 50.87881002100002,
+        "propose_wall": 63.082153782001114,
+        "target_cpu": 0.13816928800000028,
+        "target_wall": 24.10253296999872
+      },
+      {
+        "propose_cpu": 33.62619110100002,
+        "propose_wall": 39.04847772300127,
+        "target_cpu": 0.03721488600001521,
+        "target_wall": 16.263054159000603
+      }
+    ],
+    "optimized": [
+      {
+        "propose_cpu": 29.458608855,
+        "propose_wall": 33.23895355899731,
+        "target_cpu": 0.04094341599999041,
+        "target_wall": 13.620106164999015
+      },
+      {
+        "propose_cpu": 40.904446177,
+        "propose_wall": 44.81726669499767,
+        "target_cpu": 0.08238411300000337,
+        "target_wall": 18.419757666000805
+      },
+      {
+        "propose_cpu": 34.56263219900006,
+        "propose_wall": 41.163429503998486,
+        "target_cpu": 0.03192878599998039,
+        "target_wall": 26.331796804995975
+      },
+      {
+        "propose_cpu": 31.45123582100001,
+        "propose_wall": 36.11696321099953,
+        "target_cpu": 0.14343328300003577,
+        "target_wall": 21.637790817992936
+      }
+    ]
+  },
+  "rng_streams_matched": true,
+  "hashes": {
+    "square.so": "2c32f0f1a0755370852f3d2abf235d23b0c452cf353a6b180fca483c2cec635e",
+    "square.dat": "039394b162d6515b12487bc8bcfcd92bc95d54c2b9f26a741a13e30dc61f34a0",
+    "instance.json": "cb1915ba246871eb1dd0984fae9aec2c2626a2a52749d6593a0046547f269975",
+    "state.npz": "53b5386d6b189083ffbf030ed37c4ecc4cfb3cd1b9888929bb3fab9c82a8fdfb"
+  },
+  "matched": {
+    "sweeps": 4,
+    "physical_accepted": 74,
+    "physical_changed": 74,
+    "inner_attempts": 3211264,
+    "inner_accepted": 2055940,
+    "direct_attempts": 16384,
+    "direct_accepted": 11385,
+    "outer_accepted": 8464,
+    "swaps": 8192,
+    "swapped": 4658,
+    "replays": 257,
+    "max_drift": 2.2316924059850862e-06,
+    "max_final_error": 9.868159622783423e-09,
+    "reference_paths": 4,
+    "repeat_max": 0.0,
+    "replicas": 16,
+    "sites": 196,
+    "ordinary_extra": 0,
+    "guide_sha256": "53b5386d6b189083ffbf030ed37c4ecc4cfb3cd1b9888929bb3fab9c82a8fdfb",
+    "min_physical_changes": 0,
+    "min_moves": 0
+  }
+}

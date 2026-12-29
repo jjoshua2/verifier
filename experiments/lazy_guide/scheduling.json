@@ -1,0 +1,92 @@
+{
+  "source": "9c7d73c1d59fa71d780adfb0178a738c012641677712b5ca9b6714cc3ef257d1",
+  "engine": "5a75e405b5604096f3def5fa814f3972994d77e152e43aeafa77696e36f2d08e",
+  "seed": 96341849,
+  "rows": [
+    [
+      {
+        "nice": 0,
+        "load": 15.2490234375,
+        "seconds": 4.806306370999664,
+        "cpu_s": 4.286478904,
+        "queue_s": 0.5174676060000001,
+        "replays": 4,
+        "sha256": "088bf1edf6d459caeb7e00ce3aad758cd858b3f3a85be5e5589fedcae1c93670"
+      },
+      {
+        "nice": 6,
+        "load": 15.81982421875,
+        "seconds": 3.623785540999961,
+        "cpu_s": 3.128753751,
+        "queue_s": 0.495008643,
+        "replays": 4,
+        "sha256": "088bf1edf6d459caeb7e00ce3aad758cd858b3f3a85be5e5589fedcae1c93670"
+      }
+    ],
+    [
+      {
+        "nice": 6,
+        "load": 16.15478515625,
+        "seconds": 7.19624103300157,
+        "cpu_s": 2.553659666,
+        "queue_s": 4.6425430379999995,
+        "replays": 4,
+        "sha256": "2b88c5c5bb0fc98f361d9613e469bdcb66e03a7a0587dfa0938cbceead0b36db"
+      },
+      {
+        "nice": 0,
+        "load": 16.8935546875,
+        "seconds": 3.069754861000547,
+        "cpu_s": 2.735092655,
+        "queue_s": 0.334640457,
+        "replays": 4,
+        "sha256": "2b88c5c5bb0fc98f361d9613e469bdcb66e03a7a0587dfa0938cbceead0b36db"
+      }
+    ],
+    [
+      {
+        "nice": 0,
+        "load": 17.35205078125,
+        "seconds": 3.9967269160006254,
+        "cpu_s": 3.0536750319999997,
+        "queue_s": 0.9430036509999999,
+        "replays": 6,
+        "sha256": "a8d73f67b0ebf776dd189c4cbf288109def69705014fbd405fffc39c30e12cc5"
+      },
+      {
+        "nice": 6,
+        "load": 16.31787109375,
+        "seconds": 5.593921171999682,
+        "cpu_s": 2.8333202410000005,
+        "queue_s": 2.7605786899999996,
+        "replays": 6,
+        "sha256": "a8d73f67b0ebf776dd189c4cbf288109def69705014fbd405fffc39c30e12cc5"
+      }
+    ],
+    [
+      {
+        "nice": 6,
+        "load": 14.5205078125,
+        "seconds": 11.72773330900236,
+        "cpu_s": 2.850360591,
+        "queue_s": 8.877224968,
+        "replays": 5,
+        "sha256": "3720e6c9a69a9d0a7be01bb0e8b9437b737ce473fc86b840a44234bb77ba5cde"
+      },
+      {
+        "nice": 0,
+        "load": 15.66259765625,
+        "seconds": 3.8416532289993484,
+        "cpu_s": 3.092843794,
+        "queue_s": 0.7487807609999999,
+        "replays": 5,
+        "sha256": "3720e6c9a69a9d0a7be01bb0e8b9437b737ce473fc86b840a44234bb77ba5cde"
+      }
+    ]
+  ],
+  "size": 256,
+  "affinity": [
+    2
+  ],
+  "hot": "aeacaad1029bfb2813bf00a257c3ecbf4e4401706ec056399cda8b555bb23e79"
+}
