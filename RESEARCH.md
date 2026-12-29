@@ -5,6 +5,49 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
+## A stopped lattice run continues by itself
+
+On Hubbard, t-J and spin states, `pair` and `score --out FILE` save their progress after every
+burn-in chunk (256 sweeps) and every block. If the job was killed, **give the same command again**.
+It continues with the same seeds in the same directory. There is no option to remember.
+
+```bash
+python run_pair.py --instance-file instance.json --state jax:state.py:build --params params.npz \
+  --max-hours 8 --dir runs/candidate        # and the same line again after a stop
+```
+
+Saving changes no number. A continued run draws the same chains with the same random keys, checks
+the same positions and stops at the same block as an unbroken one. The scorecards agree except for
+`wall_s` and `resumed_at`, which lists every stop.
+
+- **Refused, with the difference named and nothing overwritten:** progress of another seed,
+  sampler, budget, time limit, chunk size, instance, state file, parameter file, kernel, verifier
+  source, dependency version, CPU model, core count, device or thread setting, a damaged file, and
+  a directory that a running process still uses. A helper file that the provenance doesn't hash,
+  such as C++ source next to a Python state, is caught by evaluating every saved chain again
+  before the first new sample. A score that refuses ends with exit code 4.
+- **Never extended or repeated:** the time before the stop counts towards the limit, up to the
+  last save. A finished first scorecard is kept. A pair with a result in `summary.json`, passed
+  or failed, never reopens. Only a scorer ended by a signal can continue.
+- **State with memory:** a state that updates its numbers along a chain can differ in the last
+  digits after a restart, and its chains can then part from those of the unbroken run. That is a
+  valid run, but not the same one. A state that computes log psi from the configuration alone
+  has no such difference.
+- **Without progress:** HEG, quantum dots, hydrogen, impurity models and MPS runs, spin
+  diagnostics and traces, early abort, guided burn, `--upstream`, and a score without `--out`,
+  which says so in its first lines. If the disk is full, the run goes on and the log says why it
+  can't be continued.
+- **`--plain`** on `pair` or `score` turns this off.
+
+A host state (`python:`, `c:`, `julia:`) also receives integer configurations without a detour
+through floating point. The numbers are the same. On 400,000 rows of 512 occupations the
+conversion took 0.07 s in place of 6.1 s.
+
+```bash
+python -m pytest -q tests/test_resume.py                   # small runs for both samplers
+QMBL_FULL_PAIR=1 python -m pytest -q tests/test_resume.py  # and a full pair killed twice
+```
+
 ## Research-stable 2.9.1
 
 On a new pair with a deterministic, row-independent C spin state, add
@@ -524,7 +567,8 @@ install `requirements-mps.txt` as well and use `--mps state.h5` in place of the 
 and reference. The two MPS energies are deterministic contractions with separate sampling checks.
 
 The runner selects two distinct seeds before it measures anything. Explicit `--seeds A B`
-are for predeclared experiments or reproduction. The directory must be new. Keep the plan,
+are for predeclared experiments or reproduction. The directory must be new, except to
+[continue a lattice pair that was killed](#a-stopped-lattice-run-continues-by-itself). Keep the plan,
 both logs, scorecards, entry, warnings and summary, including failed runs. It runs the first
 measurement, the alternate measurement (`--second` for sampled states), then `combine`.
 The default time cap is four hours per sampled measurement, adjustable with `--max-hours`.

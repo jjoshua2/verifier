@@ -132,7 +132,9 @@ class HostLogPsi:
         lead = x.shape[:-1]
         if x.shape[-1] != self.n_dof:
             raise ValueError(f"{self.name}: configurations of length {x.shape[-1]}, expected {self.n_dof}")
-        flat = np.ascontiguousarray(np.rint(x.reshape(-1, self.n_dof)).astype(np.int8))
+        x = x.reshape(-1, self.n_dof)
+        # np.rint takes integer occupations through floating point, slowly (int8: float16) and without effect
+        flat = np.ascontiguousarray((x if x.dtype.kind in "iub" else np.rint(x)).astype(np.int8))
         out = np.empty(flat.shape[0], dtype=np.complex128)
         with self._lock:
             for k in range(0, flat.shape[0], self.chunk):

@@ -10,6 +10,7 @@ from pathlib import Path
 import platform
 import subprocess
 
+from .resume import MODELS as CHECKPOINT_MODELS
 from . import continuum as CT, instance as I, molecule as MOL, quantum_dot as QD, score as SC
 
 VERSION = "research 2.9.1 (based on QMBL v1.14.3)"
@@ -450,6 +451,12 @@ def audit_card(inst, c, tag, *, digest=None):
         require(SC.is_spin(inst) and c.get("kind") != "mps" and meta.get("framework") in ("jax", "flax")
                 and type(meta["spin_batch"]) is int and meta["spin_batch"] > 0,
                 "invalid spin batch settings")
+    if "resumed_at" in c:
+        stops = c.get("resumed_at")
+        require(c.get("kind") != "mps" and inst["model"] in CHECKPOINT_MODELS
+                and isinstance(stops, list)
+                and all(isinstance(r, dict) and type(r.get("burn")) is int and type(r.get("blocks")) is int
+                        for r in stops), "invalid record of stops")
     require(isinstance(c.get("state_hash"), str) and c.get("state_hash"), "missing state hash")
     require(type(c.get("seed")) is int and 0 <= c["seed"] < 2**32, "missing or invalid seed")
     require(c.get("qualified") is True and c.get("status") in ("pass", "warn"), "unqualified score")
