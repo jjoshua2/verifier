@@ -64,3 +64,17 @@ python "$V/run_pair.py" --instance-file "$I" --mps high/step1-chi960.h5 --seeds 
 ```
 
 Both high-cap pairs skip the expensive optional second moment. Run the centered measurement once per frozen state in the solver environment. The two seeds of a pair cross-check the contracted energy with independent draws from one sampling implementation. Research pairs are separate from an official measurement.
+
+## What survives a fixed bond cap?
+
+Use the same solver checkout. These small tests represent full vectors during arithmetic and truncate by successive SVDs. They compare projected residual steps, without DMRG sweeps. They cannot establish efficiency on a large MPS. For exchange models the SVD preserves the half-filled sector. The basis splits from the most significant site bit down. Both methods keep the parent after any rejected update. Both recompute the energy after truncation with a second matrix-vector product. The history version carries the previous accepted state and its H image and resets on rejection. With backtracking, either method halves its next interpolation fraction on rejection, consumes one attempt, and returns to full scale after acceptance.
+
+```bash
+python "$D/compressed.py" base
+python "$D/compressed.py" re10 --backtrack
+python "$D/compressed.py" re50 --depth 50 --backtrack
+python "$D/compressed.py" held10 --holdout --backtrack
+python "$D/compressed.py" held50 --holdout --depth 50 --backtrack
+```
+
+Use 12 attempted updates each. The default controls use seeds 7831–7833, two caps per cell, six instances. The held-out test uses seeds 7845–7847 on four different instances. The default depth is 10. Depth 50 starts with more Lanczos work before compressing. Only the reference check uses an independently diagonalized solution. The optional policy in the trace selects history when at least half of the first predicted decrease survives compression. Both methods have the same first update. This policy missed many improvements on the held-out cells. Always inspect both trajectories.
