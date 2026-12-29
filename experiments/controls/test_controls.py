@@ -93,3 +93,38 @@ def test_pilot_and_chain_errors():
         compare(raw, raw*0)
     with pytest.raises(ValueError):
         fit(c[:, 0], c*np.nan)
+
+
+@pytest.mark.parametrize("dim", [2, 3])
+def test_trained_fields(dim):
+    from itertools import product
+    from trained import fields
+
+    length = 10.
+    cell = length*(np.eye(2) if dim == 2 else (1-np.eye(3))/2)
+    radius = np.linalg.norm(cell[0])/2
+    rng = np.random.default_rng(73)
+    x = rng.random((7, dim))@cell
+    g = rng.normal(size=x.shape)
+    translations = np.array(list(product(range(-2, 3), repeat=dim)))@cell
+
+    def vector(q):
+        # Enumerate periodic images independently of the optimized image convention.
+        out = np.zeros((2*(dim+1), len(x), dim))
+        for i, j in zip(*np.triu_indices(len(x), 1)):
+            images = q[i]-q[j]-translations
+            d = images[np.argmin((images**2).sum(1))]
+            t = np.linalg.norm(d)/radius
+            for col, power in enumerate(range(2-dim, 3)):
+                f = d*t**power*max(1-t, 0)**3
+                a = out[2*col+int((i < 5) != (j < 5))]
+                a[i] += f
+                a[j] -= f
+        return out
+
+    expected = divergence(vector, x, g)
+    for y in (x, x+rng.integers(-3, 4, size=x.shape)@cell):
+        np.testing.assert_allclose(fields(y[None], g[None], length, 5)[0], expected, atol=1e-8, rtol=0)
+    x[1] = x[0]
+    with pytest.raises(ValueError):
+        fields(x[None], g[None], length, 5)
