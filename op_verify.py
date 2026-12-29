@@ -133,6 +133,9 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
     out.update(evidence="research only", research=a.get("research"), problems=problems,
                verified=False, claim_ready=False, new_record=False)
     out["unreliable_sigma_seeds"] = [c.get("seed") for c in (a, b) if R.unreliable_sigma(c)]
+    if any(R.spin_screen(c) for c in (a, b)):
+        problems.append("spin screens cannot contribute to a pair")
+        return out
     if not all(R.valid_estimate(c) for c in (a, b)):
         return out
     if a.get("state_hash") and b.get("state_hash") and a["state_hash"] != b["state_hash"]:
@@ -257,7 +260,18 @@ def main(argv=None):
         if name == "score":
             p.add_argument("--second", action="store_true",
                            help="the second measurement: another sampler and another local-energy code (DESIGN.md)")
+            p.add_argument("--early-abort", action="store_true",
+                           help="spin screen only, stop on extreme samples, start mismatch or infeasible burn")
+            p.add_argument("--abort-report", help="new spin diagnostics JSON path (alone, observe only)")
+            p.add_argument("--spin-trace", action="store_true",
+                           help="save per-site energies and two configurations per block next to the spin report")
+            starts = p.add_mutually_exclusive_group()
+            starts.add_argument("--spin-starts", help="screen with stored x and optional crowded spin rows (.npz)")
+            starts.add_argument("--spin-warm-start", help="screen from an aborted run's physical spin rows (.npz)")
             p.add_argument("--spin-burn", type=int, help="spin sweeps for a screen (below 4096 cannot verify)")
+            p.add_argument("--spin-guide", help="NPZ with symmetric f for corrected determinant-guided spin burn")
+            p.add_argument("--spin-compact", action="store_true",
+                           help="pack zero-weight spin padding on the second sampler only. First stays unchanged")
             p.add_argument("--spin-batch", type=int,
                            help="bound spin proposal evaluation batches for JAX and Flax (keeps all chains)")
             p.add_argument("--spin-chains", type=int,
@@ -510,6 +524,10 @@ def main(argv=None):
         ap.error("--spin-burn requires a spin model and a positive number of sweeps")
     if a.spin_chains is not None and (not SC.is_spin(inst) or not a.second or a.spin_chains < 2):
         ap.error("--spin-chains requires --second on a spin model and at least two chains")
+    if a.spin_guide is not None and inst["model"] not in ("Heisenberg", "J1J2"):
+        ap.error("--spin-guide needs a constrained exchange model")
+    if a.spin_compact and not SC.is_spin(inst):
+        ap.error("--spin-compact requires a spin model")
     if a.spin_batch is not None and (a.spin_batch < 1 or not SC.is_spin(inst)
                                     or EX.parse_spec(a.state)[0] not in ("jax", "flax")):
         ap.error("--spin-batch requires a JAX or Flax spin model and a positive batch size")
@@ -527,6 +545,29 @@ def main(argv=None):
         ap.error("--heg-burnin-refresh is only supported for HEG2D and HEG3D")
     from qrec_verify import progress
     meta = R.provenance(inst, a)
+    watch = None
+    if a.early_abort or a.abort_report or a.spin_starts or a.spin_warm_start or a.spin_trace:
+        from qrec_verify.spin_watch import SpinWatch
+        if not SC.is_spin(inst):
+            ap.error("spin diagnostics require a spin instance")
+        report = a.abort_report or (a.out + ".abort.json" if a.out else "abort-report.json")
+        watch = SpinWatch(report, meta, early=a.early_abort, starts=a.spin_starts, warm=a.spin_warm_start,
+                          trace=a.spin_trace)
+        watch.data.update(instance_id=inst["instance_id"], variant="second" if a.second else "first",
+                          host_chunk=a.host_chunk, chunk_size=a.chunk_size)
+        watch.report.parent.mkdir(parents=True, exist_ok=True)
+        ro.append(str(watch.report.resolve().parent))
+        reserved = {pathlib.Path(v).resolve() for v in (a.out, a.progress, a.spin_starts, a.spin_warm_start) if v}
+        if a.progress:
+            reserved.add(pathlib.Path(a.progress + ".tmp").resolve())
+        for source in (a.spin_starts, a.spin_warm_start):
+            if source:
+                ro.append(str(pathlib.Path(source).resolve().parent))
+        for path in (watch.report, watch.checkpoint, watch.trace):
+            if path is None:
+                continue
+            if path.exists() or path.is_symlink() or path.resolve() in reserved:
+                ap.error(f"use new, distinct report, checkpoint and trace paths ({path})")
     progress.start(getattr(a, "progress", None))
     st = load(inst)
     model, variables = st.model, st.variables
@@ -552,10 +593,14 @@ def main(argv=None):
               f"status {card['status']}, qualified {card['qualified']}")
         return 0 if card["qualified"] else 3
     kernel = st.kernel        # (v1.12) a submitted kernel is built in the child; (v1.10) det: the verifier's kernel
-    card = SC.evaluate(inst, model, variables, seed=a.seed, max_hours=a.max_hours, kernel=kernel,
-                       chunk_size=a.chunk_size, state_id=str(pathlib.Path(a.params or a.state)),
-                       min_samples=a.min_samples, sigma_target=a.sigma_target, second=a.second,
-                       spin_burn=a.spin_burn, spin_chains=a.spin_chains, spin_batch=a.spin_batch)
+    try:
+        card = SC.evaluate(inst, model, variables, seed=a.seed, max_hours=a.max_hours, kernel=kernel,
+                           chunk_size=a.chunk_size, state_id=str(pathlib.Path(a.params or a.state)),
+                           min_samples=a.min_samples, sigma_target=a.sigma_target, second=a.second,
+                           spin_burn=a.spin_burn, spin_chains=a.spin_chains, spin_batch=a.spin_batch,
+                           spin_watch=watch, spin_compact=a.spin_compact, spin_guide=a.spin_guide)
+    finally:
+        st.close()
     card["seed"] = a.seed
     R.stamp(inst, card, meta)
     card["state_spec"] = a.state
@@ -563,7 +608,6 @@ def main(argv=None):
     card["isolation"] = st.info
     if st.host is not None:
         card["host_calls"] = {"calls": st.host.n_calls, "configurations": st.host.n_configs}
-    st.close()
     out = SC.to_json(card)
     if a.out:
         pathlib.Path(a.out).parent.mkdir(parents=True, exist_ok=True)

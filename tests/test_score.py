@@ -308,14 +308,16 @@ def test_cli():
         cli = str(ROOT / "op_verify.py")
         run = lambda cmd, *args: subprocess.run([py, cli, cmd, "--instance-file", str(inst_file), *args], cwd=ws,
                                                 capture_output=True, text=True, timeout=900)
+        # On CPU a full PT burn alone can exceed six minutes. Allow the same
+        # time as the full-sum test and insist on usable, complete estimates.
         for args in (["info"], ["neel-check"],
                      ["logpsi-check", "--state", "model.py:build_model", "--params", "state.msgpack", "--configs", "cfg.npz"],
                      ["ed-gate", "--state", "model.py:build_model", "--params", "state.msgpack", "--small",
                       "J1J2/square_16_P_0.2", "--seed", "1", "--rtol", "10"],
                      ["score", "--state", "model.py:build_model", "--params", "state.msgpack", "--seed", "5",
-                      "--out", "s5.json", "--max-hours", "0.1"],
+                      "--out", "s5.json", "--max-hours", "0.2"],
                      ["score", "--state", "model.py:build_model", "--params", "state.msgpack", "--seed", "6",
-                      "--out", "s6.json", "--max-hours", "0.1"],
+                      "--out", "s6.json", "--max-hours", "0.2"],
                      ["combine", "s5.json", "s6.json", "--out", "entry.json"]):
             r = run(*args)
             tail = (r.stdout.strip().splitlines() or [""])[-1][:160]
@@ -324,6 +326,9 @@ def test_cli():
                 assert r.returncode == 0, r.stderr[-2000:]
             if args[0] == "score":
                 assert r.returncode in (0, 3) and (ws / args[args.index("--out") + 1]).exists(), r.stderr[-2000:]
+                result = json.loads((ws / args[args.index("--out") + 1]).read_text())
+                assert result.get("energy_per_site") is not None, (result.get("stop"), tail)
+                assert result["n_burn"] == SC.SPIN["n_burn"] and result["n_samples"] == SC.SPIN["min_samples"]
             if args[0] == "combine":
                 assert r.returncode in (0, 1) and (ws / "entry.json").exists(), r.stderr[-2000:]
         card = json.loads((ws / "s5.json").read_text())

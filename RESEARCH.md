@@ -5,9 +5,16 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
-## Impurity MPS research preview
+## Research-stable 2.7.0
 
-This branch adds a research route to the 2.6.2 base. The cards identify it with
+This release combines the Impurity MPS checks with the opt-in spin tools.
+The ordinary protocols remain the defaults. Start a new pair for this
+revision. Keep earlier pairs and replays on their original commits.
+Hubbard and HEG gain no new accelerator or restart mode from these options.
+
+### Impurity MPS
+
+Research cards identify this route with
 `research.impurity_mps = endpoint-v1`, a source digest, the Hamiltonian parameter
 file hash, and the checkpoint hash. It is separate from official QMBL scoring.
 For reproducibility, use the full verifier checkout with its `instances` folder,
@@ -44,6 +51,38 @@ do
   python tests/check_impurity_connections.py "$name"
 done
 ```
+
+### Spin uncertainty and trace
+
+Add `--spin-diagnostics` to a pair for a passive check of variance
+concentration and tail sensitivity to chain membership. Add `--spin-trace`
+to a score or pair to also retain the real per-site energy series and two
+spin configurations per block. The trace can be audited offline. The new
+advisories leave the energy, uncertainty, sampling and gates unchanged.
+See [thresholds, trace format and limitations](SPIN_DIAGNOSTICS.md#tail-stability-and-replay).
+The optional determinant guide now also supports 196 sites.
+
+### Guided spin burn
+
+For an expensive projected-pair wavefunction, try [determinant-guided
+burn](experiments/lanczos_burn/README.md) with `--spin-guide weights.npz`.
+The full state corrects the guide on every sweep. Production uses the
+normal exchange samplers. This opt-in research protocol changes warm-up
+and records the guide hash and actual proposal counts on each card.
+Keep guided results distinct from ordinary and official measurements.
+
+### Spin diagnostics and compact estimator
+
+Read [Spin diagnostics](SPIN_DIAGNOSTICS.md) before using `--early-abort`.
+For a passive check on a fresh research pair, add `--spin-diagnostics` to
+this branch's `run_pair.py`. See the [failure replays and controls](experiments/spin_watch/README.md).
+
+For expensive spin wavefunctions add `--spin-compact` to a **new** research pair.
+It skips exact zero-weight copies of the current configuration when computing
+the second sampler's local energy. Both samplers retain all draws. Every block
+gets a dense reference check on the compact energies and on the Hermitian
+control. See [CPU timings, limits and exact commands](experiments/compact_spin/README.md).
+The first estimator, burn and chain counts are unchanged.
 
 ## Research-stable 2.6.2
 

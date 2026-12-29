@@ -1,0 +1,13 @@
+[score] J1J2/honeycomb-7x7_98_P_0.2: PT exchange on the J1 and J2 graph (distance <= 2), 256 chains x 16 replicas; budget 8192 samples; cap 8.0 h; seed 1
+[score] streaming connected configurations through the NetKet kernel
+[score] burn-in 1/4096 sweeps per chain, 1.2 min
+[spin] cold burn estimate exceeds the cap, awaiting warm timings
+[score] burn-in 2/4096 sweeps per chain, 2.4 min
+[spin] estimated burn 80.41 h vs 8 h cap, screen options {'spin_burn': 203, 'second': True, 'spin_chains': 32}
+[score] burn-in 3/4096 sweeps per chain, 3.6 min
+[spin] estimated burn 80.41 h vs 8 h cap, screen options {'spin_burn': 203, 'second': True, 'spin_chains': 32}
+[score] burn-in 4/4096 sweeps per chain, 4.7 min
+[spin] estimated burn 78.36 h vs 8 h cap, screen options {'spin_burn': 209, 'second': True, 'spin_chains': 32}
+[spin] burn-in infeasible at these settings
+[spin] screen aborted: infeasible_burn, saved physical starts to watch.json.npz
+[score] infeasible_burn after 0 samples, no estimate
