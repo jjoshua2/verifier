@@ -380,7 +380,7 @@ def test_accelerated_pair_needs_the_comparison(spoil):
 
 
 @pytest.mark.parametrize("upstream,model,more", [(True, "HEG3D", []), (False, "Hubbard", []), (False, "HEG2D", ["--heg-burnin-refresh"]),
-                                                 (False, "HEG2D", ["--heg-workers", "2"])])
+                                                 (False, "HEG2D", ["--heg-workers", "0"])])
 def test_pair_refuses_the_option_elsewhere(tmp_path, upstream, model, more):
     import run_pair
     path = tmp_path / "i.json"

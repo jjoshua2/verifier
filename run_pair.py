@@ -83,7 +83,7 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     p.add_argument("--spin-batch", type=int,
                    help="bound proposal evaluation batches without changing the spin protocol")
     p.add_argument("--host-chunk", type=int)
-    p.add_argument("--heg-workers", type=int, help="concurrent HEG local-energy chunks on CPU")
+    p.add_argument("--heg-workers", type=int, help="concurrent HEG CPU chunks for local energies or, with --heg-kernel, only the packaged kinetic checks")
     p.add_argument("--heg-kernel", action="store_true",
                    help="research HEG only: compiled CPU kernels for the state forms they cover. The pair is "
                         "accelerated, never verified or claim ready")
@@ -127,9 +127,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         p.error("--heg-workers requires a research HEG pair and a positive count")
     if a.heg_residuals and (upstream or inst["model"] not in R.I.HEG_MODELS):
         p.error("--heg-residuals requires a research HEG pair")
-    if a.heg_kernel and (upstream or a.mps or inst["model"] not in R.I.HEG_MODELS or a.heg_burnin_refresh
-                         or (a.heg_workers or 1) > 1):
-        p.error("--heg-kernel requires a research HEG pair without --heg-burnin-refresh or --heg-workers")
+    if a.heg_kernel and (upstream or a.mps or inst["model"] not in R.I.HEG_MODELS or a.heg_burnin_refresh):
+        p.error("--heg-kernel requires a research HEG pair without --heg-burnin-refresh")
     common = ["--instance-file", a.instance_file]
     inputs = ["--mps", a.mps] if a.mps else ["--state", a.state]
     for key in ("params", "kernel", "chunk_size", "host_chunk"):

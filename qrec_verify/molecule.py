@@ -398,7 +398,8 @@ def paths_methods(model, method: str) -> tuple[str, str]:
 
 def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int = 64,
                   sigma: float = 0.0, *, unit: float = 1.0, primary: Callable | None = None,
-                  recorded: np.ndarray | None = None, capture: dict | None = None) -> dict:
+                  recorded: np.ndarray | None = None, capture: dict | None = None,
+                  workers: int = 1) -> dict:
     """T_lap of methods[0] and methods[1] on the samples x; parts_for(method) is the batched (E_loc, T_lap, T_grad).
     Two rules (v1.14.1): each sample within rtol (relative to max(1, |T_lap|)), and the two means within
     KINETIC_PATHS_MEAN of sigma, the measurement's error bar on the total energy. Finite differences of psi lose
@@ -414,8 +415,26 @@ def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int
     fa = primary if primary is not None else jax.jit(parts_for(methods[0]))
     fb = jax.jit(parts_for(methods[1]))
     x = np.asarray(x)
-    a = np.concatenate([np.asarray(fa(jnp.asarray(x[i:i + chunk]))[1]) for i in range(0, len(x), chunk)])
-    b = np.concatenate([np.asarray(fb(jnp.asarray(x[i:i + chunk]))[1]) for i in range(0, len(x), chunk)])
+    if type(workers) is not int or workers < 1:
+        raise ValueError("expected a positive worker count")
+    if workers > 1 and jax.default_backend() != "cpu":
+        raise ValueError("parallel kinetic checks require CPU")
+
+    def ordered(f):
+        def check(i):
+            return np.asarray(f(jnp.asarray(x[i:i + chunk]))[1])
+
+        starts = range(0, len(x), chunk)
+        if workers == 1:
+            return np.concatenate([check(i) for i in starts])
+        # Only independent packaged JAX calls. Keep chunks, outputs, reduction
+        # order and all comparisons identical. A worker error aborts the gate.
+        from concurrent.futures import ThreadPoolExecutor
+        width = min(workers, len(starts))
+        with ThreadPoolExecutor(max_workers=width) as pool:
+            return np.concatenate(list(pool.map(check, starts)))
+
+    a, b = ordered(fa), ordered(fb)
     if a.shape != (len(x),) or b.shape != (len(x),):
         return {"name": "kinetic_paths", "value": float("inf"), "pass": False,
                 "detail": "expected one kinetic energy per configuration"}
