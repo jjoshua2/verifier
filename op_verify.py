@@ -274,6 +274,8 @@ def main(argv=None):
                            help="with --spin-guide, use corrected PT, four physical guide refreshes and a full exchange sweep on the first score")
             p.add_argument("--spin-compact", action="store_true",
                            help="pack zero-weight spin padding on the second sampler only. First stays unchanged")
+            p.add_argument("--spin-host-dedup", action="store_true",
+                           help="evaluate runs of identical C host inputs once in the first NetKet energy callback")
             p.add_argument("--spin-batch", type=int,
                            help="bound spin proposal evaluation batches for JAX and Flax (keeps all chains)")
             p.add_argument("--spin-chains", type=int,
@@ -539,6 +541,8 @@ def main(argv=None):
         ap.error("--spin-hybrid requires --spin-guide")
     if a.spin_compact and not SC.is_spin(inst):
         ap.error("--spin-compact requires a spin model")
+    if a.spin_host_dedup and (not SC.is_spin(inst) or EX.parse_spec(a.state)[0] != "c"):
+        ap.error("--spin-host-dedup requires a C spin model")
     if a.spin_batch is not None and (a.spin_batch < 1 or not SC.is_spin(inst)
                                     or EX.parse_spec(a.state)[0] not in ("jax", "flax")):
         ap.error("--spin-batch requires a JAX or Flax spin model and a positive batch size")
@@ -614,7 +618,7 @@ def main(argv=None):
                            min_samples=a.min_samples, sigma_target=a.sigma_target, second=a.second,
                            spin_burn=a.spin_burn, spin_chains=a.spin_chains, spin_batch=a.spin_batch,
                            spin_watch=watch, spin_compact=a.spin_compact, spin_guide=a.spin_guide,
-                           spin_hybrid=a.spin_hybrid)
+                           spin_hybrid=a.spin_hybrid, spin_host_dedup=a.spin_host_dedup)
     finally:
         st.close()
     card["seed"] = a.seed

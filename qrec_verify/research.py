@@ -12,7 +12,7 @@ import subprocess
 
 from . import continuum as CT, instance as I, molecule as MOL, quantum_dot as QD, score as SC
 
-VERSION = "research-stable 2.9.0 (based on QMBL v1.14.3)"
+VERSION = "research 2.9.1 (based on QMBL v1.14.3)"
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -80,6 +80,8 @@ def provenance(inst, args):
         meta["spin_hybrid"] = HYBRID
     if getattr(args, "spin_compact", False):
         meta["spin_compact"] = True
+    if getattr(args, "spin_host_dedup", False):
+        meta["spin_host_dedup"] = True
     if getattr(args, "spin_batch", None) is not None:
         meta["spin_batch"] = args.spin_batch
     if getattr(args, "early_abort", False):
@@ -407,6 +409,18 @@ def audit_card(inst, c, tag, *, digest=None):
                 and type(c.get("heg_workers")) is int and c["heg_workers"] == count,
                 "invalid or missing HEG worker count")
     groups = c.get("kernel_checks")
+    if "spin_host_dedup" in meta or "spin_host_work" in c:
+        require(SC.is_spin(inst) and c.get("kind") != "mps" and meta.get("framework") == "c"
+                and meta.get("spin_host_dedup") is True and "spin_batch" not in meta,
+                "invalid spin host deduplication protocol")
+        if c.get("variant") == "first":
+            w = c.get("spin_host_work")
+            require(isinstance(w, dict) and type(c.get("n_samples")) is int and
+                    all(type(w.get(k)) is int for k in ("calls", "requested", "evaluated"))
+                    and 0 < w["calls"] <= w["evaluated"] <= w["requested"]
+                    and w["requested"] >= c["n_samples"], "invalid spin host work counts")
+        else:
+            require("spin_host_work" not in c, "spin host deduplication on second sampler")
     compact_checks = isinstance(groups, list) and any(
         isinstance(g, dict) and "control_check" in g for g in groups)
     if "spin_compact" in meta or "compact_work" in c or compact_checks:

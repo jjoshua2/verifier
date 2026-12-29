@@ -80,6 +80,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
                    help="with --spin-guide, use corrected PT, four physical guide refreshes and a full exchange sweep on the first score")
     p.add_argument("--spin-compact", action="store_true",
                    help="pack zero-weight spin padding on the second sampler only")
+    p.add_argument("--spin-host-dedup", action="store_true",
+                   help="evaluate runs of identical C host inputs once in the first NetKet energy callback")
     p.add_argument("--spin-batch", type=int,
                    help="bound proposal evaluation batches without changing the spin protocol")
     p.add_argument("--host-chunk", type=int)
@@ -115,6 +117,10 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         p.error("--spin-hybrid requires --spin-guide")
     if a.spin_compact and (upstream or a.mps or not R.SC.is_spin(inst)):
         p.error("--spin-compact requires a research spin pair")
+    if a.spin_host_dedup:
+        from qrec_verify.external import parse_spec
+        if upstream or a.mps or not R.SC.is_spin(inst) or parse_spec(a.state)[0] != "c":
+            p.error("--spin-host-dedup requires a research C spin pair")
     if a.spin_diagnostics and (upstream or a.mps or not R.SC.is_spin(inst)):
         p.error("--spin-diagnostics requires a research spin pair")
     if a.spin_batch is not None:
@@ -164,6 +170,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         plan["spin_guide"] = a.spin_guide
     if a.spin_hybrid:
         plan["spin_hybrid"] = True
+    if a.spin_host_dedup:
+        plan["spin_host_dedup"] = True
     if a.spin_diagnostics:
         plan["spin_diagnostics"] = True
     if a.spin_trace:
@@ -229,6 +237,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
                 args.append("--spin-hybrid")
             if a.spin_compact:
                 args.append("--spin-compact")
+            if a.spin_host_dedup:
+                args.append("--spin-host-dedup")
             if a.spin_diagnostics:
                 args.extend(["--abort-report", str(a.dir / (label + ".diagnostics.json"))])
             if a.spin_trace:
