@@ -1,0 +1,430 @@
+[
+  {
+    "sector_size": 12870,
+    "exact_per_site": -0.33734544590161586,
+    "sign_changes": 1314,
+    "ordinary": {
+      "seed": 761491,
+      "draws": 16384,
+      "mean": -0.33938322677836835,
+      "sigma": 0.0009156902952903007,
+      "error_in_se": -2.2254040336929166,
+      "energy_ess": {
+        "ess_bulk": 15853.151028814405,
+        "ess_tail": 16510.640898073245,
+        "ess_raw": 15873.155059470095,
+        "iat": 1.0321829490492584,
+        "tau_netket": 0.016091474524629223
+      },
+      "energy_rhat": {
+        "rhat": 1.000575894110868,
+        "rhat_bulk": 1.000575894110868,
+        "rhat_folded": 0.9995549689180886
+      },
+      "logabs_rhat": {
+        "rhat": 1.0013743251931835,
+        "rhat_bulk": 1.0013743251931835,
+        "rhat_folded": 1.0007251048366248
+      },
+      "mobility": 0.97528076171875
+    },
+    "hybrid": {
+      "seed": 184229,
+      "draws": 16384,
+      "mean": -0.3363873526387524,
+      "sigma": 0.0008608681585217465,
+      "error_in_se": 1.1129384370641047,
+      "energy_ess": {
+        "ess_bulk": 16419.18660722523,
+        "ess_tail": 16759.162600658765,
+        "ess_raw": 16554.221985463577,
+        "iat": 0.9897173068228122,
+        "tau_netket": -0.005141346588593887
+      },
+      "energy_rhat": {
+        "rhat": 1.0005005024974742,
+        "rhat_bulk": 0.9996174857385585,
+        "rhat_folded": 1.0005005024974742
+      },
+      "logabs_rhat": {
+        "rhat": 1.0008898906924883,
+        "rhat_bulk": 1.000128950209545,
+        "rhat_folded": 1.0008898906924883
+      },
+      "mobility": 0.99444580078125,
+      "production": {
+        "sweeps": 256,
+        "physical_accepted": 13405,
+        "physical_changed": 12467,
+        "inner_attempts": 4194304,
+        "inner_accepted": 2853368,
+        "direct_attempts": 262144,
+        "direct_accepted": 177634,
+        "outer_accepted": 230591,
+        "swaps": 131072,
+        "swapped": 85876,
+        "replays": 6,
+        "max_drift": 3.6736507391665896e-08,
+        "max_final_error": 8.122056360804208e-09,
+        "reference_paths": 256,
+        "repeat_max": 0.0,
+        "replicas": 16,
+        "sites": 16,
+        "ordinary_extra": 0,
+        "physical_refresh": {
+          "sweeps": 1024,
+          "physical_accepted": 53567,
+          "physical_changed": 49927,
+          "inner_attempts": 1048576,
+          "inner_accepted": 270872,
+          "direct_attempts": 65536,
+          "direct_accepted": 16314,
+          "outer_accepted": 53567,
+          "swaps": 0,
+          "swapped": 0,
+          "replays": 0,
+          "max_drift": 0.0,
+          "max_final_error": 1.035482810607391e-11,
+          "reference_paths": 1024,
+          "repeat_max": 0.0,
+          "replicas": 1,
+          "sites": 16,
+          "ordinary_extra": 0,
+          "guide_sha256": "8d947a85dc19fda31b0bb69886f420ec66d7b3d3beb4afad79d046659555a430",
+          "min_moves": 999,
+          "min_physical_changes": 746
+        },
+        "guide_sha256": "8d947a85dc19fda31b0bb69886f420ec66d7b3d3beb4afad79d046659555a430",
+        "checked_draws": 16384,
+        "max_draw_error": 0.0,
+        "physical_attempts": 262144,
+        "physical_exchanges": 64526,
+        "physical_swaps": 5556,
+        "min_physical_exchanges": 928,
+        "min_physical_changes": 182,
+        "min_moves": 336
+      }
+    }
+  },
+  {
+    "sector_size": 12870,
+    "exact_per_site": -0.33734544590161586,
+    "sign_changes": 1314,
+    "ordinary": {
+      "seed": 761492,
+      "draws": 16384,
+      "mean": -0.336854433652049,
+      "sigma": 0.0009760090575487235,
+      "error_in_se": 0.5030816525412912,
+      "energy_ess": {
+        "ess_bulk": 16090.082336238405,
+        "ess_tail": 16158.10530676264,
+        "ess_raw": 16316.662174651221,
+        "iat": 1.0041269362954264,
+        "tau_netket": 0.0020634681477131878
+      },
+      "energy_rhat": {
+        "rhat": 1.0002211261469176,
+        "rhat_bulk": 1.0000537961192881,
+        "rhat_folded": 1.0002211261469176
+      },
+      "logabs_rhat": {
+        "rhat": 1.0005099718930146,
+        "rhat_bulk": 1.0005099718930146,
+        "rhat_folded": 1.000323013213468
+      },
+      "mobility": 0.97442626953125
+    },
+    "hybrid": {
+      "seed": 184230,
+      "draws": 16384,
+      "mean": -0.33716601487039954,
+      "sigma": 0.0009653545316501822,
+      "error_in_se": 0.185870605392606,
+      "energy_ess": {
+        "ess_bulk": 16796.996180654205,
+        "ess_tail": 16413.649973495172,
+        "ess_raw": 16958.461607569847,
+        "iat": 0.9661253702804373,
+        "tau_netket": -0.01693731485978134
+      },
+      "energy_rhat": {
+        "rhat": 1.0005147457788477,
+        "rhat_bulk": 1.0005147457788477,
+        "rhat_folded": 1.000493815550926
+      },
+      "logabs_rhat": {
+        "rhat": 1.0012097196706464,
+        "rhat_bulk": 1.0004331510479916,
+        "rhat_folded": 1.0012097196706464
+      },
+      "mobility": 0.99359130859375,
+      "production": {
+        "sweeps": 256,
+        "physical_accepted": 13367,
+        "physical_changed": 12472,
+        "inner_attempts": 4194304,
+        "inner_accepted": 2854147,
+        "direct_attempts": 262144,
+        "direct_accepted": 177400,
+        "outer_accepted": 230528,
+        "swaps": 131072,
+        "swapped": 85733,
+        "replays": 3,
+        "max_drift": 1.4350823440700822e-07,
+        "max_final_error": 5.341850350948363e-09,
+        "reference_paths": 256,
+        "repeat_max": 0.0,
+        "replicas": 16,
+        "sites": 16,
+        "ordinary_extra": 0,
+        "physical_refresh": {
+          "sweeps": 1024,
+          "physical_accepted": 53634,
+          "physical_changed": 49990,
+          "inner_attempts": 1048576,
+          "inner_accepted": 270948,
+          "direct_attempts": 65536,
+          "direct_accepted": 16300,
+          "outer_accepted": 53634,
+          "swaps": 0,
+          "swapped": 0,
+          "replays": 0,
+          "max_drift": 0.0,
+          "max_final_error": 1.0879741552116684e-11,
+          "reference_paths": 1024,
+          "repeat_max": 0.0,
+          "replicas": 1,
+          "sites": 16,
+          "ordinary_extra": 0,
+          "guide_sha256": "8d947a85dc19fda31b0bb69886f420ec66d7b3d3beb4afad79d046659555a430",
+          "min_moves": 987,
+          "min_physical_changes": 757
+        },
+        "guide_sha256": "8d947a85dc19fda31b0bb69886f420ec66d7b3d3beb4afad79d046659555a430",
+        "checked_draws": 16384,
+        "max_draw_error": 0.0,
+        "physical_attempts": 262144,
+        "physical_exchanges": 64815,
+        "physical_swaps": 5451,
+        "min_physical_exchanges": 919,
+        "min_physical_changes": 178,
+        "min_moves": 332
+      }
+    }
+  },
+  {
+    "sector_size": 12870,
+    "exact_per_site": -0.33734544590161586,
+    "sign_changes": 1314,
+    "ordinary": {
+      "seed": 761493,
+      "draws": 16384,
+      "mean": -0.33815917201609125,
+      "sigma": 0.0008830184425783651,
+      "error_in_se": -0.9215278812290182,
+      "energy_ess": {
+        "ess_bulk": 16083.503195444926,
+        "ess_tail": 16628.369086033024,
+        "ess_raw": 16281.484360491375,
+        "iat": 1.0062964553623495,
+        "tau_netket": 0.003148227681174731
+      },
+      "energy_rhat": {
+        "rhat": 1.000675044281196,
+        "rhat_bulk": 1.0004062210361013,
+        "rhat_folded": 1.000675044281196
+      },
+      "logabs_rhat": {
+        "rhat": 1.00045578612535,
+        "rhat_bulk": 1.00045578612535,
+        "rhat_folded": 0.9994385617906953
+      },
+      "mobility": 0.97503662109375
+    },
+    "hybrid": {
+      "seed": 184231,
+      "draws": 16384,
+      "mean": -0.337095487786768,
+      "sigma": 0.0008750596014048413,
+      "error_in_se": 0.28564695987171546,
+      "energy_ess": {
+        "ess_bulk": 16731.826957848843,
+        "ess_tail": 16853.232505299748,
+        "ess_raw": 16654.786615293462,
+        "iat": 0.9837412137694512,
+        "tau_netket": -0.008129393115274386
+      },
+      "energy_rhat": {
+        "rhat": 1.0004104102371065,
+        "rhat_bulk": 0.9994034800863074,
+        "rhat_folded": 1.0004104102371065
+      },
+      "logabs_rhat": {
+        "rhat": 1.0001027306179882,
+        "rhat_bulk": 1.0001027306179882,
+        "rhat_folded": 0.9999148791115289
+      },
+      "mobility": 0.99365234375,
+      "production": {
+        "sweeps": 256,
+        "physical_accepted": 13415,
+        "physical_changed": 12474,
+        "inner_attempts": 4194304,
+        "inner_accepted": 2853145,
+        "direct_attempts": 262144,
+        "direct_accepted": 177560,
+        "outer_accepted": 230632,
+        "swaps": 131072,
+        "swapped": 85780,
+        "replays": 5,
+        "max_drift": 1.1166444698007538e-05,
+        "max_final_error": 9.157343328070056e-09,
+        "reference_paths": 256,
+        "repeat_max": 0.0,
+        "replicas": 16,
+        "sites": 16,
+        "ordinary_extra": 0,
+        "physical_refresh": {
+          "sweeps": 1024,
+          "physical_accepted": 53654,
+          "physical_changed": 49965,
+          "inner_attempts": 1048576,
+          "inner_accepted": 271300,
+          "direct_attempts": 65536,
+          "direct_accepted": 16225,
+          "outer_accepted": 53654,
+          "swaps": 0,
+          "swapped": 0,
+          "replays": 0,
+          "max_drift": 0.0,
+          "max_final_error": 3.650413304967515e-12,
+          "reference_paths": 1024,
+          "repeat_max": 0.0,
+          "replicas": 1,
+          "sites": 16,
+          "ordinary_extra": 0,
+          "guide_sha256": "8d947a85dc19fda31b0bb69886f420ec66d7b3d3beb4afad79d046659555a430",
+          "min_moves": 1001,
+          "min_physical_changes": 755
+        },
+        "guide_sha256": "8d947a85dc19fda31b0bb69886f420ec66d7b3d3beb4afad79d046659555a430",
+        "checked_draws": 16384,
+        "max_draw_error": 0.0,
+        "physical_attempts": 262144,
+        "physical_exchanges": 64681,
+        "physical_swaps": 5678,
+        "min_physical_exchanges": 903,
+        "min_physical_changes": 177,
+        "min_moves": 326
+      }
+    }
+  },
+  {
+    "sector_size": 12870,
+    "exact_per_site": -0.33734544590161586,
+    "sign_changes": 1314,
+    "ordinary": {
+      "seed": 761494,
+      "draws": 16384,
+      "mean": -0.3383415865088848,
+      "sigma": 0.0008820979854270877,
+      "error_in_se": -1.1292856618265963,
+      "energy_ess": {
+        "ess_bulk": 16080.179384583278,
+        "ess_tail": 16041.90163590077,
+        "ess_raw": 16075.08206307659,
+        "iat": 1.0192171919067818,
+        "tau_netket": 0.00960859595339092
+      },
+      "energy_rhat": {
+        "rhat": 0.9997738792376822,
+        "rhat_bulk": 0.9997568176952767,
+        "rhat_folded": 0.9997738792376822
+      },
+      "logabs_rhat": {
+        "rhat": 1.0007936527367762,
+        "rhat_bulk": 1.0007936527367762,
+        "rhat_folded": 1.0000549400794967
+      },
+      "mobility": 0.97442626953125
+    },
+    "hybrid": {
+      "seed": 184232,
+      "draws": 16384,
+      "mean": -0.33738723174536184,
+      "sigma": 0.0008650299474621537,
+      "error_in_se": -0.04830566140348172,
+      "energy_ess": {
+        "ess_bulk": 16216.766567373044,
+        "ess_tail": 16517.3450819335,
+        "ess_raw": 16385.603655242936,
+        "iat": 0.9999021302311055,
+        "tau_netket": -4.893488444723815e-05
+      },
+      "energy_rhat": {
+        "rhat": 1.0000189275593991,
+        "rhat_bulk": 1.000001641832062,
+        "rhat_folded": 1.0000189275593991
+      },
+      "logabs_rhat": {
+        "rhat": 0.9996955463640388,
+        "rhat_bulk": 0.9996955463640388,
+        "rhat_folded": 0.9993412128655499
+      },
+      "mobility": 0.9942626953125,
+      "production": {
+        "sweeps": 256,
+        "physical_accepted": 13472,
+        "physical_changed": 12589,
+        "inner_attempts": 4194304,
+        "inner_accepted": 2853745,
+        "direct_attempts": 262144,
+        "direct_accepted": 177706,
+        "outer_accepted": 230849,
+        "swaps": 131072,
+        "swapped": 85809,
+        "replays": 1,
+        "max_drift": 1.194242704727344e-08,
+        "max_final_error": 9.204901230130957e-09,
+        "reference_paths": 256,
+        "repeat_max": 0.0,
+        "replicas": 16,
+        "sites": 16,
+        "ordinary_extra": 0,
+        "physical_refresh": {
+          "sweeps": 1024,
+          "physical_accepted": 53583,
+          "physical_changed": 49889,
+          "inner_attempts": 1048576,
+          "inner_accepted": 271359,
+          "direct_attempts": 65536,
+          "direct_accepted": 16251,
+          "outer_accepted": 53583,
+          "swaps": 0,
+          "swapped": 0,
+          "replays": 0,
+          "max_drift": 0.0,
+          "max_final_error": 3.0587199439935375e-12,
+          "reference_paths": 1024,
+          "repeat_max": 0.0,
+          "replicas": 1,
+          "sites": 16,
+          "ordinary_extra": 0,
+          "guide_sha256": "8d947a85dc19fda31b0bb69886f420ec66d7b3d3beb4afad79d046659555a430",
+          "min_moves": 998,
+          "min_physical_changes": 747
+        },
+        "guide_sha256": "8d947a85dc19fda31b0bb69886f420ec66d7b3d3beb4afad79d046659555a430",
+        "checked_draws": 16384,
+        "max_draw_error": 0.0,
+        "physical_attempts": 262144,
+        "physical_exchanges": 64583,
+        "physical_swaps": 5542,
+        "min_physical_exchanges": 913,
+        "min_physical_changes": 183,
+        "min_moves": 330
+      }
+    }
+  }
+]

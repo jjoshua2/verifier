@@ -1,0 +1,338 @@
+[
+  {
+    "sector_size": 12870,
+    "exact_per_site": -0.33734544590161586,
+    "sign_changes": 1314,
+    "ordinary": {
+      "seed": 761491,
+      "draws": 16384,
+      "mean": -0.33938322677836835,
+      "sigma": 0.0009156902952903007,
+      "error_in_se": -2.2254040336929166,
+      "energy_ess": {
+        "ess_bulk": 15853.151028814405,
+        "ess_tail": 16510.640898073245,
+        "ess_raw": 15873.155059470095,
+        "iat": 1.0321829490492584,
+        "tau_netket": 0.016091474524629223
+      },
+      "energy_rhat": {
+        "rhat": 1.000575894110868,
+        "rhat_bulk": 1.000575894110868,
+        "rhat_folded": 0.9995549689180886
+      },
+      "logabs_rhat": {
+        "rhat": 1.0013743251931835,
+        "rhat_bulk": 1.0013743251931835,
+        "rhat_folded": 1.0007251048366248
+      },
+      "mobility": 0.97528076171875
+    },
+    "hybrid": {
+      "seed": 184229,
+      "draws": 16384,
+      "mean": -0.33774225599858754,
+      "sigma": 0.0008842158345437758,
+      "error_in_se": -0.44877062982752186,
+      "energy_ess": {
+        "ess_bulk": 16572.133712154053,
+        "ess_tail": 15922.311194164035,
+        "ess_raw": 16680.166837093584,
+        "iat": 0.9822443720146152,
+        "tau_netket": -0.008877813992692385
+      },
+      "energy_rhat": {
+        "rhat": 1.000515791691908,
+        "rhat_bulk": 0.9999728173900226,
+        "rhat_folded": 1.000515791691908
+      },
+      "logabs_rhat": {
+        "rhat": 1.0008965700809258,
+        "rhat_bulk": 1.0008965700809258,
+        "rhat_folded": 0.9999281276986737
+      },
+      "mobility": 0.97857666015625,
+      "production": {
+        "sweeps": 256,
+        "physical_accepted": 13425,
+        "physical_changed": 12449,
+        "inner_attempts": 4194304,
+        "inner_accepted": 2854388,
+        "direct_attempts": 262144,
+        "direct_accepted": 177298,
+        "outer_accepted": 230372,
+        "swaps": 131072,
+        "swapped": 85566,
+        "replays": 3,
+        "max_drift": 3.1964980869825244e-05,
+        "max_final_error": 8.506364168603398e-09,
+        "reference_paths": 256,
+        "repeat_max": 0.0,
+        "replicas": 16,
+        "sites": 16,
+        "ordinary_extra": 0,
+        "guide_sha256": "8d947a85dc19fda31b0bb69886f420ec66d7b3d3beb4afad79d046659555a430",
+        "checked_draws": 16384,
+        "max_draw_error": 0.0,
+        "physical_attempts": 262144,
+        "physical_exchanges": 64641,
+        "physical_swaps": 5525,
+        "min_physical_exchanges": 912,
+        "min_physical_changes": 177,
+        "min_moves": 339
+      }
+    }
+  },
+  {
+    "sector_size": 12870,
+    "exact_per_site": -0.33734544590161586,
+    "sign_changes": 1314,
+    "ordinary": {
+      "seed": 761492,
+      "draws": 16384,
+      "mean": -0.336854433652049,
+      "sigma": 0.0009760090575487235,
+      "error_in_se": 0.5030816525412912,
+      "energy_ess": {
+        "ess_bulk": 16090.082336238405,
+        "ess_tail": 16158.10530676264,
+        "ess_raw": 16316.662174651221,
+        "iat": 1.0041269362954264,
+        "tau_netket": 0.0020634681477131878
+      },
+      "energy_rhat": {
+        "rhat": 1.0002211261469176,
+        "rhat_bulk": 1.0000537961192881,
+        "rhat_folded": 1.0002211261469176
+      },
+      "logabs_rhat": {
+        "rhat": 1.0005099718930146,
+        "rhat_bulk": 1.0005099718930146,
+        "rhat_folded": 1.000323013213468
+      },
+      "mobility": 0.97442626953125
+    },
+    "hybrid": {
+      "seed": 184230,
+      "draws": 16384,
+      "mean": -0.3371171517312307,
+      "sigma": 0.0009070703260413341,
+      "error_in_se": 0.2516829884420286,
+      "energy_ess": {
+        "ess_bulk": 16108.482424071439,
+        "ess_tail": 15800.396108196233,
+        "ess_raw": 16165.520008792488,
+        "iat": 1.0135151848557102,
+        "tau_netket": 0.006757592427855119
+      },
+      "energy_rhat": {
+        "rhat": 1.0012847871015569,
+        "rhat_bulk": 1.0000262125917971,
+        "rhat_folded": 1.0012847871015569
+      },
+      "logabs_rhat": {
+        "rhat": 1.0025469323221494,
+        "rhat_bulk": 1.0025469323221494,
+        "rhat_folded": 1.000065523361527
+      },
+      "mobility": 0.97760009765625,
+      "production": {
+        "sweeps": 256,
+        "physical_accepted": 13317,
+        "physical_changed": 12411,
+        "inner_attempts": 4194304,
+        "inner_accepted": 2853019,
+        "direct_attempts": 262144,
+        "direct_accepted": 177289,
+        "outer_accepted": 230489,
+        "swaps": 131072,
+        "swapped": 85452,
+        "replays": 4,
+        "max_drift": 1.6239252781380387e-05,
+        "max_final_error": 9.363477992962999e-09,
+        "reference_paths": 256,
+        "repeat_max": 0.0,
+        "replicas": 16,
+        "sites": 16,
+        "ordinary_extra": 0,
+        "guide_sha256": "8d947a85dc19fda31b0bb69886f420ec66d7b3d3beb4afad79d046659555a430",
+        "checked_draws": 16384,
+        "max_draw_error": 0.0,
+        "physical_attempts": 262144,
+        "physical_exchanges": 65102,
+        "physical_swaps": 5570,
+        "min_physical_exchanges": 915,
+        "min_physical_changes": 175,
+        "min_moves": 320
+      }
+    }
+  },
+  {
+    "sector_size": 12870,
+    "exact_per_site": -0.33734544590161586,
+    "sign_changes": 1314,
+    "ordinary": {
+      "seed": 761493,
+      "draws": 16384,
+      "mean": -0.33815917201609125,
+      "sigma": 0.0008830184425783651,
+      "error_in_se": -0.9215278812290182,
+      "energy_ess": {
+        "ess_bulk": 16083.503195444926,
+        "ess_tail": 16628.369086033024,
+        "ess_raw": 16281.484360491375,
+        "iat": 1.0062964553623495,
+        "tau_netket": 0.003148227681174731
+      },
+      "energy_rhat": {
+        "rhat": 1.000675044281196,
+        "rhat_bulk": 1.0004062210361013,
+        "rhat_folded": 1.000675044281196
+      },
+      "logabs_rhat": {
+        "rhat": 1.00045578612535,
+        "rhat_bulk": 1.00045578612535,
+        "rhat_folded": 0.9994385617906953
+      },
+      "mobility": 0.97503662109375
+    },
+    "hybrid": {
+      "seed": 184231,
+      "draws": 16384,
+      "mean": -0.3374370244293753,
+      "sigma": 0.0008851389034548185,
+      "error_in_se": -0.1034623237121143,
+      "energy_ess": {
+        "ess_bulk": 15645.842006454526,
+        "ess_tail": 15952.761359760505,
+        "ess_raw": 16089.657803367576,
+        "iat": 1.0182938754962718,
+        "tau_netket": 0.009146937748135908
+      },
+      "energy_rhat": {
+        "rhat": 1.001098550135634,
+        "rhat_bulk": 1.0000751597452182,
+        "rhat_folded": 1.001098550135634
+      },
+      "logabs_rhat": {
+        "rhat": 1.001759229300315,
+        "rhat_bulk": 1.0012182647917536,
+        "rhat_folded": 1.001759229300315
+      },
+      "mobility": 0.978515625,
+      "production": {
+        "sweeps": 256,
+        "physical_accepted": 13504,
+        "physical_changed": 12545,
+        "inner_attempts": 4194304,
+        "inner_accepted": 2852974,
+        "direct_attempts": 262144,
+        "direct_accepted": 177901,
+        "outer_accepted": 230502,
+        "swaps": 131072,
+        "swapped": 85565,
+        "replays": 4,
+        "max_drift": 3.4598405268537746e-06,
+        "max_final_error": 9.3523375710447e-09,
+        "reference_paths": 256,
+        "repeat_max": 0.0,
+        "replicas": 16,
+        "sites": 16,
+        "ordinary_extra": 0,
+        "guide_sha256": "8d947a85dc19fda31b0bb69886f420ec66d7b3d3beb4afad79d046659555a430",
+        "checked_draws": 16384,
+        "max_draw_error": 0.0,
+        "physical_attempts": 262144,
+        "physical_exchanges": 64595,
+        "physical_swaps": 5583,
+        "min_physical_exchanges": 918,
+        "min_physical_changes": 181,
+        "min_moves": 326
+      }
+    }
+  },
+  {
+    "sector_size": 12870,
+    "exact_per_site": -0.33734544590161586,
+    "sign_changes": 1314,
+    "ordinary": {
+      "seed": 761494,
+      "draws": 16384,
+      "mean": -0.3383415865088848,
+      "sigma": 0.0008820979854270877,
+      "error_in_se": -1.1292856618265963,
+      "energy_ess": {
+        "ess_bulk": 16080.179384583278,
+        "ess_tail": 16041.90163590077,
+        "ess_raw": 16075.08206307659,
+        "iat": 1.0192171919067818,
+        "tau_netket": 0.00960859595339092
+      },
+      "energy_rhat": {
+        "rhat": 0.9997738792376822,
+        "rhat_bulk": 0.9997568176952767,
+        "rhat_folded": 0.9997738792376822
+      },
+      "logabs_rhat": {
+        "rhat": 1.0007936527367762,
+        "rhat_bulk": 1.0007936527367762,
+        "rhat_folded": 1.0000549400794967
+      },
+      "mobility": 0.97442626953125
+    },
+    "hybrid": {
+      "seed": 184232,
+      "draws": 16384,
+      "mean": -0.33680254783331914,
+      "sigma": 0.0008733797845497527,
+      "error_in_se": 0.6216059472645018,
+      "energy_ess": {
+        "ess_bulk": 16188.932891756782,
+        "ess_tail": 16048.307307387171,
+        "ess_raw": 16409.661249457444,
+        "iat": 0.9984362108962919,
+        "tau_netket": -0.0007818945518540676
+      },
+      "energy_rhat": {
+        "rhat": 1.0007774372667566,
+        "rhat_bulk": 1.0003196891403883,
+        "rhat_folded": 1.0007774372667566
+      },
+      "logabs_rhat": {
+        "rhat": 1.000757435240879,
+        "rhat_bulk": 1.000757435240879,
+        "rhat_folded": 1.0003794598410025
+      },
+      "mobility": 0.97991943359375,
+      "production": {
+        "sweeps": 256,
+        "physical_accepted": 13443,
+        "physical_changed": 12560,
+        "inner_attempts": 4194304,
+        "inner_accepted": 2851980,
+        "direct_attempts": 262144,
+        "direct_accepted": 177488,
+        "outer_accepted": 230594,
+        "swaps": 131072,
+        "swapped": 85714,
+        "replays": 4,
+        "max_drift": 8.038323436077022e-05,
+        "max_final_error": 5.64125057778142e-09,
+        "reference_paths": 256,
+        "repeat_max": 0.0,
+        "replicas": 16,
+        "sites": 16,
+        "ordinary_extra": 0,
+        "guide_sha256": "8d947a85dc19fda31b0bb69886f420ec66d7b3d3beb4afad79d046659555a430",
+        "checked_draws": 16384,
+        "max_draw_error": 0.0,
+        "physical_attempts": 262144,
+        "physical_exchanges": 64454,
+        "physical_swaps": 5543,
+        "min_physical_exchanges": 931,
+        "min_physical_changes": 178,
+        "min_moves": 323
+      }
+    }
+  }
+]

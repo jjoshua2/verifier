@@ -26,7 +26,7 @@ def checked(name, sha):
     return p
 
 
-def build(tmp, kap=4.05):
+def build(tmp, kap=4.05, transform=None, replay_transform=None):
     checked("heg.py", "9191307491c1a12d6243dc5595bc194ac8e37bd260ca1bc9064255b2e6af88dd")
     checked("export.py", "4d703c1f8d2aff6aebeb3e52b2c5e63b9e344c52a086eae2276d78072f5cf751")
     checked("picks.json", "1f4537d67864aebfca435ed26de2f6491b7aad833937e62b67775c6bdd0e3aeb")
@@ -35,8 +35,13 @@ def build(tmp, kap=4.05):
     src = src.replace("static double lu(", "static thread_local int parity;\nstatic double lu(")
     src = src.replace("ldet(F&f){", "ldet(F&f){parity=1;")
     src = src.replace("pv[j-k]=p;", "if((p!=j)!=(c[j]<0))parity=-parity;pv[j-k]=p;")
+    if transform is not None:
+        src = transform(src)
     path = Path(tmp)/"probe.cpp"
-    path.write_text(src + "\n" + (HERE/"replay.cpp").read_text())
+    replay = (HERE/"replay.cpp").read_text()
+    if replay_transform is not None:
+        replay = replay_transform(replay)
+    path.write_text(src + "\n" + replay)
     blas = next(Path(np.__file__).resolve().parent.with_name("numpy.libs").glob("libscipy_openblas64_*"))
     lib = Path(tmp)/"libprobe.so"
     subprocess.run(["g++", "-std=c++17", "-O3", "-march=native", "-ffast-math", *([] if os.getenv("ARCHIVE_MATH") else ["-fno-finite-math-only"]),
