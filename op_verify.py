@@ -310,6 +310,9 @@ def main(argv=None):
     p.add_argument("--max-gb", type=float, default=None, help="memory limit of the contraction")
     p.add_argument("--max-tflop", type=float, default=None, help="operation limit of the contraction")
     p.add_argument("--variance", choices=("auto", "yes", "no"), default="auto")
+    p.add_argument("--plain", action="store_true",
+                   help="variance with the full H^2 operator and the dense cost limit, as in QMBL's verifier. "
+                        "Same value, for comparisons only")
     p = sub.add_parser("lower-check", help="check a certified lower bound on the ground-state energy (LOWER_BOUNDS.md)")
     p.add_argument("--instance-file", required=True)
     p.add_argument("--certificate", required=True)
@@ -370,7 +373,8 @@ def main(argv=None):
             pass        # the sampling cross-check is skipped with a warning
         lim = {k: v for k, v in (("max_gb", a.max_gb), ("max_tflop", a.max_tflop)) if v is not None}
         meta = R.provenance(inst, a)
-        card = MPS.evaluate(inst, a.mps, seed=a.seed, n_samples=a.n_samples, limits=lim, variance=a.variance)
+        card = MPS.evaluate(inst, a.mps, seed=a.seed, n_samples=a.n_samples, limits=lim, variance=a.variance,
+                            fast=not a.plain)
         R.stamp(inst, card, meta)
         card["__METRIC__"] = card["energy_per_site"]
         out = SC.to_json(card)

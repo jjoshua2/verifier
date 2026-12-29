@@ -624,6 +624,15 @@ def contract(mps, mpo: MPO, layers: int = 1, chunk_bytes: float = 2e9, log=None)
             "log_norm": float(np.log(np.abs(norm)) + logscale), "wall_s": time.perf_counter() - t0}
 
 
+def free_gb() -> float:
+    """Memory this machine can still give, in GB; infinite where /proc/meminfo is missing."""
+    try:
+        with open("/proc/meminfo", encoding="ascii") as fh:
+            return next(int(q.split()[1]) for q in fh if q.startswith("MemAvailable")) / 1e6
+    except (OSError, StopIteration, ValueError):
+        return math.inf
+
+
 def cost_estimate(bond_dims: list, mpo_dims: list, d: int, itemsize: int = 8, chunk_bytes: float = 2e9) -> dict:
     """Floating-point operations and peak memory of <H> (and of <H^2>). Leading terms per site:
     2 x chi_l^2 chi_r d D (two tensordots) for <H>, x D for <H^2>; memory two environments
@@ -821,7 +830,7 @@ def sampling_check(inst: dict, mps: MPSFile, e_exact: float, n_samples: int, see
 # ------------------------------------------------------------------ the scorecard
 
 def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limits: dict | None = None,
-             variance: str = "auto", log=print) -> dict:
+             variance: str = "auto", log=print, fast: bool = True) -> dict:
     """Score one MPS file on one instance: exact <H>, sector, stated energy, sampling cross-check
     and, where it fits, the variance. Returns a scorecard for `op_verify.py combine`."""
     lim = dict(LIMITS, **(limits or {}))
@@ -928,12 +937,23 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
         except ImportError as exc:
             gate("sampling", "warn", f"skipped: {exc}")
 
+    square = None
+    if plan.names and variance != "no":
+        # The blocks of the energy are used again. fast: channels of H^2 that carry the same operator are merged, and
+        # the cost of the blocks decides, not that of dense tensors.
+        square = plan.squared(compact=fast)
+        small = square.cost()
+        cost["variance_operator"] = square.note
+        card["speedups"] = {"variance_operator": {"used": square.merged, "channels": square.note}} if fast else "off"
+        if fast:
+            cost.update(tflop_variance_dense=cost["tflop_variance"], gb_variance_dense=cost["gb_variance"],
+                        tflop_variance=small["tflop"], gb_variance=small["gb"])
+            lim["max_gb_variance"] = min(lim["max_gb_variance"], 0.8 * free_gb() + square.stored_gb())
     del plan
     want = variance == "yes" or (variance == "auto" and cost["gb_variance"] <= lim["max_gb_variance"]
                                  and cost["tflop_variance"] <= lim["max_tflop"])
     if want:
-        h2 = B.contract(B.Plan(mps.tensor, mps.n_sites, mpo.W, mps.basis, layers=2), log=log) \
-            if "charges" in cost else contract(mps, mpo, layers=2, log=log)
+        h2 = B.contract(square, log=log) if square is not None else contract(mps, mpo, layers=2, log=log)
         var = h2["value"] - E * E
         card["variance_total"] = var
         card["variance_wall_s"] = h2["wall_s"]

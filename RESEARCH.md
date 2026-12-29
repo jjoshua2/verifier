@@ -88,6 +88,19 @@ python -m pytest -q tests/test_resume.py                   # small runs for both
 QMBL_FULL_PAIR=1 python -m pytest -q tests/test_resume.py  # and a full pair killed twice
 ```
 
+## Variance of matrix product states
+
+`mps-score` contracts `<H^2>` with the square of the Hamiltonian's operator. With D channels on a bond the square has D^2,
+and O_a O_b and O_b O_a on separate sites are the same up to a sign. Such parallel channels are now merged
+(`mps_blocks.compress_square`), which leaves about D^2 / 2 and keeps the tensors sparse. Only channels with equal entries
+up to one factor are merged, so nothing is truncated. The merged operator is compared with the full one on a random
+product state, and the full one is used if they differ.
+
+For states with charges the size limits now judge the blocks that are contracted, not dense tensors of the same bond
+dimension, and the memory limit is at most 80% of what the machine has free. `--variance auto` therefore reports a
+variance for larger states than before. The card has the operator under `speedups`, and both costs. `--plain` uses the
+full operator and the dense limits, as QMBL's verifier does. States without charges take the dense route as before.
+
 ## Research-stable 2.9.1
 
 On a new pair with a deterministic, row-independent C spin state,
