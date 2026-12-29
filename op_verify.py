@@ -280,6 +280,8 @@ def main(argv=None):
                            help="bound spin proposal evaluation batches for JAX and Flax (keeps all chains)")
             p.add_argument("--spin-chains", type=int,
                            help="diagnostic only: change chain count for --second on a spin lattice")
+            p.add_argument("--plain", action="store_true",
+                           help="ordinary code only: do not save progress next to --out or continue a stopped run")
             p.add_argument("--heg-workers", type=int,
                            help="concurrent HEG local-energy chunks on CPU (default one)")
             p.add_argument("--heg-residuals", action="store_true",
@@ -558,8 +560,28 @@ def main(argv=None):
         ap.error("--heg-residuals is only supported for HEG2D and HEG3D")
     if a.heg_burnin_refresh and inst["model"] not in I.HEG_MODELS:
         ap.error("--heg-burnin-refresh is only supported for HEG2D and HEG3D")
+    from qrec_verify import resume
+    own_state = a.spin_guide or a.early_abort or a.abort_report or a.spin_starts or a.spin_warm_start or a.spin_trace
+    a.checkpoint = bool(a.out and not a.plain and inst["model"] in resume.MODELS and not own_state)
+    if inst["model"] in resume.MODELS and not a.checkpoint:
+        print("[score] progress is not saved: " + ("--plain" if a.plain else "no --out" if not a.out else
+              "spin diagnostics and guided burn cannot be continued"), flush=True)
     from qrec_verify import progress
     meta = R.provenance(inst, a)
+    checkpoint = None
+    def refuse(exc):
+        print(f"[score] cannot continue: {exc}. Nothing was sampled or overwritten. Use the original command and "
+              "machine, or a new output path for a new measurement.", file=sys.stderr, flush=True)
+        return resume.CANNOT_CONTINUE
+
+    if a.checkpoint:
+        checkpoint = resume.Checkpoint(a.out, dict(
+            meta, runtime=resume.runtime(), seed=a.seed, second=a.second,
+            **{k: getattr(a, k) for k in ("chunk_size", "host_chunk", "min_samples", "sigma_target", "max_hours")}))
+        try:
+            checkpoint.check()
+        except resume.CannotContinue as exc:
+            return refuse(exc)
     watch = None
     if a.early_abort or a.abort_report or a.spin_starts or a.spin_warm_start or a.spin_trace:
         from qrec_verify.spin_watch import SpinWatch
@@ -618,7 +640,9 @@ def main(argv=None):
                            min_samples=a.min_samples, sigma_target=a.sigma_target, second=a.second,
                            spin_burn=a.spin_burn, spin_chains=a.spin_chains, spin_batch=a.spin_batch,
                            spin_watch=watch, spin_compact=a.spin_compact, spin_guide=a.spin_guide,
-                           spin_hybrid=a.spin_hybrid, spin_host_dedup=a.spin_host_dedup)
+                           spin_hybrid=a.spin_hybrid, spin_host_dedup=a.spin_host_dedup, checkpoint=checkpoint)
+    except resume.CannotContinue as exc:
+        return refuse(exc)
     finally:
         st.close()
     card["seed"] = a.seed
@@ -626,12 +650,18 @@ def main(argv=None):
     card["state_spec"] = a.state
     card["state_framework"] = st.kind
     card["isolation"] = st.info
+    if checkpoint is not None:
+        card["resumed_at"] = checkpoint.resumed_at
     if st.host is not None:
         card["host_calls"] = {"calls": st.host.n_calls, "configurations": st.host.n_configs}
     out = SC.to_json(card)
     if a.out:
         pathlib.Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-        pathlib.Path(a.out).write_text(out)
+        tmp = pathlib.Path(a.out + ".tmp")              # whole or absent, also after a stop at this point
+        tmp.write_text(out)
+        tmp.replace(a.out)
+    if checkpoint is not None:
+        checkpoint.finish()
     if card.get("incomplete"):
         print(f"[score] {card['stop']} after {card['n_samples']} samples, no estimate", flush=True)
         return 3

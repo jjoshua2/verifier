@@ -479,7 +479,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
                      max_samples: int | None = None, chunk_size: int | None = None,
                      kernel: Callable | None = None, log: Callable = print, per_site: float = 1.0,
                      own: bool = False, stop_invalid: bool = False, spin_batch: int | None = None,
-                     spin_watch=None, spin_guide=None, spin_hybrid=False, energy_host=None) -> dict:
+                     spin_watch=None, spin_guide=None, spin_hybrid=False, energy_host=None,
+                     checkpoint=None) -> dict:
     """Burn in n_burn sweeps per chain (in chunks of BURN_CHUNK, with progress lines), then run the
     chains block by block until at least min_samples are in and the largest of the three sigma
     estimates reaches the target, or the time cap or max_samples is hit. Returns the per-chain series as measure.collect does, plus
@@ -501,6 +502,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
 
     if spin_hybrid and (spin_guide is None or getattr(sampler, "n_replicas", 1) != SPIN["n_replicas"]):
         raise ValueError("hybrid production needs a guided PT sampler")
+    if checkpoint is not None and (spin_watch is not None or spin_guide is not None):
+        raise ValueError("spin diagnostics and guided burn keep state of their own and cannot be continued")
     if spin_watch is not None and (not stop_invalid or not isinstance(system.hilbert, nk.hilbert.Spin)):
         raise ValueError("spin diagnostics require a spin sampler with stop_invalid")
     model_args = dict(model=model)
@@ -562,6 +565,34 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
     # Burn-in in chunks of BURN_CHUNK sweeps (statistically the same as one call), so a long burn-in
     # prints progress instead of hours of silence.
     done = 0
+    host = getattr(model, "host", None)
+    rngs = dict(check=rng, **(dict(batch=batch_rng) if spin_batch is not None else {}))
+
+    def save():
+        if checkpoint is not None:
+            checkpoint.save(vs, dict(done=done, b=b, rep_n=rep_n, rep_worst=rep_worst, checks=checks,
+                                     wall=time.perf_counter() - t0, compact_work=getattr(kernel, "compact_work", None),
+                                     host=[host.n_calls, host.n_configs] if host is not None else None,
+                                     energy_host=energy_host.work if energy_host is not None else None),
+                            dict(e_b=e_b, l_b=l_b, a_b=a_b, z_b=z_b, prev_last=prev_last, rep_x=rep_x, rep_l=rep_l), rngs)
+            if checkpoint.failed is not None and not getattr(save, "told", False):
+                save.told = True
+                log(f"[score] progress can no longer be saved ({checkpoint.failed}), the run goes on without")
+
+    saved = checkpoint.load(vs, rngs) if checkpoint is not None else None
+    if saved is not None:
+        old, arr = saved
+        done, b, rep_n, rep_worst, checks = (old[k] for k in ("done", "b", "rep_n", "rep_worst", "checks"))
+        e_b, l_b, a_b, z_b = (arr[k] for k in ("e_b", "l_b", "a_b", "z_b"))
+        prev_last, rep_x, rep_l = (arr.get(k) for k in ("prev_last", "rep_x", "rep_l"))
+        if old["compact_work"] is not None:
+            kernel.compact_work.update(old["compact_work"])
+        if old["host"] is not None:
+            host.n_calls, host.n_configs = old["host"]
+        if old["energy_host"] is not None:
+            energy_host.work.update(old["energy_host"])
+        t0 -= old["wall"]
+        log(f"[score] continued after {done} burn-in sweeps and {b} blocks, {old['wall'] / 60:.1f} min so far")
     if spin_guide is not None:
         guided = GuidedBurn(vs, spin_guide, seed)
         log(f"[guide] {guide_sweeps} corrected sweeps plus {EXTRA} ordinary sweeps")
@@ -608,6 +639,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             if stop_invalid:
                 return incomplete(stop, 0)
             break
+        save()
     if spin_hybrid:
         from .guided import GuidedProduction
         production = GuidedProduction(guided)
@@ -737,6 +769,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
                 return incomplete(stop, b)
         if stop and b >= MIN_BLOCKS:   # a cap before MIN_BLOCKS blocks still samples up to them, so the card can be written
             break
+        if stop is None:                # never after the last block: a run stopped there repeats that block and ends
+            save()
     e_all = np.concatenate(e_b, axis=1)
     diagnostic = spin_watch.finish(vs, stop) if spin_watch is not None else {}
     if guided is not None:
@@ -761,7 +795,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
              system=None, log: Callable = print, second: bool = False, spin_burn: int | None = None,
              spin_chains: int | None = None, spin_batch: int | None = None,
              spin_watch=None, spin_compact: bool = False, spin_guide=None, spin_hybrid=False,
-             spin_host_dedup=False) -> dict:
+             spin_host_dedup=False, checkpoint=None) -> dict:
     """Score one state on one instance. Returns the scorecard (dict, JSON-ready).
 
     Since v1.3 (2026-10-08: lowest energy wins, one run per experiment) a score is a FIXED
@@ -818,7 +852,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
                            sigma_target_total=(tgt * div if tgt else None), max_seconds=max_hours * 3600,
                            chunk_size=chunk_size, kernel=kernel, log=log, per_site=div, own=own, stop_invalid=True,
                            spin_batch=spin_batch, spin_watch=spin_watch, spin_guide=spin_guide,
-                           spin_hybrid=spin_hybrid and not second, energy_host=energy_host)
+                           spin_hybrid=spin_hybrid and not second, energy_host=energy_host, checkpoint=checkpoint)
     if ser.get("incomplete"):
         # Emit the failed gate and raw work counts. There is no usable energy.
         return dict(ser, instance_id=inst["instance_id"], state_hash=Me.state_hash(variables),
