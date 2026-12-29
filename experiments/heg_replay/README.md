@@ -59,3 +59,27 @@ Each `move_s` covers random draws and the move across all chains. Each `energy_s
 per configuration. The second program measures 16 consecutive step adaptations
 starting from uniform positions. It drops the first window from the timing mean.
 Neither program runs to equilibrium, evaluates the closing gates, or qualifies a card.
+
+## Selected single-electron proposals
+
+The draft's CPU kernel can draw just the selected electron's displacement
+using the original flattened JAX indices. The first use of each window shape
+checks each returned batch against dense JAX and stops on any byte difference.
+It requires the pinned x64 CPU JAX and jaxlib 0.8.3, partitionable Threefry
+and at least 32 electrons. Other layouts and the all-electron sampler keep
+the full draws. This changes no step sizes, keys, samples or energy checks.
+
+From the verifier root, using the frozen archive extracted above, run
+
+```sh
+OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=1 PYTHONPATH=. python experiments/heg_replay/proposal_bench.py "$d" > proposals.json
+```
+
+Pass the directory containing `cmp` and `params` as the archive argument.
+Three paired repetitions use keys 4101–4103, each with 128 chains and 50 or
+184 steps. The dense and selected arms must agree on every proposal, final
+position, acceptance count, sign and log amplitude, plus the energy components
+at the end of the 184-step windows. The script also times the unchanged
+all-electron sampler. Warm timings exclude compilation and initial comparisons.
+Report draw time separately from kernel and total time. Seconds saved producing
+draws do not establish an end-to-end speedup on a shared host.

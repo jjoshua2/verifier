@@ -154,16 +154,49 @@ def select(inst: dict, variables) -> Kernel:
     raise Unsupported("no compiled kernel covers this state (" + "; ".join(why) + ")")
 
 
-def make_draws(n_chains, n, dim, moves):
+def _selected_normal(key, i, n, dim):
+    """Select only the requested coordinates from a partitionable x64 JAX normal draw.
+
+    Each coordinate uses the original flattened (chain, electron, coordinate)
+    index. Keep JAX's own generator and its double-precision inverse CDF.
+    """
+    import jax
+    import jax.numpy as jnp
+    from jax.extend.random import threefry_2x32
+
+    row = jnp.arange(i.size, dtype=jnp.uint32) * n + i.astype(jnp.uint32)
+    lo = (row[:, None] * dim + jnp.arange(dim, dtype=jnp.uint32)).ravel()
+    counts = jnp.concatenate([jnp.zeros_like(lo), lo])
+    high, low = jnp.split(threefry_2x32(jax.random.key_data(key), counts), 2)
+    bits = (high.astype(jnp.uint64) << 32) | low.astype(jnp.uint64)
+    mantissa = (bits >> 12) | jnp.uint64(0x3ff0000000000000)
+    u = jax.lax.bitcast_convert_type(mantissa, jnp.float64) - 1.
+    lower = np.nextafter(-1., 0.)
+    u = jnp.maximum(lower, u * (1. - lower) + lower)
+    return (np.sqrt(2.) * jax.lax.erf_inv(u)).reshape(i.size, dim)
+
+
+def make_draws(n_chains, n, dim, moves, *, sparse=True):
     """(key, count) -> the draws of continuum's `count` Metropolis moves for this key, bit for bit."""
     import functools
 
     import jax
     import jax.numpy as jnp
 
+    # Use dense JAX draws for small cells and other random number layouts.
+    use_selected = (sparse and moves == "one" and n >= 32 and n_chains * n * dim < 2**32
+                    and jax.__version__ == "0.8.3" and jax.lib.__version__ == "0.8.3"
+                    and jax.config.x64_enabled and jax.config.jax_threefry_partitionable
+                    and jax.config.jax_default_prng_impl == "threefry2x32"
+                    and jax.default_backend() == "cpu")
+
     def one_move(key):
         k1, k2 = jax.random.split(key)
         ka, kb = jax.random.split(k1)                           # molecule._displacement
+        if use_selected and str(jax.random.key_impl(ka)) == "threefry2x32":
+            i = jax.random.randint(kb, (n_chains,), 0, n)
+            u = jnp.log(jax.random.uniform(k2, (n_chains,)))
+            return i.astype(jnp.int32), _selected_normal(ka, i, n, dim), u
         z = jax.random.normal(ka, (n_chains, n * dim))
         u = jnp.log(jax.random.uniform(k2, (n_chains,)))
         if moves == "all":
@@ -175,10 +208,26 @@ def make_draws(n_chains, n, dim, moves):
     def part(keys, start, count):
         return jax.lax.map(one_move, jax.lax.dynamic_slice_in_dim(keys, start, count))
 
+    # Check each production shape once against the full JAX draw before
+    # returning the corresponding batch. The check consumes no additional key.
+    reference = make_draws(n_chains, n, dim, moves, sparse=False) if use_selected else None
+    checked = set()
+
     def draws(key, count, most=64):
         keys = jax.random.split(key, count)
+        shape = (count, most, str(key.dtype), key.shape)
+        compare = reference is not None and shape not in checked
+        if compare:
+            expected = reference(key, count, most)
         for start in range(0, count, most):
-            yield tuple(np.asarray(a) for a in part(keys, start, min(most, count - start)))
+            batch = tuple(np.asarray(a) for a in part(keys, start, min(most, count - start)))
+            if compare:
+                for a, b in zip(batch, next(expected), strict=True):
+                    if a.shape != b.shape or a.dtype != b.dtype or a.tobytes() != b.tobytes():
+                        raise ArithmeticError("HEG sparse proposals differ from dense JAX")
+            yield batch
+        if compare:
+            checked.add(shape)
     return draws
 
 
