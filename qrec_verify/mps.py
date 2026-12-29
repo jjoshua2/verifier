@@ -744,6 +744,13 @@ class NetKetMap:
         return x
 
 
+def _sample_moments(values):
+    """Avoid reduction roundoff on a repeated, bit-identical local energy."""
+    if np.all(values == values[0]):
+        return float(values[0]), 0.0
+    return float(values.mean()), float(values.std(ddof=1))
+
+
 def sampling_check(inst: dict, mps: MPSFile, e_exact: float, n_samples: int, seed: int,
                    system=None, chunk: int = 64, log=None, plan=None) -> dict:
     """Perfect samples from the MPS, local energies with the verifier's NetKet Hamiltonian and the
@@ -797,10 +804,10 @@ def sampling_check(inst: dict, mps: MPSFile, e_exact: float, n_samples: int, see
     # A Hermitian H constrains the expectation, not the imaginary part at
     # each configuration. Perfect samples are independent here.
     im = np.imag(e_loc)
-    im_mean = float(im.mean())
-    im_se = float(im.std(ddof=1)) / math.sqrt(n_samples) if n_samples > 1 else 0.0
+    im_mean, im_sd = _sample_moments(im)
+    im_se = im_sd / math.sqrt(n_samples)
     e = np.real(e_loc)
-    mean, sd = float(e.mean()), float(e.std(ddof=1))
+    mean, sd = _sample_moments(e)
     se = sd / math.sqrt(n_samples)
     z = (mean - e_exact) / se if se > 0 else (0.0 if abs(mean - e_exact) < 1e-9 * max(1, abs(e_exact)) else math.inf)
     if log:

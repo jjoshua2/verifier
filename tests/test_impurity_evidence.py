@@ -71,3 +71,17 @@ def test_cross_check(tmp_path, fault):
 def test_sector():
     assert M.sector_targets(I.load('Impurity/TB-DMFT-SOC_9')) == {'n_total':36}
     assert M.sector_targets(I.load('Impurity/TB-DMFT_9')) == {'n_up':19,'n_dn':19}
+
+
+def test_constant_cross_check(tmp_path):
+    import numpy as np
+    e = -63.62972443004869
+    values = np.full(512, e)
+    assert M._sample_moments(values) == (e, 0.)
+    values[-1] = np.nextafter(e, 0.)
+    assert M._sample_moments(values)[1] > 0
+    inst, a, b = pair(tmp_path)
+    a['sampling'].update(stderr_total=0., mean_total=-112., z=0.)
+    assert combine(inst, a, b)['verified']
+    a['sampling']['mean_total'] += 1.e-5
+    assert not combine(inst, a, b)['verified']

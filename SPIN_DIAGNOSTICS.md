@@ -1,4 +1,4 @@
-# Spin diagnostics for research-stable 2.7.0rc4
+# Spin diagnostics for research-stable 2.7
 
 Use a pilot to find an impractical budget, an extreme local energy or a persistent dependence on the initial configurations. For a measurement, choose fresh seeds before sampling and keep both complete runs. Selecting successful pilots, discarding warnings or retrying seeds until the results agree can bias an energy.
 
@@ -15,7 +15,7 @@ Use a pilot to find an impractical budget, an extreme local energy or a persiste
 | `score --early-abort` | Probe the burn rate and stop on severe problems | Never, including survivors |
 | `score --spin-starts FILE` or `--spin-warm-start FILE` | Change initial spins, optionally with early stops | Never |
 
-Use the fork's CLI and fresh paths. The index launcher stays pinned. Submission checks remain on QMBL v1.14.3.
+Use fresh paths. For the index launcher, use verify.py score or verify.py pair on the pinned revision. Submission checks remain on QMBL v1.14.3.
 
 ```sh
 python op_verify.py score --instance-file "$INSTANCE" --state "$STATE" --params "$PARAMS" \
