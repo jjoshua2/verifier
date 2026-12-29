@@ -30,7 +30,7 @@ def run(inst: dict, chi: int = 400, sweeps: int = 20, hyb: str = "plain", log=pr
         n_el: int | None = None, roles: str = "forktps", return_objects: bool = False,
         save_mps: str | None = None, real_soc: bool = False,
         block_parity: bool = False, opposite: bool = False, layout: str = "original",
-        compute_variance: bool = True) -> dict:
+        compute_variance: bool = True, grouped: bool = False, build_only: bool = False) -> dict:
     """DMRG of the instance's impurity Hamiltonian built in TeNPy (or of `par`, e.g. a truncated bath, with the
     instance's electron number, or n_el). roles: 'forktps' (forkTPS's Kanamori roles with spin-orbit coupling, the
     default) or 'blocks' (ud_1 = up, ud_0 = down for every orbital: v1.9's refused construction)."""
@@ -145,10 +145,18 @@ def run(inst: dict, chi: int = 400, sweeps: int = 20, hyb: str = "plain", log=pr
                         pair(-J, f"{cd(rup[m])} {c(rdn[m])}", f"{cd(rdn[mp])} {c(rup[mp])}")
                         Jpair = -J if real_soc and 1 in (m, mp) else J
                         pair(Jpair, f"{cd(rup[m])} {cd(rdn[m])}", f"{c(rdn[mp])} {c(rup[mp])}")
-            MPOModel.__init__(self, lat, self.calc_H_MPO())
+            if grouped:
+                from experiments.impurity.star import grouped_mpo
+                op = grouped_mpo(self, perm, M)
+            else:
+                op = self.calc_H_MPO()
+            MPOModel.__init__(self, lat, op)
 
     t0 = time.perf_counter()
     model = Model()
+    build_s = time.perf_counter() - t0
+    if build_only:
+        return model, perm
     # initial product state with N electrons: fill the lowest bath levels first
     T0 = T[par["blocks"][0]]
     order = np.argsort(np.real(np.diag(T0)))
@@ -171,7 +179,11 @@ def run(inst: dict, chi: int = 400, sweeps: int = 20, hyb: str = "plain", log=pr
     params = {"mixer": True, "max_E_err": 1e-12, "trunc_params": {"chi_max": chi, "svd_min": 1e-12},
               "max_sweeps": sweeps, "min_sweeps": min(6, sweeps),
               "max_trunc_err": 1.0}   # TeNPy 1.1 aborts above 1e-4 by default; the variance reports the truncation
+    tick = time.perf_counter()
+    cpu = time.process_time()
     info = dmrg.run(psi, model, params)
+    solve_s = time.perf_counter() - tick
+    cpu_s = time.process_time() - cpu
     E = float(np.real(info["E"]))
     log(json.dumps({"instance": inst["instance_id"], "energy": E, "hyb": hyb, "stage": "dmrg done"}))
     if real_soc and any(np.issubdtype(psi.get_B(k).dtype, np.complexfloating) for k in range(n)):
@@ -196,6 +208,8 @@ def run(inst: dict, chi: int = 400, sweeps: int = 20, hyb: str = "plain", log=pr
            "N": float(np.sum(psi.expectation_value("Ntot"))), "Sz": float(np.real(np.sum(psi.expectation_value("Sz")))),
            "hyb": hyb, "roles": roles if par["soc"] else "spin", "wall_s": time.perf_counter() - t0,
            "varbench": sorted(r["energy"] for r in inst["rows"] if r.get("bound_type") == "variational")[:1]}
+    out.update(grouped=grouped, width=max(model.H_MPO.chi), build_s=build_s, solve_s=solve_s, cpu_s=cpu_s,
+               sweeps_done=int(info["sweep_statistics"]["sweep"][-1]))
     log(json.dumps(out))
     if return_objects:
         out["_objects"] = (model, psi)

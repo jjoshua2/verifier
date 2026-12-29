@@ -17,6 +17,42 @@ done
 
 The oracle builds all columns of the six-orbital Fock matrix independently in three site orders. The second test uses 32 configurations per full Hamiltonian, including unbalanced SOC blocks. It compares the sparse term list and the particle-conserving NetKet operator against direct creation and annihilation. NetKet recommends its specialized representation at fixed filling. Its padding is larger for these sparse stars. The evaluator uses the generic operator for impurity sampling and drops only zero matrix elements before fetching amplitudes. Neither gate threshold changes. An expected failure on a Hermitian two-site state shows why the pointwise imaginary limit needs upstream review. Inspect the imaginary mean and standard error as diagnostics only.
 
+### Faster DMRG on the three-orbital star
+
+Use this branch for **optimization**. Use the [scoring preview](https://github.com/jjoshua2/verifier/pull/5) in a separate checkout for research pairs. The older pilots below describe the original branch and its sampling checks.
+
+From the verifier root with the solver environment above, set JAX x64 and run one CPU thread per solver. Each output path must be new.
+
+```bash
+export PYTHONPATH="$PWD" JAX_ENABLE_X64=true OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+python experiments/impurity/check_star.py
+for n in 9 19
+do
+  for graph in stock grouped
+  do
+    python experiments/impurity/bench.py "$n" 64 8 arms "$graph" "runs/$n-64-$graph"
+  done
+  for sector in odd complex
+  do
+    python experiments/impurity/bench.py "$n" 64 8 arms grouped "runs/$n-64-$sector" --sector "$sector"
+  done
+  python experiments/impurity/bench.py "$n" 192 12 arms grouped "runs/$n-192"
+done
+python experiments/impurity/bench.py 9 192 12 arms stock runs/9-192-stock
+for layout in arms wings
+do
+  python experiments/impurity/bench.py 19 160 8 "$layout" grouped "runs/19-160-$layout"
+done
+python experiments/impurity/bench.py 9 384 16 arms grouped runs/9-384
+python experiments/impurity/bench.py 19 256 12 arms grouped runs/19-256
+```
+
+The two graphs use identical explicit TeNPy couplings. In `star.py` the channel on each cut is indexed by its impurity endpoint and operator, with the hopping coefficient on the bath end. This is specific to the finite star Hamiltonian. The reference TeNPy graph remains the default in the low-level test script. The regression constructs the two complete 4096-dimensional sparse matrices independently of the direct Fock calculation. It checks the original, arms and wings permutations for plain, complex SOC and rephased real SOC models. The wrong Kanamori role assignment must fail the comparison.
+
+On both production inputs the number of electrons in a balanced block is even. The default search uses that parity and a rephased real basis. The odd start moves one electron between blocks at fixed total charge. The complex control keeps even parity and the unrotated complex Hamiltonian. Each search uses the same seed and a new product state. The `sweeps` input is TeNPy's max_sweeps setting. Read the actual final sweep from `sweeps_done`.
+
+In state.json, `cpu_s` counts process time in dmrg.run alone. `solve_s` is elapsed time for that call. Neither includes graph construction, export, variance or verification. `stored` is solver metadata. Use `contracted` (ungrouped verifier operator) and `second` (grouped operator) on the reloaded state to compare final energies. Both evaluations use the full complex Hamiltonian with restored phases. A changed DMRG trajectory at fixed truncation is possible even for identical operators. The gap uses the instance's best variational total. Preserve state.h5 for independent verification.
+
 ### Reproduce queued checkpoints
 
 Use the HDF5 release assets linked from the entry metadata in [#82](https://github.com/quantum-many-body-leaderboard/open-problems/pull/82), [#84](https://github.com/quantum-many-body-leaderboard/open-problems/pull/84) and [#119](https://github.com/quantum-many-body-leaderboard/open-problems/pull/119). Put them at `entry/82.h5`, `entry/84.h5` and `entry/119.h5`. The runner verifies each SHA-256 before loading. Use fresh output paths and separate processes for the two measurements. Each includes 512 independent samples and an exact contraction of the trial. The optional second moment is disabled. Both draws use the same sampling implementation.
