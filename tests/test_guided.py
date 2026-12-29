@@ -144,13 +144,16 @@ def test_audit_guide(variant):
     k = 4096*c["n_chains"]*r
     c["guided_burn"] = dict(guide_sha256="a"*64,sites=16,replicas=r,sweeps=4096,
         direct_attempts=k,inner_attempts=16*k,reference_paths=4096,ordinary_extra=G.EXTRA,
-        min_moves=14,min_physical_changes=10,physical_changed=4096,physical_accepted=5000,
+        min_moves=14,min_physical_changes=10,physical_changed=20000,physical_accepted=25000,
+        replays=2,max_drift=1.e-5,
         swaps=k//2 if r>1 else 0,swapped=60 if r>1 else 0,inner_accepted=k,
-        outer_accepted=5000,direct_accepted=1000,max_final_error=3e-10,repeat_max=0.)
+        outer_accepted=25000,direct_accepted=100000,max_final_error=3e-10,repeat_max=0.)
     assert R.audit_card(inst,c,"test") == []
     for key,v in [("sweeps",4080),("swaps",1),("min_physical_changes",0),("ordinary_extra",0),
                   ("max_final_error",1e-6),("repeat_max",float("nan")),("reference_paths",4095),
-                  ("inner_attempts",16*k-1),("guide_sha256","b"*64),("direct_attempts",k-1)]:
+                  ("inner_attempts",16*k-1),("replays",0),("replays",k+1),("replays",False),
+                  ("max_drift",float("inf")),("physical_changed",10),("inner_accepted",100),
+                  ("min_moves",9012),("outer_accepted",24999),("physical_accepted",25001),("guide_sha256","b"*64),("direct_attempts",k-1)]:
         altered = deepcopy(c)
         altered["guided_burn"][key]=v
         assert R.audit_card(inst,altered,"test"),key

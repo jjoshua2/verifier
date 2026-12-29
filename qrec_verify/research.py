@@ -245,6 +245,51 @@ def gate_evidence(inst, c):
     return None
 
 
+def valid_guide_report(inst, card, meta):
+    """Cross-check workload and movement totals before accepting a guided score."""
+    from .guided import EXTRA
+
+    w = card.get("guided_burn")
+    chains = card.get("n_chains")
+    digest = meta.get("spin_guide_sha256")
+    if (inst.get("model") not in ("Heisenberg", "J1J2") or card.get("kind") == "mps"
+            or not isinstance(w, dict) or type(chains) is not int or chains <= 0
+            or not isinstance(digest, str) or len(digest) != 64
+            or any(ch not in "0123456789abcdef" for ch in digest) or w.get("guide_sha256") != digest):
+        return False
+    counters = ("sweeps", "sites", "replicas", "ordinary_extra", "reference_paths", "replays",
+                "inner_attempts", "inner_accepted", "direct_attempts", "direct_accepted",
+                "outer_accepted", "physical_changed", "physical_accepted", "min_physical_changes",
+                "min_moves", "swaps", "swapped")
+    if any(type(w.get(k)) is not int for k in counters):
+        return False
+    r = SC.SPIN["n_replicas"] if card.get("variant") == "first" else 1
+    physical = chains * w["sweeps"]
+    paths = physical * r
+    # A changed endpoint needs at least one accepted inner exchange. A
+    # physical change is also an outer acceptance. No change can occur
+    # without an accepted outer proposal or direct exchange.
+    return (w["replicas"] == r and w["sites"] == inst.get("n_sites")
+            and w["sites"] in (8, 16, 64, 96) and w["sweeps"] >= SC.SPIN["n_burn"]
+            and w["reference_paths"] == w["sweeps"] and w["ordinary_extra"] == EXTRA
+            and card.get("n_burn") == w["sweeps"] + EXTRA
+            and w["direct_attempts"] == paths and w["inner_attempts"] == paths * w["sites"]
+            and 0 < w["direct_accepted"] <= paths
+            and 0 < w["min_physical_changes"] * chains <= w["physical_changed"]
+            and w["physical_changed"] <= w["inner_accepted"] <= w["inner_attempts"]
+            and w["physical_changed"] <= w["physical_accepted"] <= physical
+            and w["physical_accepted"] <= w["outer_accepted"] <= paths
+            and (r > 1 or w["physical_accepted"] == w["outer_accepted"])
+            and 0 < w["min_moves"] * chains * r <= w["outer_accepted"] + w["direct_accepted"]
+            and w["swaps"] == (paths // 2 if r > 1 else 0)
+            and (0 < w["swapped"] <= w["swaps"] if r > 1 else w["swapped"] == 0)
+            and 0 <= w["replays"] <= paths
+            and finite_number(w.get("max_drift")) and w["max_drift"] >= 0
+            and (w["replays"] > 0 or w["max_drift"] == 0)
+            and all(finite_number(w.get(k)) and 0 <= w[k] <= 1e-8
+                    for k in ("max_final_error", "repeat_max")))
+
+
 def audit_card(inst, c, tag, *, digest=None):
     """Check the evidence from a single research measurement independently."""
     errors = []
@@ -291,32 +336,7 @@ def audit_card(inst, c, tag, *, digest=None):
                         and 0 <= ctrl["max_rel"] <= SC.KERNEL_CHECK["rtol"],
                         "missing or failed compact spin control check")
     if "spin_guide_sha256" in meta or "guided_burn" in c:
-        from .guided import EXTRA
-        from .score import SPIN
-        w = c.get("guided_burn")
-        reps = SPIN["n_replicas"] if c.get("variant") == "first" else 1
-        require(inst["model"] in ("Heisenberg", "J1J2") and isinstance(w, dict)
-                and c.get("kind") != "mps" and isinstance(meta.get("spin_guide_sha256"), str)
-                and len(meta["spin_guide_sha256"]) == 64 and w.get("guide_sha256") == meta["spin_guide_sha256"]
-                and w.get("replicas") == reps and w.get("sites") == inst.get("n_sites")
-                and type(w.get("sweeps")) is int and w["sweeps"] >= SPIN["n_burn"]
-                and w.get("reference_paths") == w["sweeps"] and w.get("ordinary_extra") == EXTRA
-                and c.get("n_burn") == w["sweeps"] + EXTRA and type(c.get("n_chains")) is int
-                and w.get("direct_attempts") == c["n_chains"] * reps * w["sweeps"]
-                and type(w.get("sites")) is int and w.get("inner_attempts") == w["direct_attempts"] * w["sites"]
-                and w.get("swaps") == (w["direct_attempts"] // 2 if reps > 1 else 0)
-                and all(type(w.get(k)) is int and 0 < w[k] <= w["direct_attempts"]
-                        for k in ("outer_accepted", "direct_accepted"))
-                and type(w.get("min_moves")) is int and w["min_moves"] > 0
-                and type(w.get("min_physical_changes")) is int and w["min_physical_changes"] > 0
-                and type(w.get("physical_changed")) is int and type(w.get("physical_accepted")) is int
-                and 0 < w["physical_changed"] <= w["physical_accepted"] <= c["n_chains"] * w["sweeps"]
-                and type(w.get("inner_accepted")) is int and 0 < w["inner_accepted"] <= w["inner_attempts"]
-                and type(w.get("swapped")) is int and 0 <= w["swapped"] <= w["swaps"]
-                and (reps == 1 or w["swapped"] > 0)
-                and all(finite_number(w.get(k)) and 0 <= w[k] <= 1e-8
-                        for k in ("max_final_error", "repeat_max")),
-                "missing, inconsistent or failed guided burn evidence")
+        require(valid_guide_report(inst, c, meta), "missing, inconsistent or failed guided burn evidence")
     if "spin_batch" in meta:
         require(SC.is_spin(inst) and c.get("kind") != "mps" and meta.get("framework") in ("jax", "flax")
                 and type(meta["spin_batch"]) is int and meta["spin_batch"] > 0,
