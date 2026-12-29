@@ -3,6 +3,7 @@
     python -m pytest tests/test_resume.py                        # small runs, a few minutes
     QMBL_FULL_PAIR=1 python -m pytest tests/test_resume.py       # and two full pairs, one of them killed twice
 """
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -63,7 +64,7 @@ class Clock:
         return Clock.now
 
 
-def make(tmp_path, kind, second, shift=0.0):
+def make(tmp_path, kind, second, shift=0.0, fn=None):
     fixture(tmp_path)
     if kind.startswith("spin"):
         import jax
@@ -72,8 +73,8 @@ def make(tmp_path, kind, second, shift=0.0):
         model = nk.models.RBM(alpha=1, param_dtype=complex)
         variables = model.init(jax.random.key(3), np.ones((1, 16)))
         sampler = SC.second_sampler(system, inst, spin_chains=8) if second else SC.spin_sampler(system, 8, 4)
-        if kind == "spin-dedup":
-            c = EX.HostLogPsi(lambda x: 0.1 * x[:, 0] * x[:, 5] - 0.2j * (x[:, 1] * x[:, 2]), 16, name="c:test")
+        if kind in ("spin-dedup", "spin-c"):
+            c = EX.HostLogPsi(fn or (lambda x: 0.1 * x[:, 0] * x[:, 5] - 0.2j * (x[:, 1] * x[:, 2])), 16, name="c:test")
             return (system, EX._host_module()(c), {"params": {}}, sampler,
                     dict(energy_host=None if second else EX.SpinEnergyHost(c)))
         return system, model, variables, sampler, dict(spin_batch=5)
@@ -96,12 +97,15 @@ def make(tmp_path, kind, second, shift=0.0):
     return system, model, variables, SC.second_sampler(system, inst) if second else SC.default_sampler(system, inst), {}
 
 
-def series(tmp_path, kind, second, name=None, stops=(), finish=True, shift=0.0, identity=None, kernel=None, **over):
+def series(tmp_path, kind, second, name=None, stops=(), finish=True, shift=0.0, identity=None, kernel=None, fn=None,
+           energy_host=None, **over):
     """The raw series of one small score. With a name it is saved there, and killed after each number of saves."""
     checkpoints = []
 
     def once(n):
-        system, model, variables, sampler, extra = make(tmp_path, kind, second, shift)
+        system, model, variables, sampler, extra = make(tmp_path, kind, second, shift, fn)
+        if energy_host is not None:
+            extra["energy_host"] = energy_host(model.host)
         k = SC.own_local_energy_fn(system, model, 512, compact=kind == "spin-compact") if second else (
             kernel(system, model) if kernel else None)
         ck = Stopping(tmp_path / name, identity or {"seed": 7}) if name else None
@@ -111,10 +115,10 @@ def series(tmp_path, kind, second, name=None, stops=(), finish=True, shift=0.0, 
         args = dict(n_burn=600, block=8, min_samples=8 * 8 * sampler.n_chains, sigma_target_total=None,
                     max_seconds=3600)
         out = SC.collect_adaptive(system, model, variables, sampler, seed=7, kernel=k, own=second, stop_invalid=True,
-                                  checkpoint=ck, log=lambda *a: None, **{**args, **extra, **over})
+                                  checkpoint=ck, **{"log": lambda *a: None, **args, **extra, **over})
         if getattr(model, "host", None) is not None:
             out["host"] = (model.host.n_calls, model.host.n_configs)
-        if extra.get("energy_host") is not None:
+        if energy_host is None and extra.get("energy_host") is not None:
             out["energy_work"] = extra["energy_host"].work
         if hasattr(k, "compact_work"):
             out["compact_work"] = k.compact_work
@@ -136,7 +140,7 @@ def same_file(a, b):
     (ha, da), (hb, db) = (Checkpoint(p, {"seed": 7})._read() for p in (a, b))
     assert da.keys() == db.keys() and all(np.array_equal(da[k], db[k], equal_nan=da[k].dtype.kind in "fc") for k in da)
     for h in (ha, hb):
-        h["scalars"].pop("wall")
+        h["scalars"].pop("wall"), h["scalars"].pop("pace")
         h.pop("resumed_at")
     assert ha == hb
 
@@ -247,8 +251,9 @@ def score_args(d, *extra):
     return ["score", *fixture(d)[:6], "--min-samples", "4096", "--seed", "3", "--out", str(d / "card.json"), *extra]
 
 
-def stopped_score(d, monkeypatch, saves=3, *extra):
-    """Run the plain command and die after some saves. Returns the file it leaves."""
+@contextlib.contextmanager
+def stopped(monkeypatch, saves):
+    """The command inside dies after some saves."""
     save, left = Checkpoint.save, [saves]
 
     def dying(self, *args):
@@ -257,10 +262,15 @@ def stopped_score(d, monkeypatch, saves=3, *extra):
         if left[0] == 0:
             self._lock.close()                                       # as the end of the process does
             raise Stop
-    with monkeypatch.context() as m:
+    with monkeypatch.context() as m, pytest.raises(Stop):
         m.setattr(Checkpoint, "save", dying)
-        with pytest.raises(Stop):
-            op_verify.main(score_args(d, *extra))
+        yield
+
+
+def stopped_score(d, monkeypatch, saves=3, *extra):
+    """Run the plain command and die after some saves. Returns the file it leaves."""
+    with stopped(monkeypatch, saves):
+        op_verify.main(score_args(d, *extra))
     assert not (d / "card.json").exists()
     return resume.beside(d / "card.json")
 

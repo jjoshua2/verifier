@@ -9,10 +9,10 @@ Use a pilot to find an impractical budget, an extreme local energy or a persiste
 | No diagnostic flags | Existing sampler and checks | Under the usual rules |
 | [`--spin-guide FILE`](experiments/lanczos_burn/README.md) | Correct determinant proposals with the full state in burn only | As a distinct research protocol |
 | [`--spin-guide FILE --spin-hybrid`](https://github.com/jjoshua2/verifier/tree/research-stable/experiments/spin_production) | Corrected PT with four physical guide refreshes and a full exchange sweep on the first score | Distinct research protocol, ordinary second production |
-| [`--spin-host-dedup`](https://github.com/jjoshua2/verifier/tree/research-stable/experiments/spin_host) | Reuse consecutive, exactly identical C inputs within each first-score energy callback | Deterministic, row-independent C hosts only |
-| [`--spin-compact`](experiments/compact_spin/README.md) | Accelerate the second local-energy calculation and check its control | Under the usual rules |
+| [`--spin-host-dedup`](https://github.com/jjoshua2/verifier/tree/research-stable/experiments/spin_host), on for C states unless `--plain` | Reuse consecutive, exactly identical C inputs within each first-score energy callback | Under the usual rules. Dropped where the first call shows a difference |
+| [`--spin-compact`](experiments/compact_spin/README.md), on unless `--plain` | Accelerate the second local-energy calculation and check its control | Under the usual rules |
 | `score --abort-report PATH` | Observe existing burn chunks and production blocks | Under the usual rules |
-| `run_pair.py --spin-diagnostics` | Observe both runs, keeping one JSON file per sampler | Under the usual rules |
+| `run_pair.py --spin-diagnostics`, on unless `--plain` | Observe both runs, keeping one JSON file per sampler | Under the usual rules |
 | `--spin-trace` on score or pair | Include passive diagnostics and save energy histories and replay configurations | Under the usual rules |
 | `score --early-abort` | Probe the burn rate and stop on severe problems | Never, including survivors |
 | `score --spin-starts FILE` or `--spin-warm-start FILE` | Change initial spins, optionally with early stops | Never |
