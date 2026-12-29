@@ -28,7 +28,8 @@ sys.path.insert(0, str(ROOT))
 
 def run(inst: dict, chi: int = 400, sweeps: int = 20, hyb: str = "plain", log=print, par: dict | None = None,
         n_el: int | None = None, roles: str = "forktps", return_objects: bool = False,
-        save_mps: str | None = None) -> dict:
+        save_mps: str | None = None, real_soc: bool = False,
+        block_parity: bool = False, opposite: bool = False, layout: str = "original") -> dict:
     """DMRG of the instance's impurity Hamiltonian built in TeNPy (or of `par`, e.g. a truncated bath, with the
     instance's electron number, or n_el). roles: 'forktps' (forkTPS's Kanamori roles with spin-orbit coupling, the
     default) or 'blocks' (ud_1 = up, ud_0 = down for every orbital: v1.9's refused construction)."""
@@ -44,10 +45,49 @@ def run(inst: dict, chi: int = 400, sweeps: int = 20, hyb: str = "plain", log=pr
     T = IM.one_body(par)
     M, nb = par["M"], par["Nb"]
     n = M * (1 + nb)
+    if (real_soc or block_parity) and not par["soc"]:
+        raise ValueError("the extra switches are for SOC")
+    if opposite and not block_parity:
+        raise ValueError("opposite sector needs block_parity")
+    if real_soc:
+        # Re(D^dagger H D) on real vectors. Both blocks of orbital 1 and
+        # its bath acquire i. Each pair hop involving 1 changes sign.
+        phase = np.array([1, 1j, 1] + [1]*nb + [1j]*nb + [1]*nb)
+        T = {b: (phase.conj()[:, None] * h * phase[None, :]).real for b, h in T.items()}
+    perm = list(range(n))
+    if layout != "original":
+        if M != 3:
+            raise ValueError("alternate layouts require three impurity orbitals")
+        energy = np.diag(T[par["blocks"][0]]).real
+        baths = list(range(M,n))
+        negative = sorted((k for k in baths if energy[k] < -1e-8),key=energy.__getitem__)
+        positive = sorted((k for k in baths if energy[k] >= -1e-8),key=energy.__getitem__)
+        if layout in ("strong", "alternate"):
+            ranks = sorted(baths, key=lambda k: -sum(float(np.linalg.norm(h[:M,k]))**2 for h in T.values()))
+            if layout == "strong":
+                perm = [0,1,2] + ranks
+            else:
+                perm = ranks[::2][::-1] + [0,1,2] + ranks[1::2]
+        elif layout == "energy":
+            perm = negative + [0,1,2] + positive
+        elif layout == "arms":
+            arms = [sorted(range(M+a*nb,M+(a+1)*nb), key=lambda k: -abs(energy[k])) for a in range(M)]
+            perm = arms[0] + [0,1] + arms[1][::-1] + [2] + arms[2][::-1]
+        elif layout == "wings":
+            def channel(k):
+                return (k-M)//nb
+            left = [k for k in baths if channel(k)==0 or (channel(k)==1 and k in negative)]
+            right = [k for k in baths if k not in left]
+            perm = sorted(left,key=lambda k:-abs(energy[k])) + [0,1,2] + sorted(right,key=lambda k:abs(energy[k]))
+        else:
+            raise ValueError(layout)
+        assert sorted(perm)==list(range(n))
+        T = {b:h[np.ix_(perm,perm)] for b,h in T.items()}
+    pos = [perm.index(i) for i in range(M)]
     N = n_el or IM.n_electrons(inst)
-    # SOC hybridisation mixes the two spin blocks; the plain model conserves S_z.  With both
-    # N and S_z conserved, TeNPy keeps the separate n_up/n_dn sector required by the verifier.
-    site = SpinHalfFermionSite(cons_N="N", cons_Sz=None if par["soc"] else "Sz")
+    # SOC spin flips can transfer two between blocks. Their parities survive.
+    # With both N and S_z conserved, TeNPy keeps the separate n_up/n_dn sector required by the verifier.
+    site = SpinHalfFermionSite(cons_N="N", cons_Sz=("parity" if block_parity else None) if par["soc"] else "Sz")
     lat = Chain(n, site, bc="open", bc_MPS="finite")
     sp = {par["blocks"][0]: ("d", "Cdd", "Cd"), par["blocks"][1]: ("u", "Cdu", "Cu")}
     U, J, Up = par["U"], par["J"], par["Up"]
@@ -85,16 +125,16 @@ def run(inst: dict, chi: int = 400, sweeps: int = 20, hyb: str = "plain", log=pr
                 return "Cu" if s == "u" else "Cd"
 
             for m in range(M):
-                self.add_onsite_term(U, m, "NuNd")
+                self.add_onsite_term(U, pos[m], "NuNd")
             for m in range(M):
                 for mp in range(M):
                     if m == mp:
                         continue
-                    lo, hi = min(m, mp), max(m, mp)
+                    lo, hi = sorted((pos[m], pos[mp]))
 
                     def pair(J_, op_m, op_mp):
                         # op_m on m, op_mp on mp: both bosonic (even), so they commute and need no string
-                        self.add_coupling_term(J_, lo, hi, op_m if lo == m else op_mp, op_mp if lo == m else op_m)
+                        self.add_coupling_term(J_, lo, hi, op_m if lo == pos[m] else op_mp, op_mp if lo == pos[m] else op_m)
                     pair(Up, "N" + rup[m], "N" + rdn[mp])
                     if mp > m:
                         pair(Up - J, "N" + rup[m], "N" + rup[mp])
@@ -102,7 +142,8 @@ def run(inst: dict, chi: int = 400, sweeps: int = 20, hyb: str = "plain", log=pr
                     if J:
                         # -J d+_m,up d_m,dn d+_m',dn d_m',up ; +J d+_m,up d+_m,dn d_m',dn d_m',up
                         pair(-J, f"{cd(rup[m])} {c(rdn[m])}", f"{cd(rdn[mp])} {c(rup[mp])}")
-                        pair(J, f"{cd(rup[m])} {cd(rdn[m])}", f"{c(rdn[mp])} {c(rup[mp])}")
+                        Jpair = -J if real_soc and 1 in (m, mp) else J
+                        pair(Jpair, f"{cd(rup[m])} {cd(rdn[m])}", f"{c(rdn[mp])} {c(rup[mp])}")
             MPOModel.__init__(self, lat, self.calc_H_MPO())
 
     t0 = time.perf_counter()
@@ -120,17 +161,33 @@ def run(inst: dict, chi: int = 400, sweeps: int = 20, hyb: str = "plain", log=pr
         if k < N and occ[i] == "empty":
             occ[i] = "up"
             k += 1
-    psi = TMPS.from_product_state(lat.mps_sites(), occ, bc="finite", dtype=complex if par["soc"] else float)
+    if opposite:
+        if N % 2 or N == 0 or N == 2*n:
+            raise ValueError("need an even, nontrivial charge sector")
+        occ[order[N//2 - 1]] = "up"
+        occ[order[N//2]] = "up"
+    psi = TMPS.from_product_state(lat.mps_sites(), occ, bc="finite", dtype=complex if par["soc"] and not real_soc else float)
     params = {"mixer": True, "max_E_err": 1e-12, "trunc_params": {"chi_max": chi, "svd_min": 1e-12},
               "max_sweeps": sweeps, "min_sweeps": min(6, sweeps),
               "max_trunc_err": 1.0}   # TeNPy 1.1 aborts above 1e-4 by default; the variance reports the truncation
     info = dmrg.run(psi, model, params)
     E = float(np.real(info["E"]))
     log(json.dumps({"instance": inst["instance_id"], "energy": E, "hyb": hyb, "stage": "dmrg done"}))
-    if save_mps:
+    if real_soc and any(np.issubdtype(psi.get_B(k).dtype, np.complexfloating) for k in range(n)):
+        raise ValueError("real variational search produced complex tensors")
+    if save_mps and real_soc:
+        from adapters.mps_tenpy import tenpy_tensors
+        from adapters.mps_numpy import write_mps
+        tensors, basis = tenpy_tensors(psi)
+        for k, z in enumerate(phase[perm]):
+            if z != 1:
+                tensors[k] = tensors[k] * np.array([1, z, z, z*z])[None, :, None]
+        write_mps(save_mps, tensors, perm, basis, energy=float(model.H_MPO.expectation_value(psi).real),
+                  instance_id=inst["instance_id"], producer=f"TeNPy real SOC chi{chi}, parity={block_parity}")
+    elif save_mps:
         sys.path.insert(0, str(ROOT / "adapters"))
         from mps_tenpy import write_tenpy
-        write_tenpy(save_mps, psi, np.arange(n), energy=E, instance_id=inst["instance_id"],
+        write_tenpy(save_mps, psi, perm, energy=E, instance_id=inst["instance_id"],
                     producer=f"TeNPy DMRG chi{chi}, {sweeps} sweeps, xcheck_impurity_tenpy.py")
         log(json.dumps({"instance": inst["instance_id"], "stage": "mps written", "path": save_mps}))
     H2 = model.H_MPO.variance(psi) if hasattr(model.H_MPO, "variance") else None
@@ -151,6 +208,11 @@ if __name__ == "__main__":
     ap.add_argument("--sweeps", type=int, default=20)
     ap.add_argument("--hyb", default="plain", choices=("plain", "conj"))
     ap.add_argument("--roles", default="forktps", choices=("forktps", "blocks"))
+    ap.add_argument("--layout", choices=["original", "arms", "energy", "wings", "strong", "alternate"], default="original")
+    ap.add_argument("--real-soc", action="store_true")
+    ap.add_argument("--block-parity", action="store_true")
+    ap.add_argument("--opposite", action="store_true")
     ap.add_argument("--save-mps", default=None)
     a = ap.parse_args()
-    run(json.load(open(a.instance_file)), a.chi, a.sweeps, a.hyb, roles=a.roles, save_mps=a.save_mps)
+    run(json.load(open(a.instance_file)), a.chi, a.sweeps, a.hyb, roles=a.roles, save_mps=a.save_mps, real_soc=a.real_soc,
+        block_parity=a.block_parity, opposite=a.opposite, layout=a.layout)

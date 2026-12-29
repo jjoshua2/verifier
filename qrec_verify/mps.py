@@ -753,7 +753,7 @@ def sampling_check(inst: dict, mps: MPSFile, e_exact: float, n_samples: int, see
     t0 = time.perf_counter()
     if system is None and inst["model"] == "Impurity":
         # A sparse star has few nonzero hops. The generic NetKet operator pads by the
-        # number of terms instead of enumerating all particle-hole double excitations.
+        # number of terms. On these stars that is smaller than padding by occupied pairs.
         from . import impurity as IM
         hi, op, graph, meta = IM.build(inst, jax_operator=False)
         n = meta["n_orbitals"]
@@ -801,7 +801,8 @@ def sampling_check(inst: dict, mps: MPSFile, e_exact: float, n_samples: int, see
         log(f"[mps] sampling check: {n_samples} perfect samples, mean {mean:.8f} +- {se:.2g} vs exact {e_exact:.8f} (z {z:+.2f})")
     return {"n_samples": n_samples, "seed": seed, "mean_total": mean, "stderr_total": se,
             "sample_variance_total": sd ** 2, "z": z, "imag_max": float(np.max(np.abs(np.imag(e_loc)))),
-            "imag_mean": float(e_loc.imag.mean()), "imag_stderr": float(e_loc.imag.std(ddof=1) / math.sqrt(n_samples)) if n_samples > 1 else None,
+            "imag_mean": float(e_loc.imag.mean()),
+            "imag_stderr": float(e_loc.imag.std(ddof=1) / math.sqrt(n_samples)) if n_samples > 1 else None,
             "wall_s": time.perf_counter() - t0}
 
 
@@ -899,10 +900,16 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
         try:
             s = sampling_check(inst, mps, E, n_samples, seed, log=log, plan=plan)
             card["sampling"] = s
-            ok = abs(s["z"]) <= SAMPLING_Z and s["imag_max"] <= 1e-6 * max(1.0, abs(E))
+            # Preserve the existing decision, even for complex states. Surface the
+            # cause of a failure separately from the real-mean test.
+            point_limit = 1e-6 * max(1.0, abs(E))
+            ok = abs(s["z"]) <= SAMPLING_Z and s["imag_max"] <= point_limit
             gate("sampling", "pass" if ok else "fail",
                  f"{s['n_samples']} perfect samples, NetKet local energies: {s['mean_total']:.8f} +- "
-                 f"{s['stderr_total']:.2g} vs exact {E:.8f}, z {s['z']:+.2f} (limit {SAMPLING_Z})")
+                 f"{s['stderr_total']:.2g} vs exact {E:.8f}, z {s['z']:+.2f} (limit {SAMPLING_Z}), "
+                 f"max |Im| {s['imag_max']:.3g} (limit {point_limit:.3g})")
+        except FloatingPointError as exc:
+            gate("sampling", "fail", str(exc))
         except ImportError as exc:
             gate("sampling", "warn", f"skipped: {exc}")
 
@@ -921,7 +928,7 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
         gate("variance", "pass" if var >= -1e-8 * max(1.0, E * E) else "fail", f"<H^2> - <H>^2 = {var:.6e}")
     else:
         card["variance_total"] = None
-        card["variance_skipped"] = (f"<H^2> needs {cost['gb_variance']:.3g} GB, {cost['tflop_variance']:.3g} Tflop "
+        card["variance_skipped"] = "disabled by caller" if variance == "no" else (f"<H^2> needs {cost['gb_variance']:.3g} GB, {cost['tflop_variance']:.3g} Tflop "
                                     f"(limit {lim['max_gb_variance']} GB)")
     return _finish(card, gates, E, div, t0, inst)
 

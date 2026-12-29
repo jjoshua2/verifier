@@ -1,0 +1,68 @@
+# Impurity MPS replay and orbital ordering
+
+Research only. The base is [verifier #3](https://github.com/quantum-many-body-leaderboard/verifier/pull/3) at `66161dc2ad5a0bfcdc8c94237329c406cf635304`. The symmetry contraction and its regression tests come from [#14](https://github.com/quantum-many-body-leaderboard/verifier/pull/14) at `62837b4a128783a7957ed23fe23dc9c6ff2315d3`. Neither PR needs to be updated to replay this branch.
+
+Use a CPU checkout of this revision. Run each command from the verifier root. Tested on Python 3.12 with NetKet 3.22.4, JAX and jaxlib 0.8.3, Flax 0.12.6, Optax 0.2.8, NumPy 2.5.5, SciPy 1.18.1, h5py 3.16.0 and physics-tenpy 1.1.1. The JAX x64 flag matters.
+
+```bash
+export PYTHONPATH="$PWD" JAX_ENABLE_X64=true OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python tests/test_mps.py
+python tests/test_mps_blocks.py
+python tests/test_impurity_oracle.py
+for name in TB-DMFT_9 TB-DMFT-SOC_9 TB-DMFT_19 TB-DMFT-SOC_19
+do
+  python tests/check_impurity_connections.py "$name"
+done
+```
+
+The oracle builds all columns of the six-orbital Fock matrix independently in two site orders. The second test uses 32 configurations per full Hamiltonian, including unbalanced SOC blocks. It compares the sparse term list and the particle-conserving NetKet operator against direct creation and annihilation. NetKet recommends its specialized representation at fixed filling. Its padding is larger for these sparse stars. The evaluator uses the generic operator for impurity sampling and drops only zero matrix elements before fetching amplitudes. Neither gate threshold changes. An expected failure on a Hermitian two-site state shows why the pointwise imaginary limit needs upstream review. Inspect the imaginary mean and standard error as diagnostics only.
+
+### Reproduce queued checkpoints
+
+Use the HDF5 release assets linked from the entry metadata in [#82](https://github.com/quantum-many-body-leaderboard/open-problems/pull/82), [#84](https://github.com/quantum-many-body-leaderboard/open-problems/pull/84) and [#119](https://github.com/quantum-many-body-leaderboard/open-problems/pull/119). Put them at `entry/82.h5`, `entry/84.h5` and `entry/119.h5`. The runner verifies each SHA-256 before loading. Use fresh output paths and separate processes for the two measurements. Each includes 512 independent samples and an exact contraction of the trial. The optional second moment is disabled. Both draws use the same sampling implementation.
+
+```bash
+mkdir -p results
+for n in 82 84 119
+do
+  for seed in 7291 7292
+  do
+    python experiments/impurity/replay.py "$n" "entry/$n.h5" "$seed" "results/$n-$seed.json"
+  done
+done
+python experiments/impurity/soc_probe.py entry/84.h5
+```
+
+The archived cards used [8e244eb](https://github.com/jjoshua2/verifier/tree/8e244ebe4978edc3c58c86a21d95807392e660a9). This revision also explains the imaginary threshold and an explicitly skipped variance on the card, and reports nonfinite sampling as a failure. A trial energy from deterministic contraction and a small signed difference from a reference are distinct from a proof of the physical ground energy.
+
+### Repeat the ordering experiment
+
+```bash
+for nb in 9 19
+do
+  for kind in plain complex real odd energy wings arms
+  do
+    python experiments/impurity/compare.py "$nb" 64 8 "$kind"
+  done
+  for kind in real wings
+  do
+    python experiments/impurity/compare.py "$nb" 192 12 "$kind"
+  done
+done
+for layout in original wings strong alternate energy
+do
+  python experiments/impurity/compare.py 9 64 8 "$layout" --no-soc
+done
+python experiments/impurity/profiles.py
+```
+
+The last two numeric arguments are the bond dimension and maximum sweeps. Each trial starts from a filled product state. For SOC, `plain` uses complex tensors and charge alone, `complex` adds the starting block parity, `real` adds the phase convention below and `odd` changes the parity. Other SOC layouts use the same real search and starting parity. For plain TB-DMFT the solver conserves both spin populations. The final comparison uses the reloaded state, original full Hamiltonian, correct site order and charge contraction. The solver's internal energy, variance and number diagnostics can differ at finite truncation. Inspect the exported tensor train first.
+
+- `original` places the three impurities first, then the three baths.
+- `wings` places bath 0 and the negative energies of bath 1 on the left. Bath 2 and the remaining levels of bath 1 go on the right. The three impurities sit between them. Sort by increasing absolute bath energy away from the center. The split uses a tolerance of 1e-8 for nominal zero levels.
+- `arms` orders the chain as bath 0, impurities 0 and 1, bath 1, impurity 2, bath 2. Each bath places the smallest absolute energies nearest its impurity.
+- `energy` puts all negative energies on the left and all others on the right. `strong` puts the strongest couplings first after the three impurities. `alternate` puts those couplings on alternating sides of the three central impurities.
+
+For real SOC the same phase i multiplies the two modes of orbital 1 and all its bath levels. Rotate the one-body matrix and flip the pair-hopping sign on edges incident to orbital 1. For real vectors only the real symmetric part contributes. Restore the phases in the exported state before evaluating the full complex Hamiltonian. This is a variational restriction. The imaginary residue is small but nonzero. Block parity is exact because a spin-flip term can transfer two electrons between blocks, never one. TeNPy encodes it as twice the spin projection modulo four at fixed total charge. Always compare competing parities before drawing a conclusion about the physical sector.
+
+The profile script reports entropy in nats at each cut and the sum of the squared Schmidt values after ranks 32 and 64. Those are the tails of the exported state. They cannot recover weight discarded when making that state. Do not interpret a shorter entropy profile as proof of lower energy or reduced wall time.
