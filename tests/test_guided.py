@@ -203,3 +203,29 @@ def test_extra_sweeps_do_not_rescue_reduced_guide():
     c["research"]["spin_guide_sha256"]="a"*64
     R.stamp(inst, c, c["research"])
     assert not c["full_budget"] and c["evidence"]=="screen"
+
+
+def test_square196_last_column_and_reused_scratch(engine):
+    # The last up and down slots occupy the final live lanes of the
+    # padded 98 x 104 and 196 x 200 arrays. Exchange those sites at every
+    # step and repeat a path after a different state reused the workspace.
+    rng = np.random.default_rng(218193)
+    n = 196
+    a = rng.normal(size=(n, n))
+    f = a + a.T
+    edges = np.array([[194, 195]])
+    spins = np.tile([-1, 1], (8, n//2))
+    for row in spins:
+        rng.shuffle(row[:-2])
+    x = np.vstack([spins, spins[::-1]])
+    beta = np.tile([.01, .25, .5, 1.], 2)
+    seeds = rng.bit_generator.random_raw(8)
+    args = (engine, edges, f, x, np.r_[beta, beta[::-1]], np.r_[seeds, seeds[::-1]])
+    actual, meta = G.propose(*args)
+    dense, ref = G.propose(*args, 1)
+    np.testing.assert_array_equal(actual, actual[::-1])
+    np.testing.assert_array_equal(meta, meta[::-1])
+    np.testing.assert_array_equal(actual, dense)
+    np.testing.assert_array_equal(meta[:, :2], ref[:, :2])
+    np.testing.assert_allclose(meta[:, 0], determ(f, actual)-determ(f, x), atol=1e-10)
+    assert np.min(meta[:, 1]) > 0

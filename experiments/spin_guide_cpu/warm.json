@@ -1,0 +1,65 @@
+{
+  "seed": 96341863,
+  "base": "9a329aa2ec4dfa0f5365befbfe7c4ffa576e69cab5488c678c1317ce6122d68e",
+  "optimized": "9c7d73c1d59fa71d780adfb0178a738c012641677712b5ca9b6714cc3ef257d1",
+  "dependencies": {
+    "python": "3.12.16",
+    "numpy": "2.5.3",
+    "scipy": "1.18.1",
+    "netket": "3.23.0",
+    "jax": "0.8.3",
+    "jaxlib": "0.8.3",
+    "flax": "0.12.6",
+    "h5py": "3.16.0"
+  },
+  "threads": "6",
+  "host": {
+    "isolation": "child process in its own user, mount, network and PID namespaces (unshare -rmnpf); the scorer's files read-only to it",
+    "transport": "log psi over a pipe"
+  },
+  "chains": 256,
+  "replicas": 16,
+  "seconds": {
+    "base": [
+      19.350936733999333,
+      18.902034226999604,
+      13.634088023000004,
+      14.26423921300011
+    ],
+    "optimized": [
+      15.022188150000147,
+      17.422534817998894,
+      11.00019045299996,
+      12.966092631999345
+    ]
+  },
+  "hashes": {
+    "square.so": "2c32f0f1a0755370852f3d2abf235d23b0c452cf353a6b180fca483c2cec635e",
+    "square.dat": "039394b162d6515b12487bc8bcfcd92bc95d54c2b9f26a741a13e30dc61f34a0",
+    "instance.json": "cb1915ba246871eb1dd0984fae9aec2c2626a2a52749d6593a0046547f269975",
+    "state.npz": "53b5386d6b189083ffbf030ed37c4ecc4cfb3cd1b9888929bb3fab9c82a8fdfb"
+  },
+  "matched": {
+    "sweeps": 4,
+    "physical_accepted": 94,
+    "physical_changed": 94,
+    "inner_attempts": 3211264,
+    "inner_accepted": 2055822,
+    "direct_attempts": 16384,
+    "direct_accepted": 11360,
+    "outer_accepted": 8477,
+    "swaps": 8192,
+    "swapped": 4648,
+    "replays": 231,
+    "max_drift": 4.197069898737027e-06,
+    "max_final_error": 9.867733297141967e-09,
+    "reference_paths": 4,
+    "repeat_max": 0.0,
+    "replicas": 16,
+    "sites": 196,
+    "ordinary_extra": 0,
+    "guide_sha256": "53b5386d6b189083ffbf030ed37c4ecc4cfb3cd1b9888929bb3fab9c82a8fdfb",
+    "min_physical_changes": 0,
+    "min_moves": 0
+  }
+}
