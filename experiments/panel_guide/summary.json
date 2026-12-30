@@ -1,0 +1,81 @@
+{
+  "mixed": {
+    "cpu": {
+      "batches": 16,
+      "faster": 12,
+      "base_median_s": 0.5843367715000003,
+      "candidate_median_s": 0.5242038124999993,
+      "median_saving": 0.10290805222755184,
+      "pooled_saving": 0.09521175352706668,
+      "paired_95": [
+        0.014595220373313511,
+        0.20640402331037688
+      ]
+    },
+    "wall": {
+      "batches": 16,
+      "faster": 12,
+      "base_median_s": 0.6987053295001715,
+      "candidate_median_s": 0.6139640110000073,
+      "median_saving": 0.12128334352449421,
+      "pooled_saving": 0.11698850233074931,
+      "paired_95": [
+        0.014918613029460848,
+        0.30968334080037085
+      ]
+    }
+  },
+  "dense": {
+    "cpu": {
+      "batches": 4,
+      "faster": 4,
+      "base_median_s": 0.3671727340000004,
+      "candidate_median_s": 0.23875550049999994,
+      "median_saving": 0.3497461047856574,
+      "pooled_saving": 0.3440299743304005,
+      "paired_95": [
+        0.29625590068629626,
+        0.3825190536016214
+      ]
+    },
+    "wall": {
+      "batches": 4,
+      "faster": 4,
+      "base_median_s": 0.4080934715002513,
+      "candidate_median_s": 0.2718869179993817,
+      "median_saving": 0.3337631278445623,
+      "pooled_saving": 0.34870649886839933,
+      "paired_95": [
+        0.30306283760292296,
+        0.39980409843794884
+      ]
+    }
+  },
+  "direct": {
+    "cpu": {
+      "batches": 4,
+      "faster": 1,
+      "base_median_s": 0.0010313279999998315,
+      "candidate_median_s": 0.0011377254999995756,
+      "median_saving": -0.10316553026754005,
+      "pooled_saving": -0.07852830783657727,
+      "paired_95": [
+        -0.1982834078941973,
+        0.08014637086731546
+      ]
+    },
+    "wall": {
+      "batches": 4,
+      "faster": 1,
+      "base_median_s": 0.0010332704996471875,
+      "candidate_median_s": 0.0011395455003366806,
+      "median_saving": -0.10285302902364957,
+      "pooled_saving": -0.077846649411623,
+      "paired_95": [
+        -0.19890619510125118,
+        0.08191613203648618
+      ]
+    }
+  },
+  "speed_gate": true
+}

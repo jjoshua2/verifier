@@ -43,13 +43,18 @@ struct State {
     for (int t = cursor[row]; t < used; ++t) {
       const Exchange &e = history[t];
       const int ci = e.ci;
-      for (int k = 0; k < 2; ++k) {
-        double *m = mj + width*k;
-        const double a = m[ci], b = m[ci+1];
-        for (int c = 0; c < width; ++c) m[c] -= a*e.u[c] + b*e.v[c];
-        m[ci] = a*e.i0 + b*e.i2;
-        m[ci+1] = -(a*e.i1 + b*e.i3);
+      // Reuse the two pivot vectors for both rows of this slot.
+      double *m0=mj, *m1=mj+width;
+      const double a=m0[ci], b=m0[ci+1], c=m1[ci], d=m1[ci+1];
+      #pragma omp simd
+      for (int q=0;q<width;q++) {
+          m0[q] -= a*e.u[q] + b*e.v[q];
+          m1[q] -= c*e.u[q] + d*e.v[q];
       }
+      m0[ci] = a*e.i0 + b*e.i2;
+      m0[ci+1] = -(a*e.i1 + b*e.i3);
+      m1[ci] = c*e.i0 + d*e.i2;
+      m1[ci+1] = -(c*e.i1 + d*e.i3);
     }
     cursor[row] = used;
   }
@@ -100,7 +105,11 @@ void make_blocks(State& s) {
     s.lg=0; s.sg=1;
     for(int k=0;k<n;k++) {
         int p=k;
-        for(int i=k+1;i<n;i++) if(std::abs(D[i][k])>std::abs(D[p][k])) p=i;
+        double largest=std::abs(D[k][k]);
+        for(int i=k+1;i<n;i++) {
+            const double v=std::abs(D[i][k]);
+            if(v>largest) { largest=v; p=i; }
+        }
         if(p!=k) {
             std::swap(order[k],order[p]); s.sg=-s.sg;
             for(int j=0;j<P;j++) std::swap(D[k][j],D[p][j]);
@@ -211,6 +220,70 @@ template<int N> void build(State &s) {
     make_blocks<N/2>(s);
 }
 
+// Independent partial-pivot LU on the 98 by 98 spin submatrix.
+// No inverse, ratio history or proposal data enters this calculation.
+template<int n, int P>
+double dense_panels(double (&D)[n][P]) {
+    // Work on eight columns at a time. Store the panel by columns so
+    // that pivot scans and division use consecutive memory. Permute
+    // previously computed multipliers along with the remaining rows.
+    constexpr int W=8;
+    static_assert(P == ((n+W-1)/W)*W);
+    double out=0.;
+    alignas(64) double panel[W][P]{};
+    for(int start=0;start<n;start+=W) {
+        const int cols=std::min(W,n-start);
+        // The final panel can include initialized scratch columns.
+        for(int i=start;i<n;i++)
+            for(int j=0;j<W;j++) panel[j][i]=D[i][start+j];
+        for(int a=0;a<cols;a++) {
+            const int k=start+a;
+            int p=k;
+            double largest=std::abs(panel[a][k]);
+            for(int i=k+1;i<n;i++) {
+                const double v=std::abs(panel[a][i]);
+                if(v>largest) { largest=v; p=i; }
+            }
+            if(p!=k) {
+                for(int j=0;j<W;j++) std::swap(panel[j][k],panel[j][p]);
+                for(int j=start+W;j<P;j++) std::swap(D[k][j],D[p][j]);
+            }
+            const double pivot=panel[a][k];
+            out+=std::log(std::abs(pivot));
+            #pragma omp simd
+            for(int i=k+1;i<n;i++) panel[a][i]/=pivot;
+            for(int b=a+1;b<cols;b++) {
+                const double w=panel[b][k];
+                #pragma omp simd
+                for(int i=k+1;i<n;i++) panel[b][i]-=panel[a][i]*w;
+            }
+            // Finish the pivot row in chronological order before it is read.
+            for(int b=0;b<a;b++) {
+                const double w=panel[b][k];
+                #pragma omp simd
+                for(int j=start+W;j<P;j++) D[k][j]-=w*D[start+b][j];
+            }
+        }
+        // Apply all eight eliminations to each trailing vector in order.
+        // A partial final panel has no trailing rows or columns.
+        for(int i=start+W;i<n;i++) {
+            for(int j=start+W;j<P;j+=8) {
+                using Vec=double __attribute__((vector_size(64)));
+                Vec v;
+                __builtin_memcpy(&v,&D[i][j],64);
+                #pragma GCC unroll 8
+                for(int a=0;a<W;a++) {
+                    Vec t;
+                    __builtin_memcpy(&t,&D[start+a][j],64);
+                    v-=panel[a][i]*t;
+                }
+                __builtin_memcpy(&D[i][j],&v,64);
+            }
+        }
+    }
+    return out;
+}
+
 // Independent LU log determinant. Use on every endpoint and random interior probes.
 template<int N> double dense(const State& s){
     constexpr int n=N/2;
@@ -222,25 +295,18 @@ template<int N> double dense(const State& s){
     constexpr int P = N == 196 ? (n+7)/8*8 : n;
     alignas(64) double D[n][P]{};
     for(int i=0;i<n;i++) for(int j=0;j<n;j++) D[i][j]=s.L.f[N*u[i]+d[j]];
+    if constexpr (N == 196) return dense_panels<n,P>(D);
     double out=0;
     for(int k=0;k<n;k++) {
         int p=k;
         for(int i=k+1;i<n;i++) if(std::abs(D[i][k])>std::abs(D[p][k]))p=i;
-        if(p!=k) for(int j=(N==196 ? 0 : k);j<P;j++) std::swap(D[k][j],D[p][j]);
+        if(p!=k) for(int j=k;j<P;j++) std::swap(D[k][j],D[p][j]);
         double pivot=D[k][k];
         out+=std::log(std::abs(pivot));
-        // The triangular prefix is never consulted again. A full vector
-        // update may write scratch columns on either side of the live row.
-        const int first=N == 196 ? ((k+1)&~7) : k+1;
-        alignas(64) double scale[n];
-        if constexpr (N == 196) {
-            #pragma omp simd
-            for(int i=k+1;i<n;i++) scale[i]=D[i][k]/pivot;
-        }
         for(int i=k+1;i<n;i++){
-            double w=N==196 ? scale[i] : D[i][k]/pivot;
+            double w=D[i][k]/pivot;
             #pragma omp simd
-            for(int j=first;j<P;j++) D[i][j]-=w*D[k][j];
+            for(int j=k+1;j<P;j++) D[i][j]-=w*D[k][j];
         }
     }
     return out;
