@@ -28,7 +28,7 @@ struct alignas(64) Exchange {
 
 struct State {
   // Round the block stride to whole groups of eight doubles. The four
-  // extra lanes for N=196 are scratch. No spin or slot indexes them.
+  // extra lanes for N=108 and N=196 are scratch. No spin or slot indexes them.
   const Lat &L; int N, n, pitch; vector<int> spin, slot, up, dn; vector<double> M, w, z; double lg; int sg;
   vector<Exchange> history;
   int cursor[Exchange::sites/2], used;
@@ -192,10 +192,10 @@ void make_blocks(State& s) {
                 Y[j]+=u*A[k][j];
             }
         }
-        double *m=s.M.data()+2*i*N;
+        double *m=s.M.data()+2*i*s.pitch;
         for(int j=0;j<n;j++) {
             m[2*j]=X[j]; m[2*j+1]=V[j];
-            m[N+2*j]=-B[i][j]; m[N+2*j+1]=Y[j];
+            m[s.pitch+2*j]=-B[i][j]; m[s.pitch+2*j+1]=Y[j];
         }
     }
 }

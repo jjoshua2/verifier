@@ -113,6 +113,11 @@ def test_fast_dense_paths(engine, size):
     ref,w = G.propose(engine, edges, f, x, b, seeds, 1)
     np.testing.assert_array_equal(y, ref)
     np.testing.assert_array_equal(z[:, :2], w[:, :2])
+    if size == 108:
+        # Misaligned writes at stride 108 instead of 112 trigger a dense
+        # fallback, which can hide the problem from the endpoint check.
+        assert z[:, 4].sum() < len(x)//10
+        assert z[:, 5].max() < 1.e-5
     # The LU-only reference never reads an inverse. Every accepted move
     # refreshes the canonical log determinant, without any accumulated drift.
     np.testing.assert_array_equal(w[:, 3], w[:, 1])
