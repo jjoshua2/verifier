@@ -136,7 +136,7 @@ def budget(inst):
         return CT.HEG["min_samples"]
     if MOL.is_continuum_hydrogen(inst):
         return MOL.MOLECULE["min_samples"]
-    return (SC.SPIN if SC.is_spin(inst) else SC.FERMION)["min_samples"]
+    return SC.settings(inst)["min_samples"]
 
 
 def impurity_cross_check(card):
@@ -189,7 +189,7 @@ def burn_floor(inst, variant):
         return max(CT.HEG["n_burn"], 20 * n) * (n if variant == "second" else 1)
     if MOL.is_continuum_hydrogen(inst):
         return MOL.MOLECULE["n_burn"] * (int(inst["n_sites"]) if variant == "second" else 1)
-    return (SC.SPIN if SC.is_spin(inst) else SC.FERMION)["n_burn"]
+    return SC.settings(inst)["n_burn"]
 
 
 def standard_chains(inst, variant):
@@ -197,9 +197,11 @@ def standard_chains(inst, variant):
         return (CT.HEG["n_chains"],)
     if inst["model"] == "QDot2D" or MOL.is_continuum_hydrogen(inst):
         return tuple(MOL.CHAINS.values())
+    if inst["model"] in I.BOSON_MODELS and variant == "second":
+        return (SC.settings(inst)["second_chains"],)
     if variant == "second":
         return (SC.SECOND["spin_chains" if SC.is_spin(inst) else "fermion_chains"],)
-    return ((SC.SPIN if SC.is_spin(inst) else SC.FERMION)["n_chains"],)
+    return (SC.settings(inst)["n_chains"],)
 
 
 def stamp(inst, card, meta):
@@ -301,8 +303,12 @@ def gate_evidence(inst, c):
             if type(c.get("n_burn")) is not int or c["n_burn"] < CT.burn_moves(cell, step, floor, paths):
                 return "short adaptive HEG burn-in"
         return None
+    if inst["model"] in I.BOSON_MODELS:
+        low = c.get("physics_gates")
+        if not isinstance(low, list) or [g.get("name") for g in low if isinstance(g, dict) and g.get("pass") is True] != ["floor"]:
+            return "missing or failed lower-bound check"
     checks = c.get("kernel_checks")
-    block = (SC.SPIN if SC.is_spin(inst) else SC.FERMION)["block"]
+    block = SC.settings(inst)["block"]
     if (not isinstance(checks, list) or not checks or len(checks) * block != c.get("n_steps")
             or not all(isinstance(g, dict) and g.get("pass") is True
                        and g.get("when") == f"block {i}" for i, g in enumerate(checks))):
@@ -424,7 +430,7 @@ def valid_stops(inst, card):
     total, steps = card.get("n_burn"), card.get("n_steps")
     if type(total) is not int or type(steps) is not int:
         return False
-    block = (SC.SPIN if SC.is_spin(inst) else SC.FERMION)["block"]
+    block = SC.settings(inst)["block"]
     prev = (0, 0)
     for row in stops:
         if not isinstance(row, dict):

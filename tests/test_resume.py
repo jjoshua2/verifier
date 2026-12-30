@@ -86,6 +86,13 @@ def make(tmp_path, kind, second, shift=0.0, fn=None):
         variables = model.init(jax.random.key(3), np.ones((1, 20)))
         return (system, model, variables, SC.second_sampler(system, inst) if second else SC.default_sampler(system, inst),
                 {})
+    if kind in ("phonons", "bosons"):
+        from qrec_verify import bosons
+        inst = bosons.small_instance("HubbardHolstein/chain_4_A_e4_U2_w2_g1" if kind == "phonons" else "BoseHubbard/square_9_P_b9_U8")
+        system, d = Hm.build(inst), bosons.n_dof(inst)
+        host = EX.HostLogPsi(lambda x: -0.4 * np.abs(x[:, :4] * x[:, -4:] - 0.6).sum(-1) - 0.2 * x[:, -4:].sum(-1) + 0j, d)
+        return (system, EX._host_module()(host), {"params": {}},
+                SC.second_sampler(system, inst) if second else SC.default_sampler(system, inst), {})
     inst = json.loads((tmp_path / "instance.json").read_text())
     system = Hm.build(inst)
     if kind == "host":

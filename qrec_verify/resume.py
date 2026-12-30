@@ -28,7 +28,7 @@ import numpy as np
 from . import instance as I
 
 FORMAT = 2
-MODELS = I.SPIN_MODELS | {"Hubbard", "tJ"}       # sampled by score.collect_adaptive and tested to continue exactly
+MODELS = I.SPIN_MODELS | I.BOSON_MODELS | {"Hubbard", "tJ"}       # sampled by score.collect_adaptive and tested to continue exactly
 AMPLITUDE_TOL = 1e-8          # as score.REPEAT_CHECK
 CANNOT_CONTINUE = 4           # exit code of a score that refused a checkpoint, before any new sample
 

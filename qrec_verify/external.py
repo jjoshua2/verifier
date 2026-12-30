@@ -70,6 +70,9 @@ def n_dof(inst: dict) -> int:
         return n * (2 if inst["model"] == "HEG2D" else 3)   # electron coordinates
     if inst["model"] == "QDot2D":                           # (v1.15) electron coordinates in the plane
         return 2 * n
+    if inst["model"] in I.BOSON_MODELS:                     # occupations of electrons, then phonons, or of bosons
+        from . import bosons
+        return bosons.n_dof(inst)
     if inst["model"] == "Impurity":                         # (v1.9) 2 x (impurity + bath orbitals)
         from . import impurity
         p = impurity.read(impurity.file_for(inst))
