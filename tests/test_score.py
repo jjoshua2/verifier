@@ -310,18 +310,20 @@ def test_cli():
         np.savez(ws / "cfg.npz", x=x, logpsi=np.asarray(model.apply(variables, x)))
         py = sys.executable
         cli = str(ROOT / "op_verify.py")
+        # On a shared CPU the 4,096-sweep burn can use nearly 12 minutes on
+        # its own. Give each score 30 minutes and allow startup / teardown
+        # outside the scorer's budget. Keep all sample-count assertions.
+        score_hours = "0.5"
         run = lambda cmd, *args: subprocess.run([py, cli, cmd, "--instance-file", str(inst_file), *args], cwd=ws,
-                                                capture_output=True, text=True, timeout=900)
-        # On CPU a full PT burn alone can exceed six minutes. Allow the same
-        # time as the full-sum test and insist on usable, complete estimates.
+                                                capture_output=True, text=True, timeout=2100 if cmd == "score" else 900)
         for args in (["info"], ["neel-check"],
                      ["logpsi-check", "--state", "model.py:build_model", "--params", "state.msgpack", "--configs", "cfg.npz"],
                      ["ed-gate", "--state", "model.py:build_model", "--params", "state.msgpack", "--small",
                       "J1J2/square_16_P_0.2", "--seed", "1", "--rtol", "10"],
                      ["score", "--state", "model.py:build_model", "--params", "state.msgpack", "--seed", "5",
-                      "--out", "s5.json", "--max-hours", "0.2"],
+                      "--out", "s5.json", "--max-hours", score_hours],
                      ["score", "--state", "model.py:build_model", "--params", "state.msgpack", "--seed", "6",
-                      "--out", "s6.json", "--max-hours", "0.2"],
+                      "--out", "s6.json", "--max-hours", score_hours],
                      ["combine", "s5.json", "s6.json", "--out", "entry.json"]):
             r = run(*args)
             tail = (r.stdout.strip().splitlines() or [""])[-1][:160]
