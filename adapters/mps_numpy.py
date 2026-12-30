@@ -53,11 +53,13 @@ def _canon(t: np.ndarray, k: int, n: int, leg_order: str) -> np.ndarray:
 def write_mps(path: str, tensors, site_order, local_basis: str, *, energy: float | None = None,
               instance_id: str | None = None, producer: str | None = None, leg_order: str = "lpr",
               basis_map=None, double_sign: int = 1, quantum_numbers: dict | None = None,
-              dtype=None) -> str:
+              dtype=None, orbitals=None) -> str:
     """Write the file. `energy` is the state's energy in QMBL's units (total; spins in Pauli units,
     i.e. 4 x the S.S total), as the producing code computes it for these tensors; the verifier
     reports whether it reproduces it. `basis_map[v]` = the code's local index of the format's index
-    v. `quantum_numbers` (optional dict name -> array) is stored under /quantum_numbers and ignored."""
+    v. `quantum_numbers` (optional dict name -> array) is stored under /quantum_numbers and ignored. `orbitals` (hydrogen in a Gaussian
+    basis): (n_ao, n), column i = orbital i of site_order in pyscf's atomic orbitals, when the state is not
+    written in the verifier's Loewdin orbitals."""
     import h5py
     if local_basis not in DIMS:
         raise ValueError(f"local_basis must be one of {sorted(DIMS)}")
@@ -96,9 +98,12 @@ def write_mps(path: str, tensors, site_order, local_basis: str, *, energy: float
         if producer is not None:
             f.attrs["producer"] = producer
         f.create_dataset("site_order", data=order)
+        if orbitals is not None:
+            f.create_dataset("orbitals", data=np.asarray(orbitals, dtype=np.float64))
         g = f.create_group("tensors")
         for k, a in enumerate(out):
-            g.create_dataset(str(k), data=np.ascontiguousarray(a, dtype=dtype))
+            zeros = a.size - np.count_nonzero(a)         # blocks written densely: gzip removes the zeros, h5py reads it back
+            g.create_dataset(str(k), data=np.ascontiguousarray(a, dtype=dtype), compression="gzip" if 2 * zeros > a.size else None)
         if quantum_numbers:
             q = f.create_group("quantum_numbers")
             for name, v in quantum_numbers.items():

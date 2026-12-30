@@ -195,6 +195,7 @@ python op_verify.py heg-crowding --instance-file "$INSTANCE" --state jax:state.p
 
 `--no-heg-crowding` skips it on `score` and `pair`, and the card says so. Energies, error bars and random streams are the
 same with and without it. `--plain` doesn't skip it, because it is a gate and not a shortcut. [DESIGN.md](DESIGN.md) has the rules and limits.
+
 ## The independent local-energy check
 
 `score` recomputes some local energies in every block with code of its own (32 samples in the first block, 4 in
@@ -205,7 +206,22 @@ two rows in three at 16 atoms and five in six at 70, where one sample has two mi
 The filled-in rows are now left out, and the number of rows per call grows from 64 to at most 1,024
 (`qrec_verify/rowbatch.py`). It stops earlier at `--chunk-size` or `--spin-batch` if one is given, and when a doubled
 batch might not fit the free memory. Samples, matrix elements and tolerances are the same, and no decision reads a
-clock, so a continued run makes the same calls as an unbroken one.
+clock. A checkpoint saves the selected batch size and any reason growth stopped.
+
+## Hydrogen above 128 orbitals
+
+`mps-score` and `run_pair.py --mps` now take matrix product states for hydrogen in a Gaussian basis, of any size.
+The energy is exact: the chain of orbitals is cut in the middle and the two-electron sum is contracted by parts
+(`qrec_verify/mps_chem.py`), so there is no sampling error. A state may live in at most 128 orthonormal orbitals of its
+own out of a larger basis: the file's dataset `orbitals`, or `--orbitals FILE.npz` for a sampled state. All other
+orbitals are empty, so the energy is an upper bound for the whole basis. Nothing has to be switched on: the verifier
+picks this route from the instance and the file, and says so when a file doesn't fit it. Determinants (`det:`) are scored
+as before. [MPS_FORMAT.md](MPS_FORMAT.md) has the file format and `adapters/mps_block2.py` writes it from block2.
+
+When the second cut fits the memory and operation limits, the energies must agree within
+`1e-9 * max(1, abs(E))`. A skipped cut produces a warning. The sampling check also warns if it
+cannot run, including above 80 orbitals or when too many configurations are connected. Both scores of a pair contract the same sum, so a pair checks the
+contraction and not a second method. There is no variance on these rows.
 
 ## Research-stable 2.9.1
 

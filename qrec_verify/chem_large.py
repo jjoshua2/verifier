@@ -177,6 +177,8 @@ def factorised(inst: dict, log=None, tol: float = CD_TOL) -> dict:
     """E_nuc, h (n, n) and the Cholesky vectors Lp (n_chol, n_pair) in the Loewdin orbitals of chem.py (kept for
     the last instance, so a score builds them once)."""
     from . import chem
+    if inst.get(chem.FRAME_KEY) is not None:
+        raise ValueError("a determinant state (det:) is written in the Loewdin orbitals; it takes no --orbitals")
     key = (inst.get("model"), inst.get("lattice"), int(inst["n_sites"]), str(inst["params"]["basis"]).lower(),
            float(inst["params"]["R"]), tol)
     if key in _CACHE:

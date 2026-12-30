@@ -13,6 +13,14 @@ N = 8
 def _mps(inst, path, out):
     from . import mps
     state = mps.load(path, inst)
+    if inst["model"] in ("Hchain", "Hsheet"):      # no MPO: the contraction of mps_chem.py, which needs charges
+        from . import chem, mps_chem
+        p = chem.params(inst)
+        qs = mps_chem.charges(state.tensors(), (p["n_up"], p["n_dn"]))
+        out.update(route="mps, Gaussian hydrogen", checkpoint_sha256=state.sha256, chi_max=state.chi_max,
+                   n_orbitals=state.n_sites, cost=mps_chem.cost(qs), scope="file layout, orbitals and particle numbers only")
+        out["checks"].append({"name": "format", "pass": True})
+        return
     op = mps.build_mpo(inst, state.order)
     # The dense estimate is only a planning aid. Charge blocks can cost much less.
     cost = mps.cost_estimate(state.bond_dims, op.bond_dims, mps.BASES[state.basis],
@@ -33,7 +41,8 @@ def _basis(inst, spec, out):
     kind, path = EX.parse_spec(spec)
     if kind != "det":
         if n > chem.MAX_ORBITALS:
-            raise ValueError("factorised integrals require the determinant route")
+            raise ValueError(f"{n} orbitals: above {chem.MAX_ORBITALS} the verifier scores determinants (det:), an MPS file "
+                             "(--mps) or a sampled state in at most 128 orbitals of its own (score --orbitals)")
         return False
     # Avoid _load_det here. It constructs all integrals before the shape check.
     phi = chem_large.load_det_state(path, inst)

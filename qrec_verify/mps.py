@@ -48,10 +48,11 @@ def basis_for(inst: dict) -> str:
         return "spin-half"
     if inst["model"] in ("Hubbard", "tJ", "Impurity"):
         return "electron"
-    if inst["model"] in ("Hchain", "Hsheet"):
-        raise ValueError(f"model {inst['model']} has no MPS route: the MPO of a full two-electron Hamiltonian has a "
-                         "bond dimension of order n_orbitals^2, which this verifier does not build (score a sampled "
-                         "state instead)")
+    if inst["model"] in ("Hchain", "Hsheet"):       # Gaussian basis: mps_chem.py, no MPO
+        from . import chem
+        if chem.is_chem(inst):
+            return "electron"
+        raise ValueError("hydrogen without a basis (basis none) has no orbitals for an MPS")
     raise ValueError(f"model {inst['model']} has no MPS route yet")
 
 
@@ -67,6 +68,7 @@ class MPSFile:
     bond_dims: list                   # chi_0 = 1, ..., chi_N = 1
     dtype: str
     attrs: dict = field(default_factory=dict)
+    orbitals: np.ndarray | None = None        # hydrogen: the state's own orbitals (n_ao, n_sites)
 
     def tensor(self, k: int) -> np.ndarray:
         import h5py
@@ -148,22 +150,39 @@ def load(path: str, inst: dict | None = None) -> MPSFile:
             dtypes.add(str(ds.dtype))
         if dims[-1] != 1:
             raise ValueError(f"the last tensor's right bond is {dims[-1]}, must be 1")
+        orbitals = np.asarray(f["orbitals"][()]) if "orbitals" in f else None
     if inst is not None:
         want = basis_for(inst)
         if basis != want:
             raise ValueError(f"instance {inst['instance_id']} needs local_basis {want!r}, file has {basis!r}")
-        want_n = int(inst["n_sites"])
-        if inst["model"] == "Impurity":
-            from . import impurity as IM
-            par = IM.read(IM.file_for(inst))
-            want_n = int(par["M"] * (1 + par["Nb"]))     # spatial orbitals; each carries both blocks
-        if n != want_n:
-            raise ValueError(f"file has {n} sites, instance {inst['instance_id']} needs {want_n}")
+        if inst["model"] in ("Hchain", "Hsheet"):
+            from . import chem
+            nao = int(chem.molecule(inst).nao)
+            if n > chem.MAX_ORBITALS:
+                raise ValueError(f"{n} orbitals; the verifier takes at most {chem.MAX_ORBITALS}: write the state in fewer "
+                                 "orbitals of its own (dataset 'orbitals')")
+            if orbitals is None and n != nao:
+                raise ValueError(f"file has {n} sites, the basis has {nao} orbitals: a state in fewer orbitals needs the "
+                                 "dataset 'orbitals'")
+            if orbitals is not None:
+                if orbitals.ndim != 2 or orbitals.shape[1] != n:
+                    raise ValueError(f"dataset 'orbitals' has shape {orbitals.shape}, expected ({nao}, {n})")
+                orbitals = chem.orthonormal_orbitals(orbitals, chem.molecule(inst).intor("int1e_ovlp"))
+        elif orbitals is not None:
+            raise ValueError("dataset 'orbitals' is for hydrogen in a Gaussian basis only")
+        else:
+            want_n = int(inst["n_sites"])
+            if inst["model"] == "Impurity":
+                from . import impurity as IM
+                par = IM.read(IM.file_for(inst))
+                want_n = int(par["M"] * (1 + par["Nb"]))     # spatial orbitals; each carries both blocks
+            if n != want_n:
+                raise ValueError(f"file has {n} sites, instance {inst['instance_id']} needs {want_n}")
         iid = attrs.get("instance_id")
         if iid and iid != inst["instance_id"]:
             raise ValueError(f"file is for instance {iid!r}, not {inst['instance_id']!r}")
     dtype = "complex128" if any("complex" in t for t in dtypes) else "float64"
-    return MPSFile(str(path), file_sha256(path), basis, n, order, dims, dtype, attrs)
+    return MPSFile(str(path), file_sha256(path), basis, n, order, dims, dtype, attrs, orbitals)
 
 
 # ------------------------------------------------------------------ local operators
@@ -843,6 +862,31 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
                  "dtype": mps.dtype, "site_order": mps.order.tolist(), "local_basis": mps.basis,
                  "producer": mps.attrs.get("producer")})
     gate("format", "pass", f"{mps.n_sites} sites, {mps.basis}, chi_max {mps.chi_max}, {mps.dtype}")
+
+    def stated(E):
+        claim = mps.attrs.get("energy")
+        if claim is None:
+            gate("stated energy", "warn", "the file states no energy; site order and basis conventions are "
+                 "checked only through a stated energy")
+        else:
+            claim = float(claim)
+            dev = abs(E - claim) / max(1.0, abs(claim))
+            card["stated_energy_total"] = claim
+            gate("stated energy", "pass" if dev <= CLAIM_RTOL else "fail",
+                 f"verifier {E:.12f}, file {claim:.12f}, relative difference {dev:.2e} (limit {CLAIM_RTOL:g}); "
+                 + ("" if dev <= CLAIM_RTOL else "a wrong site order, local basis or fermion ordering, or a "
+                    "different Hamiltonian, gives this"))
+
+    if inst["model"] in ("Hchain", "Hsheet"):       # Gaussian basis: no MPO
+        from . import mps_chem
+        E = mps_chem.score(inst, mps, card, gate, lim, n_samples, seed, log)
+        if E is None:
+            return _finish(card, gates, None, div, t0, inst)
+        stated(E)
+        card["variance_total"] = None
+        card["variance_skipped"] = "no <H^2> for the two-electron Hamiltonian"
+        return _finish(card, gates, E, div, t0, inst)
+
     mpo = build_mpo(inst, mps.order)
     d = BASES[mps.basis]
     item = 16 if mps.dtype == "complex128" or any(np.iscomplexobj(w) for w in mpo.W) else 8
@@ -892,18 +936,7 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
         gate("sector", "pass" if q["value"] <= SECTOR_TOL else "fail",
              f"{what} = {q['value']:.2e} (limit {SECTOR_TOL:g}; the instance's sector is {sector_targets(inst)})")
 
-    claim = mps.attrs.get("energy")
-    if claim is None:
-        gate("stated energy", "warn", "the file states no energy; site order and basis conventions are "
-             "checked only through a stated energy")
-    else:
-        claim = float(claim)
-        dev = abs(E - claim) / max(1.0, abs(claim))
-        card["stated_energy_total"] = claim
-        gate("stated energy", "pass" if dev <= CLAIM_RTOL else "fail",
-             f"verifier {E:.12f}, file {claim:.12f}, relative difference {dev:.2e} (limit {CLAIM_RTOL:g}); "
-             + ("" if dev <= CLAIM_RTOL else "a wrong site order, local basis or fermion ordering, or a "
-                "different Hamiltonian, gives this"))
+    stated(E)
 
     # sampling cross-check with NetKet's Hamiltonian
     blocks = bool(plan.names) and not plan.rotated

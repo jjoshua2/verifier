@@ -77,6 +77,11 @@ def automatic(inst, args):
 def provenance(inst, args):
     """Capture the files before the measurement. Also retain the scorer's in-memory state_hash."""
     from .external import parse_spec
+    # Only the score has attached the orthonormalized coefficients. Bind
+    # the original problem and the separate orbital file exactly as the pair does.
+    if getattr(args, "orbitals", None):
+        from .chem import FRAME_KEY
+        inst = {k: v for k, v in inst.items() if k != FRAME_KEY}
     meta = dict(instance_sha256=fingerprint(inst), verifier_sha256=source_digest(),
                 verifier_commit=revision(), dependencies=versions())
     if hasattr(args, "plain") and inst["model"] not in I.HEG_MODELS:
@@ -94,6 +99,8 @@ def provenance(inst, args):
         meta["heg_crowding"] = not getattr(args, "no_heg_crowding", False)
         if not args.plain:
             meta["heg_workers"] = getattr(args, "heg_workers", None) or "auto"
+    if getattr(args, "orbitals", None):
+        meta["orbitals_sha256"] = file_digest(args.orbitals)
     if getattr(args, "spin_guide", None) is not None:
         meta["spin_guide_sha256"] = file_digest(args.spin_guide)
     if getattr(args, "spin_hybrid", False):
@@ -515,6 +522,13 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
                 and (count == "auto" or (type(count) is int and count > 0))
                 and type(used) is int and used > 0 and (count == "auto" or used == count),
                 "invalid or missing HEG worker count")
+    if "orbitals_sha256" in meta or ("orbitals" in c and c.get("kind") != "mps"):
+        from .chem import MAX_ORBITALS, is_chem
+        frame = c.get("orbitals")
+        require(is_chem(inst) and c.get("kind") != "mps" and isinstance(frame, dict)
+                and isinstance(meta.get("orbitals_sha256"), str) and len(meta["orbitals_sha256"]) == 64
+                and frame.get("sha256") == meta["orbitals_sha256"]
+                and type(frame.get("n")) is int and 0 < frame["n"] <= MAX_ORBITALS, "missing or inconsistent orbital file")
     if "heg_crowding" in meta:
         from . import heg_crowding as HC
         result = c.get("heg_crowding")
@@ -590,6 +604,17 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
             "full budget not established")
     if c.get("kind") == "mps":
         require(c.get("state_hash") == meta.get("checkpoint_sha256"), "MPS checksum mismatch")
+        if inst["model"] in ("Hchain", "Hsheet"):
+            from .chem import MAX_ORBITALS, is_chem
+            frame = c.get("orbitals")
+            gates = c.get("gates")
+            require(is_chem(inst) and isinstance(frame, dict)
+                    and type(frame.get("n")) is int and type(frame.get("basis_functions")) is int
+                    and 0 < frame["n"] <= min(MAX_ORBITALS, frame["basis_functions"])
+                    and frame.get("kind") in ("Loewdin", "the file's own")
+                    and isinstance(gates, list) and sum(isinstance(g, dict) and g.get("name") == "second cut"
+                                                       for g in gates) == 1,
+                    "missing or inconsistent hydrogen MPS orbitals or second cut")
         if inst["model"] == "Impurity":
             from . import impurity as IM
             require(meta.get("hamiltonian_sha256") == file_digest(IM.file_for(inst)),
