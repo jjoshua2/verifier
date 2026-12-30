@@ -493,10 +493,10 @@ def test_number_of_workers(small, monkeypatch):
     for a, b in zip(f(x[:4]), parts(x[:4])):
         np.testing.assert_array_equal(a, b)
     f(x[:3])                                                # a last, shorter chunk
-    import re
-    real = re.search
-    monkeypatch.setattr(re, "search", lambda p, t, *k: real(r"(\d+)", "1") if "MemAvailable" in str(p) else real(p, t, *k))
-    assert M.auto_workers(parts, 4, n, 4096)[1] == 1
+    from qrec_verify import rowbatch
+    for free in (1024, None):
+        monkeypatch.setattr(rowbatch, "free_memory", lambda: free)
+        assert M.auto_workers(parts, 4, n, 4096)[1] == 1
 
 
 @pytest.mark.parametrize("count", [2, 8, 99])

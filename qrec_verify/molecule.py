@@ -47,7 +47,6 @@ determinants of chains score pyscf's RHF energies (the known state, `rhf_check`)
 from __future__ import annotations
 
 import math
-import pathlib
 import re
 import time
 from dataclasses import dataclass
@@ -406,17 +405,15 @@ def auto_workers(eloc: Callable, chunk: int, ndof: int, rows: int):
 
     import jax
     import jax.numpy as jnp
+
+    from .rowbatch import free_memory
     cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
     if jax.default_backend() != "cpu" or cores < 2 or rows <= chunk or not hasattr(eloc, "lower"):
         return eloc, 1
     compiled = eloc.lower(jax.ShapeDtypeStruct((chunk, ndof), jnp.float64)).compile()
     try:
         need = compiled.memory_analysis().temp_size_in_bytes + compiled.memory_analysis().output_size_in_bytes
-        free = int(re.search(r"MemAvailable:\s+(\d+) kB", pathlib.Path("/proc/meminfo").read_text())[1]) * 1024
-        limit = pathlib.Path("/sys/fs/cgroup/memory.max")
-        if limit.is_file() and limit.read_text().strip().isdigit():
-            free = min(free, int(limit.read_text()) - int(limit.with_name("memory.current").read_text()))
-        fit = int(0.6 * free / max(need, 1))
+        fit = int(0.6 * free_memory() / max(need, 1))
     except (AttributeError, NotImplementedError, OSError, TypeError, ValueError):
         fit = 1
     return (lambda x: compiled(x) if x.shape[0] == chunk else eloc(x)), max(1, min(cores, -(-rows // chunk), fit))

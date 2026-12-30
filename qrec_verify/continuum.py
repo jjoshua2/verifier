@@ -39,6 +39,8 @@ from typing import Any, Callable
 import numpy as np
 from scipy.special import erfc as _erfc
 
+from .rowbatch import FittingRows
+
 HEG_MODELS = ("HEG2D", "HEG3D")
 
 # hf.mjs cellVectors: rows are the lattice vectors of the unit cell before scaling.
@@ -909,7 +911,7 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
             "compression_t_lap": np.take(tl, cols, axis=1)[:, :, None],
             "compression_logabs": np.take(la, cols, axis=1)[:, :, None],
             "compression_e": np.take(e.real, cols, axis=1)[:, :, None],
-            "ewald": ewald, "logpsi": lp, "energy_fn": eloc, "kernel_check": check, "kernel_problem": kernel_problem,
+            "ewald": ewald, "logpsi": FittingRows(lp), "energy_fn": eloc, "kernel_check": check, "kernel_problem": kernel_problem,
             "heg_workers": heg_workers,
             "device": str(jax.devices()[0]), "jax": jax.__version__}
 

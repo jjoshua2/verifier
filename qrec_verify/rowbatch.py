@@ -20,22 +20,82 @@ import numpy as np
 START, TOP, TOL = 64, 1024, 1e-8
 
 
+def _cgroups(root):
+    """Folder and the file names of the limit, the use and the reclaimable cache of every memory cgroup this process is
+    in, from its own up to the top. Version 2 is one tree; version 1 has a tree for memory alone."""
+    top = root / "sys/fs/cgroup"
+    v1 = ("memory.limit_in_bytes", "memory.usage_in_bytes", "total_inactive_file")
+    v2 = ("memory.max", "memory.current", "inactive_file")
+    found = [(top, v2), (top / "memory", v1)]
+    try:
+        lines = (root / "proc/self/cgroup").read_text().splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        number, names, path = (line.split(":", 2) + ["", ""])[:3]
+        base, files = (top, v2) if number == "0" and not names else (top / "memory", v1)
+        if (number == "0" and not names) or "memory" in names.split(","):
+            parts = [q for q in path.split("/") if q and q != ".."]
+            found += [(base.joinpath(*parts[:k]), files) for k in range(1, len(parts) + 1)]
+    return found
+
+
 def free_memory(root="/") -> int | None:
-    """Bytes this process can still take: MemAvailable, or less inside a cgroup with a limit. None if unknown."""
+    """Bytes this process can still take: MemAvailable, or less inside a cgroup with a limit, its own or one above it.
+    File cache that the kernel drops on demand counts as free there too. None if unknown."""
     root = pathlib.Path(root)
     try:
         lines = (root / "proc/meminfo").read_text().splitlines()
         free = next(int(q.split()[1]) * 1024 for q in lines if q.startswith("MemAvailable"))
     except (OSError, StopIteration, ValueError, IndexError):
         return None
-    for limit, used in (("memory.max", "memory.current"),
-                        ("memory/memory.limit_in_bytes", "memory/memory.usage_in_bytes")):
+    for folder, (limit, used, cache) in _cgroups(root):
         try:
-            cap = int((root / "sys/fs/cgroup" / limit).read_text())
-            free = min(free, max(0, cap - int((root / "sys/fs/cgroup" / used).read_text())))
+            cap, use = int((folder / limit).read_text()), int((folder / used).read_text())
         except (OSError, ValueError):            # no such file, or "max"
+            continue
+        try:
+            stat = dict(q.split() for q in (folder / "memory.stat").read_text().splitlines())
+            use -= int(stat.get(cache, 0))
+        except (OSError, ValueError):
             pass
+        free = min(free, max(0, cap - use))
     return free
+
+
+class FittingRows:
+    """A compiled function of rows, x -> one value per row, for the checks after a measurement. They ask for up to 4096
+    rows at once, which takes 15 GB for 229 electrons in 3D, and running out there ends a run that has all its samples.
+    On a CPU a batch whose scratch space by XLA's own count is over half of the free memory goes in halves, or smaller.
+    A batch that fits is one call, as before. `rows` keeps the size found, None as long as every batch fitted."""
+
+    def __init__(self, f, share: float = 0.5):
+        self.f, self.share, self.rows, self._need = f, share, None, {}
+
+    def __getattr__(self, name):                 # lower, and whatever else a jitted function has
+        return getattr(self.__dict__["f"], name)
+
+    def need(self, x) -> int | None:
+        import jax
+        key = (x.shape, str(x.dtype))
+        if key not in self._need:
+            try:
+                m = self.f.lower(jax.ShapeDtypeStruct(x.shape, x.dtype)).compile().memory_analysis()
+                self._need[key] = m.temp_size_in_bytes + m.output_size_in_bytes
+            except (AttributeError, NotImplementedError, TypeError):
+                self._need[key] = None
+        return self._need[key]
+
+    def __call__(self, x):
+        import jax
+        if isinstance(x, jax.core.Tracer) or getattr(x, "ndim", 0) < 2 or len(x) < 2 or jax.default_backend() != "cpu":
+            return self.f(x)
+        need, free = self.need(x), free_memory()
+        if need is None or free is None or need <= self.share * free:
+            return self.f(x)
+        half = (len(x) + 1) // 2
+        self.rows = half if self.rows is None else min(self.rows, half)
+        return np.concatenate([np.asarray(self(x[:half])), np.asarray(self(x[half:]))])
 
 
 def _peak() -> int | None:

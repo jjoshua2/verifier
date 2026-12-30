@@ -179,6 +179,16 @@ more than the rows need, and no more than fit in 60 % of the free memory by XLA'
 count for one chunk. `--heg-workers N` fixes the number. The rows, their order and the
 energies are the same for every number. Keep the chunk size fixed when you compare.
 
+Free memory means what this process can still take. Limits of its own memory cgroup and
+of every one above it count, in cgroup version 1 and 2, and file cache that the kernel
+drops on demand counts as free.
+
+The checks after a measurement ask for up to 4,096 values of log psi at once. That takes
+15.5 GB of scratch space for a flow-type state of 229 electrons in 3D and used to end a
+finished run for lack of memory. On the CPU a batch that needs over half of the free
+memory by XLA's own count now goes in halves (`FittingRows` in `qrec_verify/rowbatch.py`).
+A batch that fits is one call, as before, so runs that had the memory don't change.
+
 - The ordinary code uses them for the recorded energies and for both packaged
   calculations of the closing kinetic check.
 - With a kernel they serve that closing check only. The compiled code runs its own
