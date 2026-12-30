@@ -222,7 +222,7 @@ def clusters(cell, logabs, hosts, ref, *, seed, moves, log=print, host=False, re
         k = np.unique(np.concatenate([np.argsort(-series[-1])[:8], np.argsort(-neighbors)[:8]]))
         diff = np.abs(np.asarray(reference(np.asarray(walk.x)[k])) - series[-1][k])
         r["kernel_max_diff"] = float(diff.max())
-        if not diff.max() <= 1e-6 * max(1., np.abs(series[-1][k]).max()):
+        if not np.all(np.isfinite(diff) & (diff <= 1e-6 * np.maximum(1., np.abs(series[-1][k])))):
             raise ValueError(f"the compiled log|psi| differs from the state by {diff.max():.2g} on the final chains")
     r = dict(diagnostic="crowded starts", seed=int(seed), moves=done, ordinary=ref, sizes=cluster_sizes(cell.n),
              squeeze=list(SQUEEZE), **r, wall_s=time.perf_counter() - walk.t0)

@@ -13,10 +13,46 @@
 using std::vector;
 namespace {
 struct Lat { int N, n; const double *f; };
+// For 196 sites an accepted exchange changes a pair of pivot rows. Its
+// effect on every OTHER row depends only on that row and on the two
+// normalized pivot rows at acceptance. Retain those two vectors until
+// the row is requested, then apply the identical operations in order.
+// There are at most 196 accepts before a rebuild or a dense endpoint.
+struct alignas(64) Exchange {
+    static constexpr int sites = 196;
+    static constexpr int stride = (sites+7)/8*8;
+    double u[stride], v[stride];
+    double i0, i1, i2, i3;
+    int ci;
+};
+
 struct State {
   // Round the block stride to whole groups of eight doubles. The four
   // extra lanes for N=196 are scratch. No spin or slot indexes them.
   const Lat &L; int N, n, pitch; vector<int> spin, slot, up, dn; vector<double> M, w, z; double lg; int sg;
+  vector<Exchange> history;
+  int cursor[Exchange::sites/2], used;
+  void reset_history() {
+    used = 0;
+    std::fill_n(cursor, Exchange::sites/2, 0);
+  }
+  void catch_up(int j) {
+    constexpr int width = Exchange::stride;
+    const int row = slot[j];
+    double *mj = blk(j);
+    for (int t = cursor[row]; t < used; ++t) {
+      const Exchange &e = history[t];
+      const int ci = e.ci;
+      for (int k = 0; k < 2; ++k) {
+        double *m = mj + width*k;
+        const double a = m[ci], b = m[ci+1];
+        for (int c = 0; c < width; ++c) m[c] -= a*e.u[c] + b*e.v[c];
+        m[ci] = a*e.i0 + b*e.i2;
+        m[ci+1] = -(a*e.i1 + b*e.i3);
+      }
+    }
+    cursor[row] = used;
+  }
   State(const Lat &l) : L(l), N(l.N), n(l.n), pitch((N+7)/8*8), spin(N), slot(N), up(n), dn(n), M(size_t(N) * pitch), w(pitch), z(pitch) {}
   double *blk(int q) { return &M[size_t(2 * slot[q]) * pitch]; } const double *blk(int q) const { return &M[size_t(2 * slot[q]) * pitch]; }
   double ratio(int p, int q) const { const double *m = blk(q) + 2 * slot[p]; return -(m[0] * m[pitch + 1] - m[1] * m[pitch]); }
@@ -24,7 +60,23 @@ struct State {
     constexpr int N=(dim+7)/8*8, n=dim/2;
     double *mj = blk(j); int ci = 2 * slot[i], sj = slot[j], si = slot[i]; double q0 = mj[ci], q1 = mj[ci + 1], q2 = mj[N + ci], q3 = mj[N + ci + 1], d = 1 / (q0 * q3 - q1 * q2), i0 = q3 * d, i1 = -q1 * d, i2 = -q2 * d, i3 = q0 * d; double de = q0 * q3 - q1 * q2; lg += std::log(std::fabs(de)); if (-de < 0) sg = -sg;
     double *__restrict__ u = w.data(), *__restrict__ v = z.data(); for (int k = 0; k < N; k++) { u[k] = i0 * mj[k] + i1 * mj[N + k]; v[k] = i2 * mj[k] + i3 * mj[N + k]; }   // Q^-1 M(j, .)
-    for (int s = 0; s < n; s++) if (s != sj) for (int k = 0; k < 2; k++) { double *m = &M[size_t(2 * s + k) * N], a = m[ci], b = m[ci + 1]; for (int c = 0; c < N; c++) m[c] -= a * u[c] + b * v[c]; m[ci] = a * i0 + b * i2; m[ci + 1] = -(a * i1 + b * i3); }
+    if constexpr (dim == Exchange::sites) {
+      Exchange &e = history[used++];
+      std::copy_n(u, N, e.u);
+      std::copy_n(v, N, e.v);
+      e.ci = ci;
+      e.i0 = i0; e.i1 = i1; e.i2 = i2; e.i3 = i3;
+      // The pivot is installed directly below. This cursor belongs
+      // to the storage slot, even as its occupant changes.
+      cursor[sj] = used;
+    } else {
+      for (int s = 0; s < n; s++) if (s != sj) for (int k = 0; k < 2; k++) {
+        double *m = &M[size_t(2 * s + k) * N], a = m[ci], b = m[ci + 1];
+        for (int c = 0; c < N; c++) m[c] -= a * u[c] + b * v[c];
+        m[ci] = a * i0 + b * i2;
+        m[ci + 1] = -(a * i1 + b * i3);
+      }
+    }
     for (int c = 0; c < N; c++) { mj[c] = -u[c]; mj[N + c] = v[c]; } mj[ci] = i0; mj[ci + 1] = -i1; mj[N + ci] = -i2; mj[N + ci + 1] = i3;
     up[si] = j; dn[sj] = i; slot[j] = si; slot[i] = sj; spin[i] = -1; spin[j] = 1;
   }
@@ -155,6 +207,7 @@ template<int N> void build(State &s) {
         if(s.spin[i]>0){s.up[a]=i; s.slot[i]=a++;}
         else {s.dn[b]=i; s.slot[i]=b++;}
     }
+    if constexpr (N == Exchange::sites) s.reset_history();
     make_blocks<N/2>(s);
 }
 
@@ -243,6 +296,9 @@ template<int N> int one(State& s, const Graph& g, const int8_t *start, int8_t *o
         if(s.spin[i]<0) std::swap(i,j);
         int m=active+g.delta(s.spin.data(),i,j)+g.delta(s.spin.data(),j,i);
         if(m<=0) return 3;
+        if constexpr (N == Exchange::sites) {
+            if(!ref) s.catch_up(j);
+        }
         double r=ref ? 1. : std::abs(s.ratio(i,j)), log_r=std::log(r);
         bool fresh=ref || !std::isfinite(r) || r<.01 || r>100.;
         double canonical=0.;
@@ -295,6 +351,7 @@ extern "C" int proposals(int n,int count,int m,const int *edges,const double *f,
     #pragma omp parallel if(count>=32) reduction(max:err)
     {
         State s(lat);
+        if(!ref && n == Exchange::sites) s.history.resize(n);
         #pragma omp for schedule(static)
         for(int i=0;i<count;i++) {
             int sum=0,bad=0;

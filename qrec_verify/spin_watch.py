@@ -18,12 +18,16 @@ import numpy as np
 from . import measure
 
 
-def burn_forecast(done, total, wall, durations, cap, chains, budget):
+def burn_forecast(done, total, wall, durations, cap, chains, budget, *, first_interval=None):
     """durations contains seconds/sweep after excluding the first (cold) call."""
     if not durations:
         # A cold forecast can warn, never stop. The first chunk of an ordinary
         # report-only run may itself take hours.
-        return dict(cold_burn_finish_s=wall * total / done, infeasible=False)
+        # Startup before the first timed chunk is paid once. The chunk
+        # itself still includes cold work and the first boundary check.
+        elapsed = wall if first_interval is None else first_interval
+        estimate = wall + elapsed * (total - done) / done
+        return dict(cold_burn_finish_s=estimate, infeasible=False)
     # Even the quickest of three warm intervals must miss the cap by a factor of two.
     fast = min(durations[-3:])
     remaining = total - done
@@ -280,7 +284,8 @@ class SpinWatch:
                 total -= EXTRA
             if done > step and seconds > 0:
                 self.durations.append(seconds / step)
-            forecast = burn_forecast(done, total, wall, self.durations, self.cap, self.nc, self.budget)
+            forecast = burn_forecast(done, total, wall, self.durations, self.cap, self.nc, self.budget,
+                                     first_interval=seconds if done == step and seconds > 0 else None)
             if guide is not None:
                 forecast.pop("sampling_finish_s", None)
                 forecast["phase"] = "guide"

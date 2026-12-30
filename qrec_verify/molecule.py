@@ -47,6 +47,8 @@ determinants of chains score pyscf's RHF energies (the known state, `rhf_check`)
 from __future__ import annotations
 
 import math
+import pathlib
+import re
 import time
 from dataclasses import dataclass
 from typing import Callable
@@ -396,9 +398,34 @@ def paths_methods(model, method: str) -> tuple[str, str]:
     return (method, kinetic_methods(model)[0]) if method == "fdpsi" else (method, "fdpsi")
 
 
+def auto_workers(eloc: Callable, chunk: int, ndof: int, rows: int):
+    """The batched local energy eloc compiled for one chunk, and how many chunks to work out at a time: one per CPU core this process
+    may use, at most what the rows need, and at most what fits in 60 % of the free memory by XLA's own count of the
+    scratch space of a chunk. One where there is no CPU backend or no count. The energies don't depend on the number."""
+    import os
+
+    import jax
+    import jax.numpy as jnp
+    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+    if jax.default_backend() != "cpu" or cores < 2 or rows <= chunk or not hasattr(eloc, "lower"):
+        return eloc, 1
+    compiled = eloc.lower(jax.ShapeDtypeStruct((chunk, ndof), jnp.float64)).compile()
+    try:
+        need = compiled.memory_analysis().temp_size_in_bytes + compiled.memory_analysis().output_size_in_bytes
+        free = int(re.search(r"MemAvailable:\s+(\d+) kB", pathlib.Path("/proc/meminfo").read_text())[1]) * 1024
+        limit = pathlib.Path("/sys/fs/cgroup/memory.max")
+        if limit.is_file() and limit.read_text().strip().isdigit():
+            free = min(free, int(limit.read_text()) - int(limit.with_name("memory.current").read_text()))
+        fit = int(0.6 * free / max(need, 1))
+    except (AttributeError, NotImplementedError, OSError, TypeError, ValueError):
+        fit = 1
+    return (lambda x: compiled(x) if x.shape[0] == chunk else eloc(x)), max(1, min(cores, -(-rows // chunk), fit))
+
+
 def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int = 64,
                   sigma: float = 0.0, *, unit: float = 1.0, primary: Callable | None = None,
-                  recorded: np.ndarray | None = None, capture: dict | None = None) -> dict:
+                  recorded: np.ndarray | None = None, capture: dict | None = None,
+                  workers: int | str = 1) -> dict:
     """T_lap of methods[0] and methods[1] on the samples x; parts_for(method) is the batched (E_loc, T_lap, T_grad).
     Two rules (v1.14.1): each sample within rtol (relative to max(1, |T_lap|)), and the two means within
     KINETIC_PATHS_MEAN of sigma, the measurement's error bar on the total energy. Finite differences of psi lose
@@ -414,8 +441,30 @@ def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int
     fa = primary if primary is not None else jax.jit(parts_for(methods[0]))
     fb = jax.jit(parts_for(methods[1]))
     x = np.asarray(x)
-    a = np.concatenate([np.asarray(fa(jnp.asarray(x[i:i + chunk]))[1]) for i in range(0, len(x), chunk)])
-    b = np.concatenate([np.asarray(fb(jnp.asarray(x[i:i + chunk]))[1]) for i in range(0, len(x), chunk)])
+    if workers != "auto" and (type(workers) is not int or workers < 1):
+        raise ValueError("expected a positive worker count")
+    if workers not in (1, "auto") and jax.default_backend() != "cpu":
+        raise ValueError("parallel kinetic checks require CPU")
+
+    widths = []
+
+    def ordered(f):
+        f, count = auto_workers(f, chunk, x.shape[1], len(x)) if workers == "auto" else (f, workers)
+
+        def check(i):
+            return np.asarray(f(jnp.asarray(x[i:i + chunk]))[1])
+
+        starts = range(0, len(x), chunk)
+        widths.append(min(count, len(starts)))
+        if widths[-1] == 1:
+            return np.concatenate([check(i) for i in starts])
+        # Only independent packaged JAX calls. Keep chunks, outputs, reduction
+        # order and all comparisons identical. A worker error aborts the gate.
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=widths[-1]) as pool:
+            return np.concatenate(list(pool.map(check, starts)))
+
+    a, b = ordered(fa), ordered(fb)
     if a.shape != (len(x),) or b.shape != (len(x),):
         return {"name": "kinetic_paths", "value": float("inf"), "pass": False,
                 "detail": "expected one kinetic energy per configuration"}
@@ -427,7 +476,7 @@ def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int
     ma, mb = float(np.mean(np.real(a))), float(np.mean(np.real(b)))
     gap = abs(ma - mb) if np.isfinite(ma - mb) else float("inf")
     limit = KINETIC_PATHS_MEAN * sigma + KINETIC_PATHS_MEAN_FLOOR * max(unit, abs(mb))
-    result = {"name": "kinetic_paths", "value": worst, "pass": bool(worst <= tol and gap <= limit),
+    result = {"name": "kinetic_paths", "value": worst, "workers": max(widths), "pass": bool(worst <= tol and gap <= limit),
               "mean_gap": gap, "mean_limit": limit,
               "detail": f"{_METHOD_NAMES[methods[0]]} vs {_METHOD_NAMES[methods[1]]} on {len(x)} samples: each within "
                         f"rtol {tol:g} (largest {worst:.2e}); mean {ma:.8f} vs {mb:.8f}, gap {gap:.2e} "
