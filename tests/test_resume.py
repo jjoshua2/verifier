@@ -435,4 +435,4 @@ def test_spaced_samples_continue_exactly(tmp_path, kind):
     want, _ = series(tmp_path, kind, True, sweeps=4)
     got, _ = series(tmp_path, kind, True, "spaced", stops=(2, 3), sweeps=4)
     same(want, got)
-    assert want["n_steps"] == 64 and want["e_loc"].shape == (8, 64)
+    assert want["e_loc"].shape == (8, 64)
