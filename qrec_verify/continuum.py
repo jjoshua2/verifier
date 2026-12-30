@@ -914,10 +914,21 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
             "device": str(jax.devices()[0]), "jax": jax.__version__}
 
 
+def _crowded_starts(cell, ser, seed, log, kernel):
+    from . import heg_crowding
+    fast = (lambda x: kernel.logpsi(x)[1]) if kernel is not None else None
+    result = heg_crowding.after_score(cell, ser, seed=seed, log=log, fast=fast)
+    if fast is not None and result["verdict"] == heg_crowding.NOT_RUN and cell.n >= 3:
+        # The compiled walk can leave the domain tested by ordinary starts.
+        log("[heg] retrying crowded starts with the packaged state")
+        return dict(heg_crowding.after_score(cell, ser, seed=seed, log=log), kernel_fallback=result["detail"])
+    return result
+
+
 def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0,
              min_samples: int | None = None, method: str | None = None, state_id: str = "",
              log: Callable = print, second: bool = False, chunk: int = 64,
-             heg_residuals: bool = False, kernel=None, **overrides) -> dict:
+             heg_residuals: bool = False, kernel=None, crowding: bool = True, **overrides) -> dict:
     """Score one electron-gas state: the scorecard of measure.scorecard plus the physics gates. second (v1.12): the
     second measurement, with one-electron moves and the other Laplacian (molecule.kinetic_methods). kernel: a
     heg_kernels.Kernel for the sampler's log|psi| and the recorded local energies, which makes the card accelerated,
@@ -1029,6 +1040,11 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         if given is not None:
             accelerated["speedups"]["heg_workers"] = used
     card.update(accelerated)
+    from . import heg_crowding
+    fast_kernel = kernel if kernel is not None and report["pass"] and same else None
+    card["heg_crowding"] = (_crowded_starts(cell, ser, seed, log, fast_kernel) if crowding else
+                            heg_crowding.unavailable("skipped on request", log))
+    gates.append(heg_crowding.gate(card["heg_crowding"]))
     card["state_hash"] = Me.state_hash(variables)
     card["physics_gates"] = gates
     card["stop"] = ser["stop"]
@@ -1048,6 +1064,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     card["budget_samples"] = budget
     if not all(g["pass"] for g in gates):
         card["status"] = "fail"
+    elif gates[-1]["status"] == "warn" and card["status"] == "pass":    # crowded starts: borderline or not run
+        card["status"] = "warn"
     card["qualified"] = bool(card["status"] != "fail" and card["stop"] == "budget")
     card["__METRIC__"] = card["energy_per_site"]
     card["scorer"] = "qrec_verify.continuum v1.14.3"

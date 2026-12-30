@@ -89,6 +89,7 @@ def provenance(inst, args):
     # The gas picks its compiled kernel and workers itself, and the card says which it used (card["speedups"]).
     if hasattr(args, "plain") and inst["model"] in I.HEG_MODELS:
         meta["speedups"] = "off" if args.plain else "auto"
+        meta["heg_crowding"] = not getattr(args, "no_heg_crowding", False)
         if not args.plain:
             meta["heg_workers"] = getattr(args, "heg_workers", None) or "auto"
     if getattr(args, "spin_guide", None) is not None:
@@ -491,6 +492,19 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
                 and (count == "auto" or (type(count) is int and count > 0))
                 and type(used) is int and used > 0 and (count == "auto" or used == count),
                 "invalid or missing HEG worker count")
+    if "heg_crowding" in meta:
+        from . import heg_crowding as HC
+        result = c.get("heg_crowding")
+        gates = c.get("physics_gates")
+        reports = [g for g in gates if isinstance(g, dict) and g.get("name") == "crowded_starts"] if isinstance(gates, list) else []
+        verdict = result.get("verdict") if isinstance(result, dict) else None
+        status = "pass" if verdict == HC.CLEAR else "warn"
+        require(inst["model"] in I.HEG_MODELS and type(meta["heg_crowding"]) is bool
+                and verdict in (HC.CLEAR, HC.BORDERLINE, HC.NOT_RUN)
+                and (meta["heg_crowding"] or verdict == HC.NOT_RUN)
+                and len(reports) == 1 and reports[0].get("verdict") == verdict
+                and reports[0].get("status") == status and reports[0].get("pass") is True,
+                "missing or inconsistent crowded-start evidence")
     problem = speedup_problem(inst, c)
     require(problem is None, problem)
     groups = c.get("kernel_checks")

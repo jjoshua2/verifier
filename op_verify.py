@@ -247,6 +247,17 @@ def main(argv=None):
     p.add_argument("--host-chunk", type=int)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out")
+    p = sub.add_parser("heg-crowding", help="the crowded-start check of every HEG score alone, before paying for one: "
+                       "does the state hide weight in crowded configurations?")
+    p.add_argument("--instance-file", required=True)
+    p.add_argument("--state", required=True)
+    p.add_argument("--params")
+    p.add_argument("--host-chunk", type=int)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--moves", type=int, help="moves of every chain in each of the two sets (default 50 per electron, "
+                   "at least 4000)")
+    p.add_argument("--out")
+    p.set_defaults(kernel=None)
     for name in ("info", "neel-check", "fermi-sea", "hf-check"):
         sub.add_parser(name).add_argument("--instance-file", required=True)
     for name in ("score", "ed-gate", "logpsi-check", "compare-evaluators"):
@@ -300,6 +311,8 @@ def main(argv=None):
                            help="concurrent HEG local-energy chunks on CPU (default: chosen from the cores and free memory)")
             p.add_argument("--heg-residuals", action="store_true",
                            help="report held-out HEG local-energy residuals, diagnostic only")
+            p.add_argument("--no-heg-crowding", action="store_true",
+                           help="skip the crowded-start check at the end of an HEG score (the card says so)")
             p.add_argument("--heg-burnin-refresh", action="store_true",
                            help="(opt-in HEG only) exact whole-cell Metropolis redraw between Gaussian burn-in blocks")
         if name == "ed-gate":
@@ -480,6 +493,24 @@ def main(argv=None):
         except ValueError as exc:
             ap.error(str(exc))
 
+    if a.cmd == "heg-crowding":
+        from qrec_verify import heg_crowding
+        if inst["model"] not in I.HEG_MODELS:
+            ap.error("heg-crowding is only supported for HEG2D and HEG3D")
+        st = load(inst)
+        try:
+            result = heg_crowding.check(inst, st.model, st.variables, seed=a.seed, moves=a.moves)
+        except ValueError as exc:
+            ap.error(str(exc))
+        finally:
+            st.close()
+        result = dict(instance_id=inst["instance_id"], verifier=VERSION, state_spec=a.state,
+                      checkpoint_sha256=R.file_digest(a.params) if a.params else None, **result)
+        text = SC.to_json(result)
+        if a.out:
+            pathlib.Path(a.out).write_text(text + "\n")
+        print(text)
+        return 1 if result["verdict"] == heg_crowding.HIDDEN else 0
     if a.cmd == "compare-evaluators":
         from qrec_verify import compare
         st = load(inst)
@@ -573,6 +604,8 @@ def main(argv=None):
             ap.error("multiple HEG workers require the CPU backend")
     if a.heg_residuals and inst["model"] not in I.HEG_MODELS:
         ap.error("--heg-residuals is only supported for HEG2D and HEG3D")
+    if a.no_heg_crowding and inst["model"] not in I.HEG_MODELS:
+        ap.error("--no-heg-crowding is only for HEG2D and HEG3D")
     if a.heg_burnin_refresh and inst["model"] not in I.HEG_MODELS:
         ap.error("--heg-burnin-refresh is only supported for HEG2D and HEG3D")
     from qrec_verify import resume
@@ -651,6 +684,7 @@ def main(argv=None):
                   chunk=a.chunk_size or 64,    # (v1.14.2) --chunk-size bounds the local-energy batches here too
                   **({"heg_workers": a.heg_workers or "auto", "kernel": "auto"} if speedups else {}),
                   **({"heg_residuals": True} if a.heg_residuals else {}),
+                  **({"crowding": False} if a.no_heg_crowding else {}),
                   **({"refresh_burnin": True} if a.heg_burnin_refresh else {}))
         card["seed"] = a.seed
         R.stamp(inst, card, meta)

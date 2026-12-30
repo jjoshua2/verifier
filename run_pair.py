@@ -62,6 +62,11 @@ def failed_checks(card):
     return names
 
 
+def crowded_starts(card):
+    r = card.get("heg_crowding")
+    return {k: r.get(k) for k in ("verdict", "detail")} if isinstance(r, dict) else {"verdict": "missing"}
+
+
 def stopped_pair(p, a):
     """The plan of a pair in --dir that was killed before it had a result, or None for a new directory."""
     if not a.dir.exists():
@@ -113,6 +118,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
                    help="concurrent HEG local-energy chunks on CPU (default: chosen from the cores and free memory)")
     p.add_argument("--heg-residuals", action="store_true",
                    help="report held-out HEG local-energy residuals on both scorecards")
+    p.add_argument("--no-heg-crowding", action="store_true",
+                   help="skip the crowded-start check that every research HEG score ends with")
     p.add_argument("--heg-burnin-refresh", action="store_true")
     p.add_argument("--seeds", nargs=2, type=int, help="two distinct uint32 seeds, otherwise chosen before scoring")
     p.add_argument("--max-hours", type=float, default=4, help="per score, as in remeasure.sh")
@@ -131,7 +138,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         p.error("expected a finite positive time budget")
     if any(value is not None and value < 1 for value in (a.chunk_size, a.host_chunk)):
         p.error("chunk sizes must be positive")
-    if a.mps and any((a.params, a.kernel, a.configs, a.chunk_size, a.host_chunk, a.heg_burnin_refresh, a.heg_residuals)):
+    if a.mps and any((a.params, a.kernel, a.configs, a.chunk_size, a.host_chunk, a.heg_burnin_refresh, a.heg_residuals,
+                      a.no_heg_crowding)):
         p.error("MPS evaluation needs only --mps, --instance-file, --dir and optionally --seeds")
     if upstream and a.heg_burnin_refresh:
         p.error("uniform redraw is a research option")
@@ -167,6 +175,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         p.error("--heg-workers requires a research HEG pair and a positive count, without --plain")
     if a.heg_residuals and (upstream or inst["model"] not in R.I.HEG_MODELS):
         p.error("--heg-residuals requires a research HEG pair")
+    if a.no_heg_crowding and (upstream or inst["model"] not in R.I.HEG_MODELS):
+        p.error("--no-heg-crowding requires a research HEG pair")
     if not (upstream or a.mps):
         R.automatic(inst, a)
         a.spin_diagnostics |= R.SC.is_spin(inst) and not a.plain
@@ -221,6 +231,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         plan["spin_trace"] = True
     if a.heg_residuals:
         plan["heg_residuals"] = True
+    if a.no_heg_crowding:
+        plan["heg_crowding"] = False
     if upstream:
         caveat = upstream_caveat(inst, a.mps, meta["dependencies"]["netket"])
         if caveat:
@@ -263,6 +275,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         if isinstance(card, dict):
             summary.update(score=label + ".json", failed_checks=failed_checks(card),
                            stop=card.get("stop"), n_samples=card.get("n_samples"))
+            if "heg_crowding" in card:
+                summary["crowded_starts"] = [crowded_starts(card)]
         if "sampling_warning" in plan:
             summary["sampling_warning"] = plan["sampling_warning"]
         progress = a.dir / (label + ".progress")
@@ -291,6 +305,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
                 args.extend(["--heg-workers", str(a.heg_workers)])
             if a.heg_residuals:
                 args.append("--heg-residuals")
+            if a.no_heg_crowding:
+                args.append("--no-heg-crowding")
             if a.heg_burnin_refresh:
                 args.append("--heg-burnin-refresh")
             if a.spin_guide is not None:
@@ -368,6 +384,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         summary.update(evidence="accelerated", verified=False, claim_ready=False, heg_kernel=result.get("heg_kernel"))
     if any("speedups" in c for c in cards):
         summary["speedups"] = [c.get("speedups") for c in cards]
+    if any("heg_crowding" in c for c in cards):
+        summary["crowded_starts"] = [crowded_starts(c) for c in cards]
     if a.spin_trace:
         summary["spin_advisories"] = [c["spin_advisories"] for c in cards]
     if any("heg_diagnostics" in c for c in cards):
