@@ -5,7 +5,18 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
-## The plain command is enough on lattices
+## Research-stable 2.10.0
+
+Use this revision for new runs. Resume existing jobs with the exact runtime, inputs and command that started them.
+This release includes delayed determinant updates during guided spin burn-in and corrects the startup
+charge in its time projection. It keeps every sweep, replica and production check.
+
+The gas kernel, crowded-start gate, packed energy checks, hydrogen orbital support and MPS variance changes
+below work together. An accelerated gas pair has its own verdict. Use `--plain` on a **new** gas pair for
+standard research evidence. A failed comparison on crowded chains triggers a second diagnostic with the
+packaged state. It does not change the sampler or remove the accelerated label.
+
+## Running a lattice pair
 
 ```bash
 python run_pair.py --instance-file instance.json --state jax:state.py:build --params params.npz \
@@ -89,7 +100,7 @@ python -m pytest -q tests/test_resume.py                   # small runs for both
 QMBL_FULL_PAIR=1 python -m pytest -q tests/test_resume.py  # and a full pair killed twice
 ```
 
-## The plain command is enough for the electron gas too
+## Running an electron gas pair
 
 `op_verify.py score` and `run_pair.py` use every gas speed-up that fits the run. There is
 nothing to ask for. Where one does not fit, the ordinary code runs, the log says why, and
@@ -222,6 +233,19 @@ When the second cut fits the memory and operation limits, the energies must agre
 `1e-9 * max(1, abs(E))`. A skipped cut produces a warning. The sampling check also warns if it
 cannot run, including above 80 orbitals or when too many configurations are connected. Both scores of a pair contract the same sum, so a pair checks the
 contraction and not a second method. There is no variance on these rows.
+
+## Variance of matrix product states
+
+`mps-score` contracts `<H^2>` with the square of the Hamiltonian's operator. With D channels on a bond the square has D^2,
+and O_a O_b and O_b O_a on separate sites are the same up to a sign. Such parallel channels are now merged
+(`mps_blocks.compress_square`), which leaves about D^2 / 2 and keeps the tensors sparse. Only channels with equal entries
+up to one factor are merged, so nothing is truncated. The merged operator is compared with the full one on a random
+product state, and the full one is used if they differ.
+
+For states with charges the size limits now judge the blocks that are contracted, not dense tensors of the same bond
+dimension, and the memory limit is at most 80% of what the machine has free. `--variance auto` therefore reports a
+variance for larger states than before. The card has the operator under `speedups`, and both costs. `--plain` uses the
+full operator and the dense limits, as QMBL's verifier does. States without charges take the dense route as before.
 
 ## Research-stable 2.9.1
 

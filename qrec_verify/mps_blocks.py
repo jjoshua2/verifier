@@ -61,6 +61,90 @@ def _square(W: np.ndarray):
     return (*keys.T, np.array([x for _, x in items]))
 
 
+def _combine(keys: np.ndarray, values: np.ndarray):
+    """Add up entries with the same (w, w', out, in); exact zeros drop out."""
+    keys, where = np.unique(keys, axis=0, return_inverse=True)
+    total = np.zeros(len(keys), dtype=values.dtype)
+    np.add.at(total, where.reshape(-1), values)
+    live = total != 0
+    return keys[live], total[live]
+
+
+def _merge(keys: np.ndarray, values: np.ndarray, side: int, size: int, fixed: tuple = ()):
+    """Parallel channels of one bond, for the entries of the tensor on one side of it (side 1: its right channels,
+    side 0: its left ones). Returns (new, factor, count): the operators of old channel w are factor[w] times those of
+    new channel new[w]; a channel without entries gets new[w] = -1. Channels in `fixed` stay on their own.
+
+    Two channels merge only if they have entries at the same places with one ratio, equal to 13 digits. That is the
+    rounding of the products of a few couplings, so <H^2> changes by rounding and nothing is truncated."""
+    rest = [c for c in range(4) if c != side]
+    order = np.lexsort([keys[:, c] for c in rest[::-1]] + [keys[:, side]])
+    keys, values = keys[order], values[order]
+    cuts = np.nonzero(np.diff(keys[:, side]))[0] + 1
+    new, factor, seen, count = np.full(size, -1), np.ones(size, dtype=values.dtype), {}, 0
+    for part in np.split(np.arange(len(keys)), cuts) if len(keys) else []:
+        w = int(keys[part[0], side])
+        at, v = keys[part][:, rest].tobytes(), values[part]
+        found = None if w in fixed else next(
+            (j for j, u in seen.get(at, []) if np.all(np.abs(v * u[0] - u * v[0]) <= 1e-13 * np.abs(u * v[0]))), None)
+        if found is None:
+            new[w], count = count, count + 1
+            if w not in fixed:
+                seen.setdefault(at, []).append((new[w], v))
+        else:
+            new[w] = found
+            factor[w] = v[0] / next(u[0] for j, u in seen[at] if j == found)
+    return new, factor, count
+
+
+def compress_square(entries: list, Dl: list, Dr: list, wanted: tuple):
+    """The MPO of O^2 with parallel channels merged, exactly (Hubig, McCulloch and Schollwoeck, PRB 95, 035129, 2017,
+    call this deparallelisation). O_a O_b and O_b O_a on separate sites are equal up to a sign, so the D^2 channels of a
+    bond fall to about D^2 / 2, and the tensors stay as sparse as they were. `wanted`: right channels of the last bond that
+    are read out. Returns entries, Dl, Dr and the new indices of `wanted`."""
+    sites = [(np.stack(e[:4], 1).astype(np.int64), np.asarray(e[4])) for e in entries]
+    Dl, Dr, n = list(Dl), list(Dr), len(sites)
+    keys, values = sites[-1]                              # the other columns of the last tensor are never read
+    live = np.isin(keys[:, 1], wanted)
+    index = {w: i for i, w in enumerate(wanted)}
+    keys = keys[live].copy()
+    keys[:, 1] = [index[int(w)] for w in keys[:, 1]]
+    sites[-1], Dr[-1] = (keys, values[live]), len(wanted)
+    for side in (1, 0, 1, 0):                             # from the left, from the right, and once more
+        for k in range(n - 1) if side == 1 else range(n - 1, 0, -1):
+            j = k + 1 if side == 1 else k - 1             # the tensor that takes over the factors
+            (keys, values), (other, theirs) = sites[k], sites[j]
+            new, factor, count = _merge(keys, values, side, Dr[k] if side == 1 else Dl[k])
+            first = np.full(count, -1)
+            for w in range(len(new) - 1, -1, -1):
+                if new[w] >= 0:
+                    first[new[w]] = w
+            mine = first[new[keys[:, side]]] == keys[:, side]
+            keys, values = keys[mine].copy(), values[mine]
+            keys[:, side] = new[keys[:, side]]
+            linked = new[other[:, 1 - side]] >= 0
+            other, theirs = other[linked].copy(), theirs[linked]
+            theirs = theirs * factor[other[:, 1 - side]]
+            other[:, 1 - side] = new[other[:, 1 - side]]
+            sites[k], sites[j] = (keys, values), _combine(other, theirs)
+            if side == 1:
+                Dr[k] = Dl[j] = count
+            else:
+                Dl[k] = Dr[j] = count
+    return [(*keys.T, values) for keys, values in sites], Dl, Dr, tuple(range(len(wanted)))
+
+
+def _on_product_state(entries: list, Dr: list, read: tuple, d: int) -> np.ndarray:
+    """<a|O|b> at the channels `read` for fixed random product states a and b: equal operators give equal numbers."""
+    rng, v = np.random.default_rng(0xB10C), np.ones(1)
+    for (w, w2, o, i, x), size in zip(entries, Dr):
+        local = np.outer(rng.normal(size=d), rng.normal(size=d))
+        new = np.zeros(size, dtype=np.result_type(v, x))
+        np.add.at(new, w2, v[w] * local[o, i] * x)
+        v = new
+    return v[list(read)]
+
+
 class Plan:
     """Charges of all bonds of a state and of an MPO, the blocks of the state, and the cost.
 
@@ -68,24 +152,60 @@ class Plan:
     memory, which takes no more than the non-zero part of the file. Without a charge the state is one block, or
     with need_charge nothing is prepared and `names` stays empty."""
 
-    def __init__(self, tensor, n: int, W: list, basis: str, layers: int = 1, need_charge: bool = False):
+    def __init__(self, tensor, n: int, W: list, basis: str, layers: int = 1, need_charge: bool = False,
+                 compact: bool = True):
         self.n, self.layers, self.d = n, layers, W[0].shape[2]
         self.Dl, self.Dr = [w.shape[0] ** layers for w in W], [w.shape[1] ** layers for w in W]
         self.names = []
         for rotate, group in CANDIDATES[basis] + ([] if need_charge else [(False, [])]):
             R = np.array([[1.0, 1.0], [1.0, -1.0]]) if rotate else None
             Wr = [np.einsum("oa,wvab,bi->wvoi", R, w, R) / 2 for w in W] if rotate else W
-            self.entries = [_mpo_entries(w) if layers == 1 else _square(w) for w in Wr]
+            self.W, self.read, self.note, self.merged = Wr, (0, 1), None, False
+            if layers == 1:
+                self.entries = [_mpo_entries(w) for w in Wr]
+            else:
+                self._square(compact)
             charges = [(name, np.asarray(q, dtype=np.int64), mod) for name, q, mod in group]
             chan = [self._channel_charges(q, mod) for _, q, mod in charges]
             charges, chan = [c for c, x in zip(charges, chan) if x is not None], [x for x in chan if x is not None]
             while charges or not group:
                 lost = self._read(tensor, R, charges, chan)
                 if lost is None:
-                    self.rotated = rotate
+                    self.rotated, self.charges = rotate, charges
                     return
                 charges.pop(lost), chan.pop(lost)
         self.names = []
+
+    def _square(self, compact: bool):
+        """The entries of the MPO of O^2, with parallel channels merged if compact."""
+        plain = [_square(w) for w in self.W]
+        self.Dl, self.Dr = [w.shape[0] ** 2 for w in self.W], [w.shape[1] ** 2 for w in self.W]
+        self.entries, self.read = plain, (0, self.W[-1].shape[1] + 1)
+        self.note, self.merged = f"{max(self.Dl)} channels", False
+        if not compact:
+            return
+        entries, Dl, Dr, read = compress_square(plain, self.Dl, self.Dr, self.read)
+        d = self.W[0].shape[2]
+        a, b = _on_product_state(plain, self.Dr, self.read, d), _on_product_state(entries, Dr, read, d)
+        if not np.all(np.abs(a - b) <= 1e-10 * np.max(np.abs(a))):
+            self.note += ", not merged: the merged operator differs on a product state"
+            return
+        self.note, self.merged = f"{max(Dl)} of {max(self.Dl)} channels", True
+        self.entries, self.Dl, self.Dr, self.read = entries, Dl, Dr, read
+
+    def squared(self, compact: bool = True):
+        """The plan of <O^2> for the same state: its sectors and blocks are shared, nothing is read again."""
+        if self.layers != 1:
+            raise ValueError("expected the plan of <O>")
+        new = object.__new__(Plan)
+        new.__dict__.update(self.__dict__, layers=2)
+        new._square(compact)
+        chan = [new._channel_charges(q, mod) for _, q, mod in self.charges]
+        if any(c is None for c in chan):
+            raise ValueError("the charges of O do not hold for O^2")
+        D = new.Dl + [new.Dr[-1]]
+        new.channels = [_group([c[k] for c in chan], D[k]) for k in range(new.n + 1)]
+        return new
 
     def _read(self, tensor, R, charges, chan):
         """Group all bonds by charge and cut the tensors into blocks. Returns the first charge that fails."""
@@ -253,8 +373,7 @@ def contract(plan: Plan, log=None) -> dict:
         logscale += math.log(s)
         if log and (k % 8 == 7 or k == plan.n - 1):
             log(f"[mps] block contraction layers={plan.layers}: site {k + 1}/{plan.n}, {time.perf_counter() - t0:.1f} s")
-    D = round(plan.Dr[-1] ** (1 / plan.layers))
-    want = {"norm": 0, "value": 1 if plan.layers == 1 else D + 1}
+    want = dict(zip(("norm", "value"), plan.read))
     got = dict.fromkeys(want, 0.0)
     for (q, c), x in env.items():
         ws = plan.channels[plan.n][c]

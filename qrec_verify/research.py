@@ -13,7 +13,7 @@ import subprocess
 from .resume import MODELS as CHECKPOINT_MODELS
 from . import continuum as CT, instance as I, molecule as MOL, quantum_dot as QD, score as SC
 
-VERSION = "research 2.9.1 (based on QMBL v1.14.3)"
+VERSION = "research 2.10.0 (based on QMBL v1.14.3)"
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -461,7 +461,10 @@ def speedup_problem(inst, c):
         if meta.get("plain") or not isinstance(used, dict):
             return "invalid local speed-up record"
         if c.get("kind") == "mps":
-            return "unexpected MPS speed-up record"
+            item = used.get("variance_operator")
+            if (set(used) == {"variance_operator"} and isinstance(item, dict)
+                    and type(item.get("used")) is bool and isinstance(item.get("channels"), str)):
+                return None
         else:
             item = used.get("energy_check")
             if (set(used) == {"energy_check"} and isinstance(item, dict) and item.get("used") is True

@@ -10,7 +10,7 @@ import sys
 
 import numpy as np
 
-from test_mps import MPS, fake_inst, random_sector_mps, row_order
+from test_mps import MPS, write_mps, fake_inst, random_sector_mps, row_order
 from qrec_verify import mps_blocks as B
 
 CASES = [("J1J2", 3, 4, "O", {"J1": 1.0, "J2": 0.5}, "spin-half", [6]),
@@ -81,6 +81,41 @@ def compare(name, ts, mpo, basis):
     return first.names
 
 
+def check_square(name, ts, mpo, basis):
+    """H^2 with merged channels: the same value as the full operator, from the blocks of the energy's plan."""
+    first = first_plan(ts, mpo, basis)
+    full, small = first.squared(compact=False), first.squared()
+    a, b = B.contract(full)["value"], B.contract(small)["value"]
+    assert abs(a - b) <= 1e-12 * max(1.0, abs(a)), (name, a, b)
+    D, D2 = max(full.Dl), max(small.Dl)
+    assert D2 <= D and small.note == f"{D2} of {D} channels" and full.note == f"{D} channels"
+    if basis == "electron":                             # O_a O_b = +- O_b O_a: about half the channels are left
+        assert D2 < 0.65 * D, (name, D, D2)
+    assert small.cost()["tflop"] <= full.cost()["tflop"] and small.cost()["gb"] <= full.cost()["gb"]
+    # a merge that changes the operator is noticed, and the full one is used
+    good = B.compress_square
+    B.compress_square = lambda e, *a: (lambda r: ([(*x[:4], x[4] * (1 + 1e-6 * (k == 1))) for k, x in enumerate(r[0])],
+                                                  *r[1:]))(good(e, *a))
+    try:
+        back = first.squared()
+    finally:
+        B.compress_square = good
+    assert max(back.Dl) == D and "not merged" in back.note and not back.merged and small.merged
+    print(f"{name:52s} H^2: {D} channels, {D2} after merging")
+
+
+def test_evaluate_variance(tmp_path):
+    """mps.evaluate: the merged and the full H^2 give one variance, and the card says which was used."""
+    inst = fake_inst("Hubbard", 2, 3, "O", U=8.0, Nf=2, t2=-0.25)
+    ts = random_sector_mps(6, "electron", [2, 2], 3, np.random.default_rng(3), float)
+    path = write_mps(str(tmp_path / "s.h5"), ts, range(6), "electron")
+    new, old = (MPS.evaluate(inst, path, n_samples=0, log=lambda *_: None, fast=f) for f in (True, False))
+    assert abs(new["variance_total"] - old["variance_total"]) < 1e-10 * max(1.0, old["energy_total"] ** 2)
+    assert " of " in new["cost"]["variance_operator"] and " of " not in old["cost"]["variance_operator"]
+    assert new["speedups"]["variance_operator"]["used"] and old["speedups"] == "off"
+    assert new["cost"]["gb_variance"] < new["cost"]["gb_variance_dense"] == old["cost"]["gb_variance"]
+
+
 def main():
     only = sys.argv[1:]
     rng = np.random.default_rng(7)
@@ -96,6 +131,7 @@ def main():
                 if target is not None:
                     ts = random_sector_mps(n, basis, target, 3, rng, dtype)
                     names = compare(tag + " one sector", ts, mpo, basis)
+                    check_square(tag, ts, mpo, basis)
                     assert names == (["Sz"] if basis == "spin-half" else ["N_up", "N_dn"])
                     assert compare(tag + " permuted, dead states", scramble(list(ts), rng), mpo, basis) == names
                     ts[n // 2][0, :, 0] += 0.1       # breaks the charge: no block may be assumed

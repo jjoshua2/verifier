@@ -126,7 +126,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     p.add_argument("--max-hours", type=float, default=4, help="per score, as in remeasure.sh")
     p.add_argument("--plain", action="store_true",
                    help="ordinary code only: turn off everything that happens by itself (compiled gas kernels and workers, "
-                        "saved progress, automatic row batching, faster spin estimator, spin report, stop of a run that can't finish in time). A "
+                        "saved progress, automatic row batching, spin optimizations and reports, "
+                        "automatic stops and MPS variance compression). A "
                         "pair with a compiled kernel is accelerated, never verified or claim ready")
     p.add_argument("--dir", required=True, type=Path,
                    help="a NEW directory for the plan, logs and scorecards, or that of the same pair if it was killed")
@@ -326,8 +327,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
                 args.append("--spin-trace")
             if a.spin_batch is not None:
                 args.extend(["--spin-batch", str(a.spin_batch)])
-            if a.plain and not upstream:
-                args.append("--plain")
+        if a.plain and not upstream:
+            args.append("--plain")
         # A finished scorecard is kept and checked again below, never measured twice.
         rc = 0 if old_plan is not None and path.is_file() else run(label, a.cmd, args)
         if rc == resume.CANNOT_CONTINUE:
