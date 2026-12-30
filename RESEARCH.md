@@ -187,7 +187,15 @@ The checks after a measurement ask for up to 4,096 values of log psi at once. Th
 15.5 GB of scratch space for a flow-type state of 229 electrons in 3D and used to end a
 finished run for lack of memory. On the CPU a batch that needs over half of the free
 memory by XLA's own count now goes in halves (`FittingRows` in `qrec_verify/rowbatch.py`).
-A batch that fits is one call, as before, so runs that had the memory don't change.
+A batch that fits is one call. If a CPU allocation still fails during compilation,
+execution or synchronization, the verifier tries the same rows in smaller batches in
+their original order. One failed row ends the check. This cannot recover an operating
+system kill or save progress on an interrupted gas run.
+
+When splitting occurs, `closing_logpsi` on the scorecard records the largest request,
+the number of splits, the allocation retry count and any resulting batch limit.
+These are implementation diagnostics. Sampling, gate thresholds and the number of
+rows checked stay fixed. No rows are discarded.
 
 - The ordinary code uses them for the recorded energies and for both packaged
   calculations of the closing kinetic check.
