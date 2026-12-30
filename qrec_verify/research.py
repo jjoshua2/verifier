@@ -79,6 +79,8 @@ def provenance(inst, args):
     from .external import parse_spec
     meta = dict(instance_sha256=fingerprint(inst), verifier_sha256=source_digest(),
                 verifier_commit=revision(), dependencies=versions())
+    if hasattr(args, "plain") and inst["model"] not in I.HEG_MODELS:
+        meta["plain"] = args.plain
     if args.cmd == "mps-score":
         if inst["model"] == "Impurity":
             from . import impurity as IM
@@ -438,7 +440,28 @@ def accelerated(card):
 
 def speedup_problem(inst, c):
     """The card must say which speed-ups its run used, in agreement with its plan."""
-    plan, used = (c.get("research") or {}).get("speedups"), c.get("speedups")
+    meta = c.get("research") if isinstance(c.get("research"), dict) else {}
+    plan, used = meta.get("speedups"), c.get("speedups")
+    if inst["model"] not in I.HEG_MODELS:
+        # Row packing and MPS variance compression have their own records.
+        # Neither can authorize a compiled gas result.
+        if plan is not None or accelerated(c):
+            return "gas speed-ups outside the plan"
+        if used is None:
+            return None
+        if used == "off":
+            return None if meta.get("plain", True) is True else "speed-ups disabled outside the plan"
+        if meta.get("plain") or not isinstance(used, dict):
+            return "invalid local speed-up record"
+        if c.get("kind") == "mps":
+            return "unexpected MPS speed-up record"
+        else:
+            item = used.get("energy_check")
+            if (set(used) == {"energy_check"} and isinstance(item, dict) and item.get("used") is True
+                    and type(item.get("rows_per_call")) is int and item["rows_per_call"] > 0
+                    and isinstance(item.get("stopped_growing"), str)):
+                return None
+        return "invalid local speed-up record"
     if plan != "auto":
         return None if used is None and not accelerated(c) and plan in (None, "off") else "speed-ups outside the plan"
     k = used.get("heg_kernel") if isinstance(used, dict) else None

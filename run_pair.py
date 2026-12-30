@@ -125,7 +125,7 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     p.add_argument("--max-hours", type=float, default=4, help="per score, as in remeasure.sh")
     p.add_argument("--plain", action="store_true",
                    help="ordinary code only: turn off everything that happens by itself (compiled gas kernels and workers, "
-                        "saved progress, faster spin estimator, spin report, stop of a run that can't finish in time). A "
+                        "saved progress, automatic row batching, faster spin estimator, spin report, stop of a run that can't finish in time). A "
                         "pair with a compiled kernel is accelerated, never verified or claim ready")
     p.add_argument("--dir", required=True, type=Path,
                    help="a NEW directory for the plan, logs and scorecards, or that of the same pair if it was killed")

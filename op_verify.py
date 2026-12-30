@@ -305,7 +305,7 @@ def main(argv=None):
                            help="diagnostic only: change chain count for --second on a spin lattice")
             p.add_argument("--plain", action="store_true",
                            help="ordinary code only: turn off everything that happens by itself (compiled gas kernels and "
-                                "workers, saved progress, faster spin estimator, spin report, stop of a run that can't "
+                                "workers, saved progress, automatic row batching, faster spin estimator, spin report, stop of a run that can't "
                                 "finish in time)")
             p.add_argument("--heg-workers", type=int,
                            help="concurrent HEG local-energy chunks on CPU (default: chosen from the cores and free memory)")
@@ -710,7 +710,7 @@ def main(argv=None):
                            spin_burn=a.spin_burn, spin_chains=a.spin_chains, spin_batch=a.spin_batch,
                            spin_watch=watch, spin_compact=a.spin_compact, spin_guide=a.spin_guide,
                            spin_hybrid=a.spin_hybrid, spin_host_dedup=a.spin_host_dedup, checkpoint=checkpoint,
-                           forecast=not a.plain, fallback=not a.plain)
+                           forecast=not a.plain, fallback=not a.plain, fast=not a.plain)
     except resume.CannotContinue as exc:
         return refuse(exc)
     finally:
