@@ -61,6 +61,7 @@ def test_pair_records_and_forwards_workers(tmp_path, monkeypatch):
         c = card(inst, dict(energy_per_site=-0.1, sigma_per_site=.01, status="warn",
                             seed=234, qualified=True, state_hash="x", heg_workers=3))
         c["research"] = json.loads((dest/"plan.json").read_text())["provenance"]
+        c["speedups"] = {"heg_kernel": {"used": False, "why_not": "no kernel"}, "heg_workers": 3}
         assert c["research"]["heg_workers"]==3
         (dest/"first.json").write_text(json.dumps(c))
         return 0

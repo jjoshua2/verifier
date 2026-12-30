@@ -57,3 +57,52 @@ For a second scenario use `OMP_NUM_THREADS=1 python "$e/closing.py" "$d" --paral
 This warms each operation on row 15 and tests two ordered groups of four singleton calls
 on rows 0–7 through the existing CPU worker helper. The stock closing gate still runs
 serially. Do not use production-worker counts to infer check costs.
+
+## Paired PR 14 CPU benchmark
+
+On an AVX-512 system with glibc libmvec, use the extracted fcc folder d from above.
+Set BASE to a separate trusted checkout of the verifier at
+`000addfeac7da9a668db3205ef08de0a3c0e1bcb`. Run from the candidate verifier root.
+
+```sh
+export PYTHONPATH="$PWD" OMP_WAIT_POLICY=passive OMP_NUM_THREADS=8
+export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 JAX_PLATFORMS=cpu JAX_ENABLE_X64=true
+python experiments/heg_replay/draft_bench.py "$d" "$BASE" > draft.json
+python experiments/heg_replay/adaptive_bench.py "$d" > adaptive.json
+```
+
+The comparison loads trusted C++ and Python from both checkouts in one process.
+It tests 20 signed amplitudes and kinetic energies, including four compressed
+positions, and 16 ordinary total energies. Variant 0 is the base and 1 the candidate.
+For each move type, first compare 64 individual proposals on each of 128 chains
+from tiled starts with a rebuild between proposals. Separately time 50 and 184
+consecutive moves with the normal batched call boundaries and the same JAX keys.
+Compare final positions exactly, acceptance counts per chain and local energies.
+Each `move_s` covers random draws and the move across all chains. Each `energy_s` is
+per configuration. The second program measures 16 consecutive step adaptations
+starting from uniform positions. It drops the first window from the timing mean.
+Neither program runs to equilibrium, evaluates the closing gates, or qualifies a card.
+
+## Selected single-electron proposals
+
+The draft's CPU kernel can draw just the selected electron's displacement
+using the original flattened JAX indices. The first use of each window shape
+checks each returned batch against dense JAX and keeps the dense draws on any byte difference.
+It requires the pinned x64 CPU JAX and jaxlib 0.8.3, partitionable Threefry
+and at least 32 electrons. Other layouts and the all-electron sampler keep
+the full draws. This changes no step sizes, keys, samples or energy checks.
+
+From the verifier root, using the frozen archive extracted above, run
+
+```sh
+OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=1 PYTHONPATH=. python experiments/heg_replay/proposal_bench.py "$d" > proposals.json
+```
+
+Pass the directory containing `cmp` and `params` as the archive argument.
+Three paired repetitions use keys 4101–4103, each with 128 chains and 50 or
+184 steps. The dense and selected arms must agree on every proposal, final
+position, acceptance count, sign and log amplitude, plus the energy components
+at the end of the 184-step windows. The script also times the unchanged
+all-electron sampler. Warm timings exclude compilation and initial comparisons.
+Report draw time separately from kernel and total time. Seconds saved producing
+draws do not establish an end-to-end speedup on a shared host.

@@ -129,9 +129,15 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
     variants = [c.get("variant") or "first" for c in (a, b)]
     out["variants"] = variants
     out["second_sampler"] = variants in (["first", "second"], ["second", "first"])
-    problems = R.audit(inst, a, b)
-    out.update(evidence="research only", research=a.get("research"), problems=problems,
-               verified=False, claim_ready=False, new_record=False)
+    # One of the two can have fallen back to the ordinary code. The pair is then still an accelerated one.
+    accelerated = any(R.accelerated(c) for c in (a, b))
+    problems = R.audit(inst, a, b, kernels=accelerated)
+    out.update(evidence="accelerated" if accelerated else "research only", research=a.get("research"),
+               problems=problems, verified=False, claim_ready=False, new_record=False)
+    if accelerated:
+        kernel = next((c["heg_kernel"] for c in (a, b) if isinstance(c.get("heg_kernel"), dict)), {})
+        out.update(accelerated_pair=False,
+                   heg_kernel={k: kernel.get(k) for k in ("name", "form", "sources_sha256", "verifier_commit")})
     out["unreliable_sigma_seeds"] = [c.get("seed") for c in (a, b) if R.unreliable_sigma(c)]
     if any(R.spin_screen(c) for c in (a, b)):
         problems.append("spin screens cannot contribute to a pair")
@@ -199,6 +205,11 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
         out["first_state_candidate"] = False
     if problems and out["new_record"]:
         out["new_record"] = False          # a flagged entry is listed, never marked
+    if accelerated:
+        # A verdict of its own: everything a pair needs, with the kernel's code in place of the state's in the
+        # sampler and the recorded energies. Never a verified pair, a claim or a record.
+        out.update(accelerated_pair=not problems, verified=False, claim_ready=False, new_record=False)
+        out.pop("first_state_candidate", None)
     return out
 
 
@@ -282,10 +293,11 @@ def main(argv=None):
             p.add_argument("--spin-chains", type=int,
                            help="diagnostic only: change chain count for --second on a spin lattice")
             p.add_argument("--plain", action="store_true",
-                           help="ordinary code only: turn off everything that happens by itself (saved progress, "
-                                "faster spin estimator, spin report, stop of a run that can't finish in time)")
+                           help="ordinary code only: turn off everything that happens by itself (compiled gas kernels and "
+                                "workers, saved progress, faster spin estimator, spin report, stop of a run that can't "
+                                "finish in time)")
             p.add_argument("--heg-workers", type=int,
-                           help="concurrent HEG local-energy chunks on CPU (default one)")
+                           help="concurrent HEG local-energy chunks on CPU (default: chosen from the cores and free memory)")
             p.add_argument("--heg-residuals", action="store_true",
                            help="report held-out HEG local-energy residuals, diagnostic only")
             p.add_argument("--heg-burnin-refresh", action="store_true",
@@ -359,7 +371,7 @@ def main(argv=None):
         if a.out:
             pathlib.Path(a.out).write_text(txt)
         print(txt)
-        return 0 if r["verified"] else 1
+        return 0 if r["verified"] or r.get("accelerated_pair") else 1
 
     if a.cmd == "mps-score":
         from qrec_verify import mps as MPS
@@ -551,13 +563,14 @@ def main(argv=None):
                                     or EX.parse_spec(a.state)[0] not in ("jax", "flax")):
         ap.error("--spin-batch requires a JAX or Flax spin model and a positive batch size")
     if a.heg_workers is not None:
-        if inst["model"] not in I.HEG_MODELS or a.heg_workers < 1:
-            ap.error("--heg-workers needs HEG2D or HEG3D and a positive count")
-        if a.heg_workers > 1:
-            import jax
-            jax.config.update("jax_cpu_enable_async_dispatch", False)
-            if jax.default_backend() != "cpu":
-                ap.error("multiple HEG workers require the CPU backend")
+        if inst["model"] not in I.HEG_MODELS or a.heg_workers < 1 or a.plain:
+            ap.error("--heg-workers needs HEG2D or HEG3D and a positive count, without --plain")
+    speedups = inst["model"] in I.HEG_MODELS and not a.plain
+    if speedups and a.heg_workers != 1:
+        import jax
+        jax.config.update("jax_cpu_enable_async_dispatch", False)
+        if a.heg_workers and jax.default_backend() != "cpu":
+            ap.error("multiple HEG workers require the CPU backend")
     if a.heg_residuals and inst["model"] not in I.HEG_MODELS:
         ap.error("--heg-residuals is only supported for HEG2D and HEG3D")
     if a.heg_burnin_refresh and inst["model"] not in I.HEG_MODELS:
@@ -636,7 +649,7 @@ def main(argv=None):
         card = ev(inst, model, variables, seed=a.seed, max_hours=a.max_hours,
                   min_samples=a.min_samples, state_id=str(pathlib.Path(a.params or a.state)), second=a.second,
                   chunk=a.chunk_size or 64,    # (v1.14.2) --chunk-size bounds the local-energy batches here too
-                  **({"heg_workers": a.heg_workers} if a.heg_workers is not None else {}),
+                  **({"heg_workers": a.heg_workers or "auto", "kernel": "auto"} if speedups else {}),
                   **({"heg_residuals": True} if a.heg_residuals else {}),
                   **({"refresh_burnin": True} if a.heg_burnin_refresh else {}))
         card["seed"] = a.seed
@@ -651,7 +664,7 @@ def main(argv=None):
         if card.get("incomplete"):
             print(f"[score] {card['stop']} after {card['n_samples']} samples, no estimate", flush=True)
             return 3
-        print(f"[score] {unit} {card['energy_per_site']:.8f} "
+        print(f"[score] {card['evidence']} {unit} {card['energy_per_site']:.8f} "
               f"+- {card['sigma_per_site']:.2g} Ha, "
               f"status {card['status']}, qualified {card['qualified']}")
         return 0 if card["qualified"] else 3

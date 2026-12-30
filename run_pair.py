@@ -45,7 +45,7 @@ def check_score(inst, card, seed, label, mps, meta, upstream):
     if not upstream:
         if card.get("research") != meta:
             problems.append("score provenance differs from the plan")
-        problems.extend(R.audit_card(inst, card, label))
+        problems.extend(R.audit_card(inst, card, label, kernels=True))
     return problems
 
 
@@ -109,18 +109,22 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     p.add_argument("--spin-batch", type=int,
                    help="bound proposal evaluation batches without changing the spin protocol")
     p.add_argument("--host-chunk", type=int)
-    p.add_argument("--heg-workers", type=int, help="concurrent HEG local-energy chunks on CPU")
+    p.add_argument("--heg-workers", type=int,
+                   help="concurrent HEG local-energy chunks on CPU (default: chosen from the cores and free memory)")
     p.add_argument("--heg-residuals", action="store_true",
                    help="report held-out HEG local-energy residuals on both scorecards")
     p.add_argument("--heg-burnin-refresh", action="store_true")
     p.add_argument("--seeds", nargs=2, type=int, help="two distinct uint32 seeds, otherwise chosen before scoring")
     p.add_argument("--max-hours", type=float, default=4, help="per score, as in remeasure.sh")
     p.add_argument("--plain", action="store_true",
-                   help="ordinary code only: turn off everything that happens by itself (saved progress, faster spin "
-                        "estimator, spin report, stop of a run that can't finish in time)")
+                   help="ordinary code only: turn off everything that happens by itself (compiled gas kernels and workers, "
+                        "saved progress, faster spin estimator, spin report, stop of a run that can't finish in time). A "
+                        "pair with a compiled kernel is accelerated, never verified or claim ready")
     p.add_argument("--dir", required=True, type=Path,
                    help="a NEW directory for the plan, logs and scorecards, or that of the same pair if it was killed")
     a = p.parse_args(argv)
+    if upstream:
+        a.plain = True              # the upstream scorer has none of it, and no such option
     if a.spin_trace:
         a.spin_diagnostics = True
     if not math.isfinite(a.max_hours) or a.max_hours <= 0:
@@ -158,8 +162,9 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         if (a.spin_batch < 1 or upstream or a.mps or not R.SC.is_spin(inst)
                 or parse_spec(a.state)[0] not in ("flax", "jax")):
             p.error("--spin-batch requires a positive size and a research JAX or Flax spin pair")
-    if a.heg_workers is not None and (a.heg_workers < 1 or upstream or a.mps or inst["model"] not in R.I.HEG_MODELS):
-        p.error("--heg-workers requires a research HEG pair and a positive count")
+    if a.heg_workers is not None and (a.heg_workers < 1 or upstream or a.plain or a.mps
+                                      or inst["model"] not in R.I.HEG_MODELS):
+        p.error("--heg-workers requires a research HEG pair and a positive count, without --plain")
     if a.heg_residuals and (upstream or inst["model"] not in R.I.HEG_MODELS):
         p.error("--heg-residuals requires a research HEG pair")
     if not (upstream or a.mps):
@@ -199,7 +204,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     plan = dict(seeds=seeds, instance_id=inst["instance_id"], inputs=inputs, provenance=meta,
                 instance_file=a.instance_file, reference_file=a.configs,
                 reference_sha256=R.file_digest(a.configs) if a.configs else None,
-                mode="local upstream" if upstream else "research", max_hours=a.max_hours)
+                mode="local upstream" if upstream else "research",
+                max_hours=a.max_hours)
     if a.spin_guide is not None:
         plan["spin_guide"] = a.spin_guide
     if a.spin_hybrid:
@@ -340,7 +346,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     problems = list(result["problems"])
     for i, c in enumerate(cards):
         problems.extend(check_score(inst, c, seeds[i], ("first", "second")[i], a.mps, meta, upstream))
-    if not result.get("claim_ready"):
+    accelerated = not upstream and any(map(R.accelerated, cards))
+    if not result.get("claim_ready") and not accelerated:
         problems.append("claim_ready is false")
     if cards[0].get("verifier") != cards[1].get("verifier"):
         problems.append("different verifier versions")
@@ -351,11 +358,16 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         problems.append("reference changed")
     if not R.valid_estimate(result):
         problems.append("invalid combined energy or uncertainty")
-    summary = dict(mode=plan["mode"], passed=not rc and result["verified"] and not problems,
+    verdict = result.get("accelerated_pair") if accelerated else result["verified"]
+    summary = dict(mode="accelerated" if accelerated else plan["mode"], passed=bool(not rc and verdict and not problems),
                    problems=problems, energy_per_site=result.get("energy_per_site"),
                    sigma_per_site=result.get("sigma_per_site"), agreement_sigmas=result.get("agreement_sigmas"),
                    warnings=[[g["name"] for g in c.get("gates", []) + c.get("physics_gates", [])
                               if g.get("status") == "warn"] for c in cards])
+    if accelerated:
+        summary.update(evidence="accelerated", verified=False, claim_ready=False, heg_kernel=result.get("heg_kernel"))
+    if any("speedups" in c for c in cards):
+        summary["speedups"] = [c.get("speedups") for c in cards]
     if a.spin_trace:
         summary["spin_advisories"] = [c["spin_advisories"] for c in cards]
     if any("heg_diagnostics" in c for c in cards):
