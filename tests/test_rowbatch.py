@@ -102,3 +102,56 @@ def test_free_memory_in_a_cgroup(tmp_path):
     (tmp_path / "sys/fs/cgroup/memory.max").write_text("11264")
     assert RB.free_memory(tmp_path) == 10 * 1024
     assert RB.free_memory(tmp_path / "missing") is None
+
+
+def test_free_memory_reads_the_limit_of_a_group_further_down(tmp_path):
+    # An older kernel layout (cgroup version 1): the limit sits on this process's own group, not at the top.
+    top, own = tmp_path / "sys/fs/cgroup/memory", tmp_path / "sys/fs/cgroup/memory/box/job"
+    own.mkdir(parents=True)
+    (tmp_path / "proc/self").mkdir(parents=True)
+    (tmp_path / "proc/meminfo").write_text("MemAvailable: 50 kB\n")
+    (tmp_path / "proc/self/cgroup").write_text("9:name=systemd:/\n4:memory:/box/job\n2:cpuacct,cpu:/other\n0::/\n")
+    (top / "memory.limit_in_bytes").write_text("9223372036854771712")
+    (top / "memory.usage_in_bytes").write_text("4096")
+    (own / "memory.limit_in_bytes").write_text("30720")
+    (own / "memory.usage_in_bytes").write_text("20480")
+    assert RB.free_memory(tmp_path) == 10 * 1024
+    (own / "memory.stat").write_text("cache 9000\ntotal_inactive_file 5120\n")        # dropped by the kernel on demand
+    assert RB.free_memory(tmp_path) == 15 * 1024
+
+
+def test_fitting_rows_splits_only_what_does_not_fit(monkeypatch):
+    jnp = jax.numpy
+    calls = []
+
+    class Counted:
+        def __init__(self, f):
+            self.f = jax.jit(f)
+
+        def __getattr__(self, name):
+            return getattr(self.f, name)
+
+        def __call__(self, x):
+            calls.append(len(x))
+            return self.f(x)
+
+    f = Counted(lambda x: jnp.sum(jnp.sin(x[:, :, None] * x[:, None, :]), (1, 2)) + 0j)
+    x = np.random.default_rng(3).normal(size=(37, 12))
+    fit = RB.FittingRows(f)
+    monkeypatch.setattr(RB, "free_memory", lambda: 1 << 40)
+    whole = np.asarray(fit(x))
+    assert calls == [37] and fit.rows is None
+    calls.clear()
+    monkeypatch.setattr(RB, "free_memory", lambda: fit.need(x[:10]) * 2)
+    parts = fit(x)
+    assert sum(calls) == 37 and max(calls) <= 10 and fit.rows == min(calls)
+    np.testing.assert_allclose(parts, whole, rtol=1e-13)
+    calls.clear()
+    monkeypatch.setattr(RB, "free_memory", lambda: 0)            # one row at a time at the least, never no answer
+    np.testing.assert_allclose(fit(x[:5]), whole[:5], rtol=1e-13)
+    assert calls == [1] * 5
+    monkeypatch.setattr(RB, "free_memory", lambda: None)         # nothing known: as before
+    calls.clear()
+    fit(x)
+    assert calls == [37]
+    assert jax.jit(lambda y: fit(y))(x).shape == (37,)           # inside another compiled function
