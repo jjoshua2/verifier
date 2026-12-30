@@ -34,6 +34,12 @@ What leaves every number as it is happens by itself, for `pair` and `score` alik
 | Stop of a run that can't finish | Hubbard, t-J, spins | ends burn-in or sampling once the rest would miss `--max-hours` even at twice the best speed measured so far | time alone decides, never an energy. While other work keeps the machine busy it only warns. The card is unqualified with `stop: cannot_finish_in_time`, and the log suggests a longer limit |
 | Energy check without padding | Hubbard, t-J, spins, impurities, hydrogen in a basis, both samplers | leaves out rows that only fill up a sample, and evaluates more rows per call | if log psi of the same rows depends on the batch, the check starts again with 64 rows per call. `speedups` on the card says how many rows it used and why not more |
 
+One more thing happens by itself and does draw other samples. The second spin sampler keeps a sample every
+4 sweeps instead of every sweep. Its 1,024 chains hold only 64 samples each, and one sweep apart, chains that have
+settled fail the R-hat test on near-critical states. The warm-up, the 65,536 samples and every limit are
+the same, and the run needs about 5% more sweeps. The card says `sweeps_per_sample`. See the
+[test on states with known energies](experiments/spin_second_spacing/README.md).
+
 `--plain` turns all of them off. An option given by hand still counts next to it.
 
 These change the sampling, the starts, the budget or the kind of evidence, so they stay a choice:

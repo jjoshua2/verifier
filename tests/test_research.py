@@ -258,6 +258,18 @@ def test_reject_shorter_ensemble_at_full_draw_count():
     assert b["evidence"] == "screen"
 
 
+def test_spacing_of_second_spin_samples():
+    inst = dict(HUB, model="J1J2", n_sites=16, params={"J2": 0.5})
+    a, b = [card(inst, dict(seed=i, variant=variant, energy_per_site=-0.6, sigma_per_site=0.01,
+                            qualified=True, state_hash="h", status="pass"))
+            for i, variant in enumerate(("first", "second"))]
+    assert OV.combine(inst, a, b)["verified"]                      # cards from before the change carry no spacing
+    for plain, sweeps, ok in ((False, 4, True), (True, 1, True), (False, 1, False), (True, 4, False), (False, 2, False)):
+        b["sweeps_per_sample"] = sweeps
+        a["research"]["plain"] = b["research"]["plain"] = plain
+        assert OV.combine(inst, a, b)["verified"] is ok, (plain, sweeps)
+
+
 def test_tilted_hubbard_geometry_and_rejections():
     from qrec_verify.hamiltonians import square_cluster
     n, nn, nnn = square_cluster(dict(HUB, lattice="square", n_sites=288, boundary="P"))

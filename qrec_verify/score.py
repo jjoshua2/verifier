@@ -18,9 +18,10 @@ Everything the command line `op_verify.py` does with a state is here.
 - Decisions: the keep rule over seeds, and the record-claim rule over two measurements.
 - (v1.12) The second measurement (`evaluate(second=True)`, op_verify.py score --second), required before a public
   claim below a projected or extrapolated energy: another sampler (Metropolis exchange on the J1 and J2 bonds
-  without tempering, 1024 chains, for spins; single spin flips for the transverse-field Ising model; hops up to
-  graph distance 2 and site exchanges half and half, 128 chains, for fermions) and another local-energy code (the
-  verifier's own estimator over the connected elements, compiled, instead of NetKet's or the state's kernel).
+  without tempering, 1024 chains, a sample every 4 sweeps or with --plain every sweep, for spins; single spin
+  flips for the transverse-field Ising model; hops up to graph distance 2 and site exchanges half and half, 128
+  chains, for fermions) and another local-energy code (the verifier's own estimator over the connected elements,
+  compiled, instead of NetKet's or the state's kernel).
 """
 
 from __future__ import annotations
@@ -48,6 +49,8 @@ SPIN = dict(n_chains=256, n_replicas=16, n_burn=4096, min_samples=65536, block=1
 FERMION = dict(n_chains=64, n_burn=256, min_samples=131072, block=32, p_exchange=0.25,
                p_move=0.25)                       # p_move: total-N spaces only (v1.10, particle_move_rule)
 SECOND = dict(spin_chains=1024, fermion_chains=128, p_exchange=0.5, hop_d_max=2)   # (v1.12) the second sampler
+SECOND_SWEEPS = 4                                  # spins: sweeps between its samples (1 with --plain). A chain has only 64
+                                                   # samples, and one sweep apart settled chains fail R-hat
 OWN_CHUNK = 8192                                   # (v1.12) configurations per compiled call of own_local_energy_fn
 SIGMA_FLOOR = {"spin": 1e-5, "fermion": 3e-5}      # per site, QMBL's per-site units
 KERNEL_CHECK = dict(n=32, n_block=4, rtol=1e-7)    # local energy vs generic estimator: first block, every later block
@@ -519,7 +522,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
                      own: bool = False, stop_invalid: bool = False, spin_batch: int | None = None,
                      spin_watch=None, spin_guide=None, spin_hybrid=False, energy_host=None,
                      checkpoint=None, forecast: bool = False, fallback: bool = False,
-                     fast: bool = True) -> dict:
+                     fast: bool = True, sweeps: int = 1) -> dict:
     """Burn in n_burn sweeps per chain (in chunks of BURN_CHUNK, with progress lines), then run the
     chains block by block until at least min_samples are in and the largest of the three sigma
     estimates reaches the target, or the time cap or max_samples is hit. Returns the per-chain series as measure.collect does, plus
@@ -535,10 +538,15 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
       first and last 32 samples alone.
     - repeat: log psi of up to 64 earlier samples, asked again inside the next block's batch, against the value
       the state gave then. A state that answers differently over time (a counter, noise, a cache that drifts) is
-      not one wave function, and its energy is no upper bound."""
+      not one wave function, and its energy is no upper bound.
+
+    With sweeps > 1 only one draw in that many is kept after burn-in. That needs an explicit estimator (kernel), which
+    takes the kept draws. NetKet's own estimator would read all draws of the sampler."""
     import jax
     import netket as nk
 
+    if type(sweeps) is not int or sweeps < 1 or (sweeps > 1 and (kernel is None or spin_hybrid)):
+        raise ValueError("skipped sweeps need an explicit estimator and ordinary production")
     if spin_hybrid and (spin_guide is None or getattr(sampler, "n_replicas", 1) != SPIN["n_replicas"]):
         raise ValueError("hybrid production needs a guided PT sampler")
     if checkpoint is not None and spin_watch is not None and spin_watch.screen:
@@ -586,7 +594,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         guide_sweeps = n_burn
         n_burn += EXTRA
     if spin_watch is not None:
-        spin_watch.begin(vs, seed, n_burn, max_seconds, min_samples, log, resumable=checkpoint is not None,
+        spin_watch.begin(vs, seed, n_burn, max_seconds, min_samples, log, sweeps=sweeps, resumable=checkpoint is not None,
                          continuing=checkpoint is not None and checkpoint.path.exists())
     t0 = time.perf_counter()
     stop = None
@@ -760,7 +768,9 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
     while stop is None or b < MIN_BLOCKS:   # at least MIN_BLOCKS blocks, even after a failed check or a cap in burn-in
         tb = time.perf_counter()
         if production is None:
-            samples = vs.sample(chain_length=block, n_discard_per_chain=0)
+            samples = vs.sample(chain_length=block * sweeps, n_discard_per_chain=0)
+            if sweeps > 1:                                 # the last draw stays the sampler's present state
+                samples = np.asarray(samples).reshape(nc, block, sweeps, -1)[:, :, -1]
         else:
             try:
                 samples, sampled_logp = production.sample(block)
@@ -927,7 +937,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
              spin_chains: int | None = None, spin_batch: int | None = None,
              spin_watch=None, spin_compact: bool = False, spin_guide=None, spin_hybrid=False,
              spin_host_dedup=False, checkpoint=None, forecast: bool = False,
-             fallback: bool = False, fast: bool = True) -> dict:
+             fallback: bool = False, fast: bool = True, spin_sweeps: int | None = None) -> dict:
     """Score one state on one instance. Returns the scorecard (dict, JSON-ready).
 
     Since v1.3 (2026-10-08: lowest energy wins, one run per experiment) a score is a FIXED
@@ -967,7 +977,11 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     if spin_chains is not None and (not spin or not second or spin_chains < 2):
         raise ValueError("custom chain count is only for a second spin sampler with at least two chains")
     sampler = second_sampler(system, inst, spin_chains=spin_chains) if second else default_sampler(system, inst)
+    if spin_sweeps is None:                                # a pilot with its own chain count keeps every sweep
+        spin_sweeps = SECOND_SWEEPS if spin and second and spin_chains is None else 1
     desc = sampler_description(inst, second, spin_chains=spin_chains)
+    if spin_sweeps > 1:
+        desc += f", a sample every {spin_sweeps} sweeps"
     own = False
     if second:
         # (v1.12) the other local-energy code: the verifier's own estimator, the submitted kernel unused (it was
@@ -985,7 +999,9 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
                            chunk_size=chunk_size, kernel=kernel, log=log, per_site=div, own=own, stop_invalid=True,
                            spin_batch=spin_batch, spin_watch=spin_watch, spin_guide=spin_guide,
                            spin_hybrid=spin_hybrid and not second, energy_host=energy_host, checkpoint=checkpoint,
-                           forecast=forecast, fallback=fallback, fast=fast)
+                           forecast=forecast, fallback=fallback, fast=fast, sweeps=spin_sweeps)
+    if spin and second:
+        ser["sweeps_per_sample"] = spin_sweeps
     if ser.get("incomplete"):
         # Emit the failed gate and raw work counts. There is no usable energy.
         return dict(ser, instance_id=inst["instance_id"], state_hash=Me.state_hash(variables),
@@ -999,6 +1015,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     card["stop"] = "budget" if ser["stop"] == "target" and not tgt else ser["stop"]
     card["kernel_checks"] = ser["kernel_checks"]          # since v1.11 also without a kernel: NetKet's values
     card["repeat_check"] = ser["repeat_check"]
+    if spin and second:
+        card["sweeps_per_sample"] = spin_sweeps
     if not getattr(system.hamiltonian, "factorised", False):
         card["speedups"] = ser["speedups"]                # how the independent local energies were evaluated
     card["local_energy"] = (le_desc if second else "submitted kernel, cross-checked" if kernel is not None

@@ -427,3 +427,12 @@ def test_killed_pair_equals_unbroken_pair(tmp_path):
     one, two = (json.loads((x / "summary.json").read_text()) for x in (tmp_path / "a" / "pair", d))
     same(one, two)
     assert not list(d.glob("*.npz*"))
+
+
+@pytest.mark.parametrize("kind", ["spin", "spin-compact"])
+def test_spaced_samples_continue_exactly(tmp_path, kind):
+    """The second spin sampler keeps one draw in four. A stopped and continued run gives the same series."""
+    want, _ = series(tmp_path, kind, True, sweeps=4)
+    got, _ = series(tmp_path, kind, True, "spaced", stops=(2, 3), sweeps=4)
+    same(want, got)
+    assert want["n_steps"] == 64 and want["e_loc"].shape == (8, 64)
