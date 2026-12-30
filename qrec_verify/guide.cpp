@@ -12,6 +12,14 @@
 #include <vector>
 using std::vector;
 namespace {
+// Use the native vector width on AVX2 targets. A 64-byte return value
+// there can force the compiler to emulate every lane of the row products.
+#if defined(__AVX2__) && !defined(__AVX512F__)
+constexpr int lanes=4;
+#else
+constexpr int lanes=8;
+#endif
+static_assert(8 % lanes == 0);
 struct Lat { int N, n; const double *f; };
 // For 196 sites an accepted exchange changes a pair of pivot rows. Its
 // effect on every OTHER row depends only on that row and on the two
@@ -130,9 +138,9 @@ void make_blocks(State& s) {
     for(int i=0;i<n;i++) for(int j=0;j<n;j++) B[i][order[j]]=D[i][j];
     if constexpr (N == 196) {
         // Six rows of Fdd B, then six rows each of Fdu - X Fuu and B Fuu.
-        // Keep eight FP64 columns in registers. The final partial row block
+        // Keep a vector of FP64 columns in registers. The final partial row block
         // duplicates the last input row in scratch space, storing each output once.
-        using Vec=double __attribute__((vector_size(64)));
+        using Vec=double __attribute__((vector_size(lanes*sizeof(double))));
         auto load=[](const double *row) {
             Vec acc;
             __builtin_memcpy(&acc,row,sizeof(acc));
@@ -150,16 +158,16 @@ void make_blocks(State& s) {
                     S[r][j]=row[s.dn[j]];
                 }
             }
-            for(int c=0;c<P;c+=8) {
+            for(int c=0;c<P;c+=lanes) {
                 Vec v[R]{};
                 for(int k=0;k<n;k++) {
                     Vec t=load(&B[k][c]);
                     #pragma GCC unroll 8
                     for(int r=0;r<R;r++) v[r]+=S[r][k]*t;
                 }
-                for(int r=0;r<R;r++) __builtin_memcpy(X[r]+c,&v[r],64);
+                for(int r=0;r<R;r++) __builtin_memcpy(X[r]+c,&v[r],sizeof(Vec));
             }
-            for(int c=0;c<P;c+=8) {
+            for(int c=0;c<P;c+=lanes) {
                 Vec v[R]{},y[R]{};
                 for(int r=0;r<R;r++) v[r]=load(&V[r][c]);
                 for(int k=0;k<n;k++) {
@@ -171,8 +179,8 @@ void make_blocks(State& s) {
                     }
                 }
                 for(int r=0;r<R;r++) {
-                    __builtin_memcpy(V[r]+c,&v[r],64);
-                    __builtin_memcpy(Y[r]+c,&y[r],64);
+                    __builtin_memcpy(V[r]+c,&v[r],sizeof(Vec));
+                    __builtin_memcpy(Y[r]+c,&y[r],sizeof(Vec));
                 }
             }
             for(int r=0;r<R && i+r<n;r++) {
@@ -267,17 +275,17 @@ double dense_panels(double (&D)[n][P]) {
         // Apply all eight eliminations to each trailing vector in order.
         // A partial final panel has no trailing rows or columns.
         for(int i=start+W;i<n;i++) {
-            for(int j=start+W;j<P;j+=8) {
-                using Vec=double __attribute__((vector_size(64)));
+            for(int j=start+W;j<P;j+=lanes) {
+                using Vec=double __attribute__((vector_size(lanes*sizeof(double))));
                 Vec v;
-                __builtin_memcpy(&v,&D[i][j],64);
+                __builtin_memcpy(&v,&D[i][j],sizeof(Vec));
                 #pragma GCC unroll 8
                 for(int a=0;a<W;a++) {
                     Vec t;
-                    __builtin_memcpy(&t,&D[start+a][j],64);
+                    __builtin_memcpy(&t,&D[start+a][j],sizeof(Vec));
                     v-=panel[a][i]*t;
                 }
-                __builtin_memcpy(&D[i][j],&v,64);
+                __builtin_memcpy(&D[i][j],&v,sizeof(Vec));
             }
         }
     }

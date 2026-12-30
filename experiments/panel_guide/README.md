@@ -2,6 +2,9 @@
 
 [Protocol and gate](https://github.com/jjoshua2/open-problems/blob/60c6fa2af4184d19546e1f302acd7bfa4323841d/claims/X-spin-634-pivot-scan.md) · [Baseline](https://github.com/jjoshua2/verifier/commit/248067cfa4da20afa2d92c50c1670c1254aa2b9b) · [Frozen entry](https://github.com/jjoshua2/open-problems/tree/f6b0b5d874c2d1c7f3eb075d57172647de68944b/research/x-j1j2-sq196-frust/transfer/entry)
 
+These native results use commit 1269ce37. A [follow-up for AVX2](../vector_width/README.md)
+leaves the AVX-512 build byte-identical. Reproduce the original measurements on that commit.
+
 ## What changed
 
 Independent LU checks start from the full spin configuration and its 98 by 98 submatrix.
