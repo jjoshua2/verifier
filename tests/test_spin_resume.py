@@ -191,6 +191,8 @@ sys.exit(op_verify.main(sys.argv[1:]))
     assert card.pop("resumed_at") == [dict(burn=24, blocks=1)]
     assert card["stop"] == "budget" and not resume.beside(b).exists()
     assert not card["full_budget"]
+    assert ref["research"].pop("plain") is True and card["research"].pop("plain") is False
+    assert ref.pop("speedups") == "off" and card.pop("speedups")["energy_check"]["used"]
     same(ref, card, skip={"wall_s", "abort_report"})
     assert Path(str(a) + ".abort.json.trace.npz").read_bytes() == Path(str(b) + ".abort.json.trace.npz").read_bytes()
 
