@@ -159,7 +159,8 @@ WHERE = [dict(burn=512, blocks=0), dict(burn=600, blocks=0), dict(burn=600, bloc
 
 @pytest.mark.parametrize("kind,second", [("jax", False), ("jax", True), ("host", False), ("host", True),
                                          ("tj", False), ("tj", True), ("spin", False), ("spin", True), ("spin-compact", True),
-                                         ("spin-dedup", False)])
+                                         ("spin-dedup", False), ("phonons", False), ("phonons", True), ("bosons", False),
+                                         ("bosons", True)])
 def test_continued_run_is_the_unbroken_run(tmp_path, kind, second):
     plain, _ = series(tmp_path, kind, second)
     whole, _ = series(tmp_path, kind, second, "whole.json")
