@@ -44,9 +44,17 @@ def test_spin_defaults_against_plain(tmp_path, monkeypatch, second):
     codes = [op_verify.main(spin_args(d, *extra, *more)) for d, more in ((a, []), (b, ["--plain"]))]
     assert codes[0] == codes[1]
     auto, plain = card(a), card(b)
-    np.testing.assert_allclose(auto["energy_total"], plain["energy_total"], rtol=1e-12)
-    np.testing.assert_allclose(auto["sigma_total"], plain["sigma_total"], rtol=1e-9)
-    assert all(auto[k] == plain[k] for k in ("status", "n_samples", "stop", "seed", "n_burn"))
+    even = auto
+    if second:                                                       # its spacing draws other samples, the rest changes nothing
+        assert (auto["sweeps_per_sample"], plain["sweeps_per_sample"]) == (SC.SECOND_SWEEPS, 1)
+        assert abs(auto["energy_total"] - plain["energy_total"]) < 5 * np.hypot(auto["sigma_total"], plain["sigma_total"])
+        with monkeypatch.context() as m:
+            m.setattr(SC, "SECOND_SWEEPS", 1)
+            op_verify.main(spin_args(tmp_path / "e", *extra))
+        even = card(tmp_path / "e")
+    np.testing.assert_allclose(even["energy_total"], plain["energy_total"], rtol=1e-12)
+    np.testing.assert_allclose(even["sigma_total"], plain["sigma_total"], rtol=1e-9)
+    assert all(even[k] == plain[k] for k in ("status", "n_samples", "stop", "seed", "n_burn"))
     assert auto["research"]["spin_compact"] is True and "spin_compact" not in plain["research"]
     assert ("compact_work" in auto) == second and "compact_work" not in plain
     assert (a / "card.json.diagnostics.json").exists() and not list(b.glob("*diagnostics*"))
