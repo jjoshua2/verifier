@@ -429,6 +429,7 @@ The optional determinant guide now also supports 196 sites.
 
 For an expensive projected-pair wavefunction, try [determinant-guided
 burn](experiments/lanczos_burn/README.md) with `--spin-guide weights.npz`.
+The guide supports 8, 16, 64, 96, 108 and 196 sites, including the 3×3×3 pyrochlore.
 The full state corrects the guide on every sweep. By default production uses the
 normal exchange samplers. This opt-in research protocol changes warm-up
 and records the guide hash and actual proposal counts on each card.

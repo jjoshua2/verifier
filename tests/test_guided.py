@@ -100,7 +100,7 @@ def test_live_transitions(engine, tmp_path, monkeypatch):
         burn.step()
 
 
-@pytest.mark.parametrize("size", [16, 64, 96, 196])
+@pytest.mark.parametrize("size", [16, 64, 96, 108, 196])
 def test_fast_dense_paths(engine, size):
     rng = np.random.default_rng(size+1234)
     a = rng.normal(size=(size, size))
@@ -139,8 +139,10 @@ def test_beta_swaps():
 
 
 @pytest.mark.parametrize("variant", ["first", "second"])
-def test_audit_guide(variant):
-    inst = I.load("J1J2/square_16_P_0.5")
+@pytest.mark.parametrize("instance", ["J1J2/square_16_P_0.5", "Heisenberg/pyrochlore-3x3x3_108_P"])
+def test_audit_guide(variant, instance):
+    inst = I.load(instance)
+    n = inst["n_sites"]
     c = card(inst, dict(seed=76, energy_per_site=-.2, sigma_per_site=.001, qualified=True,
                         state_hash="h", status="pass", variant=variant))
     c["research"]["spin_guide_sha256"] = "a"*64
@@ -148,8 +150,8 @@ def test_audit_guide(variant):
     c["n_burn"] += G.EXTRA
     r = 16 if variant=="first" else 1
     k = 4096*c["n_chains"]*r
-    c["guided_burn"] = dict(guide_sha256="a"*64,sites=16,replicas=r,sweeps=4096,
-        direct_attempts=k,inner_attempts=16*k,reference_paths=4096,ordinary_extra=G.EXTRA,
+    c["guided_burn"] = dict(guide_sha256="a"*64,sites=n,replicas=r,sweeps=4096,
+        direct_attempts=k,inner_attempts=n*k,reference_paths=4096,ordinary_extra=G.EXTRA,
         min_moves=14,min_physical_changes=10,physical_changed=20000,physical_accepted=25000,
         replays=2,max_drift=1.e-5,
         swaps=k//2 if r>1 else 0,swapped=60 if r>1 else 0,inner_accepted=k,
@@ -157,7 +159,7 @@ def test_audit_guide(variant):
     assert R.audit_card(inst,c,"test") == []
     for key,v in [("sweeps",4080),("swaps",1),("min_physical_changes",0),("ordinary_extra",0),
                   ("max_final_error",1e-6),("repeat_max",float("nan")),("reference_paths",4095),
-                  ("inner_attempts",16*k-1),("replays",0),("replays",k+1),("replays",False),
+                  ("inner_attempts",n*k-1),("sites",n+2),("replays",0),("replays",k+1),("replays",False),
                   ("max_drift",float("inf")),("physical_changed",10),("inner_accepted",100),
                   ("min_moves",9012),("outer_accepted",24999),("physical_accepted",25001),("guide_sha256","b"*64),("direct_attempts",k-1)]:
         altered = deepcopy(c)

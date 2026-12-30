@@ -336,7 +336,7 @@ template<int N> int one(State& s, const Graph& g, const int8_t *start, int8_t *o
 
 extern "C" int proposals(int n,int count,int m,const int *edges,const double *f,const int8_t *start,
                          int8_t *output,const double *beta,const uint64_t *seeds,double *meta,int ref){
-    if((n!=8 && n!=16 && n!=64 && n!=96 && n!=196)||count<1||m<1) return 7;
+    if((n!=8 && n!=16 && n!=64 && n!=96 && n!=108 && n!=196)||count<1||m<1) return 7;
     Graph graph{m,edges};
     bool used[MaxSites][MaxSites]={};
     for(int k=0;k<m;k++){
@@ -346,7 +346,7 @@ extern "C" int proposals(int n,int count,int m,const int *edges,const double *f,
         graph.add(i,j); graph.add(j,i);
     }
     const Lat lat{n,n/2,f};
-    auto run=n==8?one<8>:n==16?one<16>:n==64?one<64>:n==96?one<96>:one<196>;
+    auto run=n==8?one<8>:n==16?one<16>:n==64?one<64>:n==96?one<96>:n==108?one<108>:one<196>;
     int err=0;
     #pragma omp parallel if(count>=32) reduction(max:err)
     {

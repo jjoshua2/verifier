@@ -343,7 +343,7 @@ def _valid_paths(w, chains, r, sites, digest):
     # physical change is also an outer acceptance. No change can occur
     # without an accepted outer proposal or direct exchange.
     return (w["replicas"] == r and w["sites"] == sites
-            and w["sites"] in (8, 16, 64, 96, 196)
+            and w["sites"] in (8, 16, 64, 96, 108, 196)
             and w["reference_paths"] == w["sweeps"]
             and w["direct_attempts"] == paths and w["inner_attempts"] == paths * w["sites"]
             and 0 < w["direct_accepted"] <= paths
