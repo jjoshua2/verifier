@@ -1,0 +1,83 @@
+{
+  "workers": 1,
+  "pytest": "9.2.0",
+  "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+  "unique_passed": 44,
+  "runs": [
+    {
+      "command": "taskset -c 2 python -u -m pytest -v -o faulthandler_timeout=200 tests/test_guided.py tests/test_spin_watch.py::test_initial_forecast_charges_setup_once tests/test_spin_watch.py::test_burn_forecast_is_conservative",
+      "passed": 18,
+      "seconds": 57.38,
+      "warnings": [],
+      "node_ids": [
+        "tests/test_guided.py::test_all_states[0.03]",
+        "tests/test_guided.py::test_all_states[0.42]",
+        "tests/test_guided.py::test_all_states[1.0]",
+        "tests/test_guided.py::test_live_transitions",
+        "tests/test_guided.py::test_fast_dense_paths[16]",
+        "tests/test_guided.py::test_fast_dense_paths[64]",
+        "tests/test_guided.py::test_fast_dense_paths[96]",
+        "tests/test_guided.py::test_fast_dense_paths[196]",
+        "tests/test_guided.py::test_beta_swaps",
+        "tests/test_guided.py::test_audit_guide[first]",
+        "tests/test_guided.py::test_audit_guide[second]",
+        "tests/test_guided.py::test_wrong_mode",
+        "tests/test_guided.py::test_forecast_does_not_extrapolate_guide_to_production",
+        "tests/test_guided.py::test_extra_sweeps_do_not_rescue_reduced_guide",
+        "tests/test_guided.py::test_square196_last_column_and_reused_scratch",
+        "tests/test_guided.py::test_square196_accepts_entire_path_then_reuses_history",
+        "tests/test_spin_watch.py::test_initial_forecast_charges_setup_once",
+        "tests/test_spin_watch.py::test_burn_forecast_is_conservative"
+      ]
+    },
+    {
+      "command": "nice -n 10 taskset -c 4,5,6 python -m pytest -v -o faulthandler_timeout=300 tests/test_spin_hybrid.py tests/test_spin_watch.py tests/test_spin_resume.py::test_guided_spin_series_and_trace",
+      "passed": 28,
+      "seconds": 758.31,
+      "warnings": [
+        "DeprecationWarning: jax.core.mapped_aval is deprecated.",
+        "DeprecationWarning: jax.core.unmapped_aval is deprecated."
+      ],
+      "node_ids": [
+        "tests/test_spin_hybrid.py::test_physical_rows_and_rng_across_blocks",
+        "tests/test_spin_hybrid.py::test_scores_against_exact_sector",
+        "tests/test_spin_hybrid.py::test_reject_wrong_sampler_and_missing_guide",
+        "tests/test_spin_hybrid.py::test_pair_audits_work_movement_and_all_draws",
+        "tests/test_spin_hybrid.py::test_pair_records_both_flags_in_plan_and_scores",
+        "tests/test_spin_watch.py::test_normal_never_stops_and_writes_no_samples",
+        "tests/test_spin_watch.py::test_pareto_and_hill_definitions",
+        "tests/test_spin_watch.py::test_tied_spike_with_undefined_hill[-1]",
+        "tests/test_spin_watch.py::test_tied_spike_with_undefined_hill[1]",
+        "tests/test_spin_watch.py::test_discrete_and_constant",
+        "tests/test_spin_watch.py::test_isolated_draw_warns_and_excursion_can_span_blocks",
+        "tests/test_spin_watch.py::test_four_isolated_chains_never_form_one_excursion",
+        "tests/test_spin_watch.py::test_separate_blocks_require_persistence_and_direction[mean]",
+        "tests/test_spin_watch.py::test_separate_blocks_require_persistence_and_direction[variance]",
+        "tests/test_spin_watch.py::test_initial_forecast_charges_setup_once",
+        "tests/test_spin_watch.py::test_burn_forecast_is_conservative",
+        "tests/test_spin_watch.py::test_screen_never_combines_even_with_full_counts[early_abort]",
+        "tests/test_spin_watch.py::test_screen_never_combines_even_with_full_counts[spin_starts_sha256]",
+        "tests/test_spin_watch.py::test_screen_never_combines_even_with_full_counts[spin_warm_start_sha256]",
+        "tests/test_spin_watch.py::test_observation_parity_and_screen_checkpoint[False]",
+        "tests/test_spin_watch.py::test_observation_parity_and_screen_checkpoint[True]",
+        "tests/test_spin_watch.py::test_checkpoint_physical_replica_and_start_labels",
+        "tests/test_spin_watch.py::test_no_early_abort_pair",
+        "tests/test_spin_watch.py::test_score_path_with_real_loop_and_controlled_values[spike]",
+        "tests/test_spin_watch.py::test_score_path_with_real_loop_and_controlled_values[healthy]",
+        "tests/test_spin_watch.py::test_score_path_with_real_loop_and_controlled_values[mismatch]",
+        "tests/test_spin_resume.py::test_guided_spin_series_and_trace[True]",
+        "tests/test_spin_resume.py::test_guided_spin_series_and_trace[False]"
+      ]
+    },
+    {
+      "command": "OMP_NUM_THREADS=6 OMP_DYNAMIC=false nice -n 10 taskset -c 2 python -m pytest -v 'tests/test_guided.py::test_fast_dense_paths[196]' tests/test_guided.py::test_square196_accepts_entire_path_then_reuses_history",
+      "passed": 2,
+      "seconds": 34.37,
+      "warnings": [],
+      "node_ids": [
+        "tests/test_guided.py::test_fast_dense_paths[196]",
+        "tests/test_guided.py::test_square196_accepts_entire_path_then_reuses_history"
+      ]
+    }
+  ]
+}

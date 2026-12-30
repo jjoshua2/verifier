@@ -129,9 +129,15 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
     variants = [c.get("variant") or "first" for c in (a, b)]
     out["variants"] = variants
     out["second_sampler"] = variants in (["first", "second"], ["second", "first"])
-    problems = R.audit(inst, a, b)
-    out.update(evidence="research only", research=a.get("research"), problems=problems,
-               verified=False, claim_ready=False, new_record=False)
+    # One of the two can have fallen back to the ordinary code. The pair is then still an accelerated one.
+    accelerated = any(R.accelerated(c) for c in (a, b))
+    problems = R.audit(inst, a, b, kernels=accelerated)
+    out.update(evidence="accelerated" if accelerated else "research only", research=a.get("research"),
+               problems=problems, verified=False, claim_ready=False, new_record=False)
+    if accelerated:
+        kernel = next((c["heg_kernel"] for c in (a, b) if isinstance(c.get("heg_kernel"), dict)), {})
+        out.update(accelerated_pair=False,
+                   heg_kernel={k: kernel.get(k) for k in ("name", "form", "sources_sha256", "verifier_commit")})
     out["unreliable_sigma_seeds"] = [c.get("seed") for c in (a, b) if R.unreliable_sigma(c)]
     if any(R.spin_screen(c) for c in (a, b)):
         problems.append("spin screens cannot contribute to a pair")
@@ -199,6 +205,11 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
         out["first_state_candidate"] = False
     if problems and out["new_record"]:
         out["new_record"] = False          # a flagged entry is listed, never marked
+    if accelerated:
+        # A verdict of its own: everything a pair needs, with the kernel's code in place of the state's in the
+        # sampler and the recorded energies. Never a verified pair, a claim or a record.
+        out.update(accelerated_pair=not problems, verified=False, claim_ready=False, new_record=False)
+        out.pop("first_state_candidate", None)
     return out
 
 
@@ -236,6 +247,17 @@ def main(argv=None):
     p.add_argument("--host-chunk", type=int)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out")
+    p = sub.add_parser("heg-crowding", help="the crowded-start check of every HEG score alone, before paying for one: "
+                       "does the state hide weight in crowded configurations?")
+    p.add_argument("--instance-file", required=True)
+    p.add_argument("--state", required=True)
+    p.add_argument("--params")
+    p.add_argument("--host-chunk", type=int)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--moves", type=int, help="moves of every chain in each of the two sets (default 50 per electron, "
+                   "at least 4000)")
+    p.add_argument("--out")
+    p.set_defaults(kernel=None)
     for name in ("info", "neel-check", "fermi-sea", "hf-check"):
         sub.add_parser(name).add_argument("--instance-file", required=True)
     for name in ("score", "ed-gate", "logpsi-check", "compare-evaluators"):
@@ -282,13 +304,15 @@ def main(argv=None):
             p.add_argument("--spin-chains", type=int,
                            help="diagnostic only: change chain count for --second on a spin lattice")
             p.add_argument("--plain", action="store_true",
-                           help="ordinary code only: turn off everything that happens by itself (saved progress, "
-                                "faster spin estimator, spin report, stop of a run that can't finish in time, energy check "
-                                "without padding)")
+                           help="ordinary code only: turn off everything that happens by itself (compiled gas kernels and "
+                                "workers, saved progress, automatic row batching, faster spin estimator, spin report, stop of a run that can't "
+                                "finish in time)")
             p.add_argument("--heg-workers", type=int,
-                           help="concurrent HEG local-energy chunks on CPU (default one)")
+                           help="concurrent HEG local-energy chunks on CPU (default: chosen from the cores and free memory)")
             p.add_argument("--heg-residuals", action="store_true",
                            help="report held-out HEG local-energy residuals, diagnostic only")
+            p.add_argument("--no-heg-crowding", action="store_true",
+                           help="skip the crowded-start check at the end of an HEG score (the card says so)")
             p.add_argument("--heg-burnin-refresh", action="store_true",
                            help="(opt-in HEG only) exact whole-cell Metropolis redraw between Gaussian burn-in blocks")
         if name == "ed-gate":
@@ -360,7 +384,7 @@ def main(argv=None):
         if a.out:
             pathlib.Path(a.out).write_text(txt)
         print(txt)
-        return 0 if r["verified"] else 1
+        return 0 if r["verified"] or r.get("accelerated_pair") else 1
 
     if a.cmd == "mps-score":
         from qrec_verify import mps as MPS
@@ -469,6 +493,24 @@ def main(argv=None):
         except ValueError as exc:
             ap.error(str(exc))
 
+    if a.cmd == "heg-crowding":
+        from qrec_verify import heg_crowding
+        if inst["model"] not in I.HEG_MODELS:
+            ap.error("heg-crowding is only supported for HEG2D and HEG3D")
+        st = load(inst)
+        try:
+            result = heg_crowding.check(inst, st.model, st.variables, seed=a.seed, moves=a.moves)
+        except ValueError as exc:
+            ap.error(str(exc))
+        finally:
+            st.close()
+        result = dict(instance_id=inst["instance_id"], verifier=VERSION, state_spec=a.state,
+                      checkpoint_sha256=R.file_digest(a.params) if a.params else None, **result)
+        text = SC.to_json(result)
+        if a.out:
+            pathlib.Path(a.out).write_text(text + "\n")
+        print(text)
+        return 1 if result["verdict"] == heg_crowding.HIDDEN else 0
     if a.cmd == "compare-evaluators":
         from qrec_verify import compare
         st = load(inst)
@@ -552,15 +594,18 @@ def main(argv=None):
                                     or EX.parse_spec(a.state)[0] not in ("jax", "flax")):
         ap.error("--spin-batch requires a JAX or Flax spin model and a positive batch size")
     if a.heg_workers is not None:
-        if inst["model"] not in I.HEG_MODELS or a.heg_workers < 1:
-            ap.error("--heg-workers needs HEG2D or HEG3D and a positive count")
-        if a.heg_workers > 1:
-            import jax
-            jax.config.update("jax_cpu_enable_async_dispatch", False)
-            if jax.default_backend() != "cpu":
-                ap.error("multiple HEG workers require the CPU backend")
+        if inst["model"] not in I.HEG_MODELS or a.heg_workers < 1 or a.plain:
+            ap.error("--heg-workers needs HEG2D or HEG3D and a positive count, without --plain")
+    speedups = inst["model"] in I.HEG_MODELS and not a.plain
+    if speedups and a.heg_workers != 1:
+        import jax
+        jax.config.update("jax_cpu_enable_async_dispatch", False)
+        if a.heg_workers and jax.default_backend() != "cpu":
+            ap.error("multiple HEG workers require the CPU backend")
     if a.heg_residuals and inst["model"] not in I.HEG_MODELS:
         ap.error("--heg-residuals is only supported for HEG2D and HEG3D")
+    if a.no_heg_crowding and inst["model"] not in I.HEG_MODELS:
+        ap.error("--no-heg-crowding is only for HEG2D and HEG3D")
     if a.heg_burnin_refresh and inst["model"] not in I.HEG_MODELS:
         ap.error("--heg-burnin-refresh is only supported for HEG2D and HEG3D")
     from qrec_verify import resume
@@ -637,8 +682,9 @@ def main(argv=None):
         card = ev(inst, model, variables, seed=a.seed, max_hours=a.max_hours,
                   min_samples=a.min_samples, state_id=str(pathlib.Path(a.params or a.state)), second=a.second,
                   chunk=a.chunk_size or 64,    # (v1.14.2) --chunk-size bounds the local-energy batches here too
-                  **({"heg_workers": a.heg_workers} if a.heg_workers is not None else {}),
+                  **({"heg_workers": a.heg_workers or "auto", "kernel": "auto"} if speedups else {}),
                   **({"heg_residuals": True} if a.heg_residuals else {}),
+                  **({"crowding": False} if a.no_heg_crowding else {}),
                   **({"refresh_burnin": True} if a.heg_burnin_refresh else {}))
         card["seed"] = a.seed
         R.stamp(inst, card, meta)
@@ -652,7 +698,7 @@ def main(argv=None):
         if card.get("incomplete"):
             print(f"[score] {card['stop']} after {card['n_samples']} samples, no estimate", flush=True)
             return 3
-        print(f"[score] {unit} {card['energy_per_site']:.8f} "
+        print(f"[score] {card['evidence']} {unit} {card['energy_per_site']:.8f} "
               f"+- {card['sigma_per_site']:.2g} Ha, "
               f"status {card['status']}, qualified {card['qualified']}")
         return 0 if card["qualified"] else 3
