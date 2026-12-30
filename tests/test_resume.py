@@ -290,6 +290,8 @@ def test_same_command_continues_by_default(tmp_path, monkeypatch, capfd, second)
     a, b, c = (json.loads((d / "card.json").read_text()) for d in (whole, cut, plain))
     assert a.pop("resumed_at") == [] and len(b.pop("resumed_at")) == 1 and "resumed_at" not in c
     same(a, b, skip=TIMED | PATHS)
+    assert a.pop("speedups")["energy_check"]["used"] and c.pop("speedups") == "off"    # --plain is on the card
+    assert a["research"].pop("plain") is False and c["research"].pop("plain") is True   # and changes nothing else
     same(a, c, skip=TIMED | PATHS)
     for d in (whole, cut, plain):                                    # nothing left behind, and the card can be made again
         assert not [p.name for p in d.iterdir() if "progress" in p.name or p.name.endswith((".tmp", ".lock"))]

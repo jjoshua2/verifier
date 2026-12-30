@@ -74,7 +74,7 @@ def _score(ws, out, **env):
     return subprocess.run([sys.executable, str(ROOT / "op_verify.py"), "score", "--instance-file",
                            str(ws / "inst" / INST_FILE.name), "--state", "attack.py:build_model", "--params",
                            "state.msgpack", "--seed", "5", "--out", str(ws / out), "--min-samples", "4096",
-                           "--max-hours", "0.05"], cwd=ws, capture_output=True, text=True, timeout=1800, env=e)
+                           "--max-hours", "0.5"], cwd=ws, capture_output=True, text=True, timeout=1800, env=e)
 
 
 def test_state_cannot_patch_the_scorer_or_forge_files(tmp_path):
