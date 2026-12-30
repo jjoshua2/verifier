@@ -21,6 +21,7 @@ What leaves every number as it is happens by itself, for `pair` and `score` alik
 | Reuse of repeated inputs (`--spin-host-dedup`) | spins with a `c:` state, first sampler | evaluates runs of identical configurations once per energy call | if the first call with repeats differs in any bit, all calls are ordinary from then on. `spin_host_fallback` on the card says why |
 | Spin report (`--spin-diagnostics`) | spins, both samplers | writes `*.diagnostics.json` and prints warnings | it never stops a run, because its signs can be wrong |
 | Stop of a run that can't finish | Hubbard, t-J, spins | ends burn-in or sampling once the rest would miss `--max-hours` even at twice the best speed measured so far | time alone decides, never an energy. While other work keeps the machine busy it only warns. The card is unqualified with `stop: cannot_finish_in_time`, and the log suggests a longer limit |
+| Energy check without padding | Hubbard, t-J, spins, impurities, hydrogen in a basis, both samplers | leaves out rows that only fill up a sample, and evaluates more rows per call | if log psi of the same rows depends on the batch, the check starts again with 64 rows per call. `speedups` on the card says how many rows it used and why not more |
 
 `--plain` turns all of them off. An option given by hand still counts next to it.
 
@@ -88,6 +89,125 @@ python -m pytest -q tests/test_resume.py                   # small runs for both
 QMBL_FULL_PAIR=1 python -m pytest -q tests/test_resume.py  # and a full pair killed twice
 ```
 
+## The plain command is enough for the electron gas too
+
+`op_verify.py score` and `run_pair.py` use every gas speed-up that fits the run. There is
+nothing to ask for. Where one does not fit, the ordinary code runs, the log says why, and
+the card records it in `speedups` (a pair's summary lists both runs):
+
+```json
+"speedups": {"heg_kernel": {"used": false, "why_not": "no compiled kernel covers this state (...)"}, "heg_workers": 4}
+```
+
+`--plain`, on both commands, turns these off as well: only the packaged state is evaluated,
+by one worker. Use it for a standard measurement of a state that a compiled kernel covers.
+The plan and the card then say `speedups: off`.
+
+For the electron gas these are the compiled kernels and the local-energy workers. Neither
+changes the sampling: the same seed visits the same configurations with and without them.
+
+### Compiled HEG kernels (accelerated evidence)
+
+A kernel evaluates the sampler's log|psi| and the recorded local energies of a covered
+state in C++.
+
+| Kernel | State form | Tested |
+|---|---|---|
+| `capped3d` | HEG3D, fcc cell: Slater-Jastrow-backflow with a capped three-electron term | both spins, one down spin, polarized |
+| `pair2d` | HEG2D, square cell, closed shells: iterated backflow, with or without spin waves, pair motion, lifts and their law. No crystals | one to three stages, each optional part, polarized |
+
+A state is recognised by its instance and by the names and shapes of its numbers. No
+submitted code is loaded in the scorer for this. The ordinary code runs if no kernel
+covers the state, off the Gamma point, on a GPU, with `--heg-burnin-refresh`, or on a
+machine without g++ or AVX-512. It also runs below 16 electrons: there it needs less than
+an hour a run (0.1 h for 10 electrons in 2D, 0.4 h for 14 in 3D, 1.8 h for 26 in 2D, 110 h
+for 184 in 3D), and its pair can be `verified`.
+
+**The protocol stays.** Both samplers, the step tuning, the warm-up, thinning, budget and
+gates are those of `continuum.py`. JAX draws the same proposals and uniform numbers from
+the same keys. The tests compare whole chains.
+
+**The packaged state stays the reference.** Every gate still asks it, and a run compares
+the kernel with it:
+
+- before the first move: log|psi| and the phase of all chains, and the total energy
+  and both kinetic energies of two configurations. If they differ the ordinary code
+  runs instead;
+- in every block: log|psi| and the phase of the samples of the repeat check, and in the
+  first block the energies of eight samples. If they differ, the samples are dropped and
+  the run starts again with the ordinary code and the same seed, in the time that is left;
+- at the end: the recorded kinetic energies of the 256 `kinetic_paths` samples against
+  automatic differentiation of the state. A difference here fails the gate `heg_kernel`.
+
+Limits are 1e-7 on log|psi| and phase, and 1e-7 + r |E| hartree on energies.
+The relative tolerance r is 1e-6 on crowded starts and 1e-7 thereafter. Near determinant
+zeros the two calculations can lose digits. If one of the two start or eight first-block
+energies fails its limits, a hundred rows decide instead. Comparisons of a hundred rows or
+more, the closing one among them, allow one finite
+outlier per complete hundred rows up to 1e-3 × max(1, |reference|) hartree, counted
+in `spared`. All independent `kinetic_paths` limits still apply.
+
+**The evidence is separate.** Cards say `evidence: accelerated` and hold the kernel's
+name, form, source hash, origin and verifier commit, and the comparison (`heg_kernel`).
+A pair with a kernel in one or both runs gets `accelerated_pair`. It is never `verified`
+or `claim_ready`. The two runs share the energy code, so they check the
+sampling and not that code. The comparison above does that. A pair in which no kernel
+ran is an ordinary research pair.
+
+The second measurement ordinarily takes finite differences of psi. With a kernel both
+runs record its forward Laplacian. Finite differences of the packaged state are still taken
+on the 256 samples of `kinetic_paths`.
+
+`capped3d` links the OpenBLAS in numpy's wheel. The kernels are compiled in a private
+temporary directory at every start (4 and 8 seconds).
+
+### Local-energy workers
+
+On the CPU several chunks of local energies are worked out at a time: one per core, no
+more than the rows need, and no more than fit in 60 % of the free memory by XLA's own
+count for one chunk. `--heg-workers N` fixes the number. The rows, their order and the
+energies are the same for every number. Keep the chunk size fixed when you compare.
+
+- The ordinary code uses them for the recorded energies and for both packaged
+  calculations of the closing kinetic check.
+- With a kernel they serve that closing check only. The compiled code runs its own
+  threads and is never called concurrently. See the
+  [CPU replay](experiments/heg_replay/closing-workers.md). For large states a small
+  chunk (`--chunk-size 1`) keeps more workers busy.
+
+## Every electron-gas score now ends with a crowded-start check
+
+A state can hold most of its weight in tight clusters of electrons that no other gate sees. Each HEG `score`, and so each
+run of a `pair`, now starts 128 short chains from its own samples with one cluster squeezed together. It takes about 5 %
+of the moves. If the compiled walk cannot be validated, the packaged state repeats the diagnostic. Read `heg_crowding` in the scorecard and `crowded_starts` in the pair summary.
+
+- **clear**: nothing to do.
+- **hidden weight**: the score is not qualified and the pair fails. The energy describes only part of the state. Put a limit
+  on the term that grows with the local density, for example `c * tanh(w / c)` for each electron, refit and score again. Don't
+  change the seed to get a pass.
+- **borderline** or **not run**: a warning. Say so with the result.
+
+Try it on a new state before paying for a score. `--moves 1000` gives a first look.
+
+```sh
+python op_verify.py heg-crowding --instance-file "$INSTANCE" --state jax:state.py:build --params params.npz
+```
+
+`--no-heg-crowding` skips it on `score` and `pair`, and the card says so. Energies, error bars and random streams are the
+same with and without it. `--plain` doesn't skip it, because it is a gate and not a shortcut. [DESIGN.md](DESIGN.md) has the rules and limits.
+
+## The independent local-energy check
+
+`score` recomputes some local energies in every block with code of its own (32 samples in the first block, 4 in
+every later one). It asked for log psi on every row of `get_conn_padded`, 64 rows per call, and that includes the rows
+that only fill a sample up to `max_conn_size`: x itself with matrix element 0. On hydrogen chains in STO-6G these are
+two rows in three at 16 atoms and five in six at 70, where one sample has two million rows.
+
+The filled-in rows are now left out, and the number of rows per call grows from 64 to at most 1,024
+(`qrec_verify/rowbatch.py`). It stops earlier at `--chunk-size` or `--spin-batch` if one is given, and when a doubled
+batch might not fit the free memory. Samples, matrix elements and tolerances are the same, and no decision reads a
+clock. A checkpoint saves the selected batch size and any reason growth stopped.
+
 ## Hydrogen above 128 orbitals
 
 `mps-score` and `run_pair.py --mps` now take matrix product states for hydrogen in a Gaussian basis, of any size.
@@ -98,8 +218,9 @@ orbitals are empty, so the energy is an upper bound for the whole basis. Nothing
 picks this route from the instance and the file, and says so when a file doesn't fit it. Determinants (`det:`) are scored
 as before. [MPS_FORMAT.md](MPS_FORMAT.md) has the file format and `adapters/mps_block2.py` writes it from block2.
 
-A second sum with the chain cut elsewhere must agree to 1e-9. The sampling check with NetKet's operator runs up to 80
-orbitals and is skipped with a warning above. Both scores of a pair contract the same sum, so a pair checks the
+When the second cut fits the memory and operation limits, the energies must agree within
+`1e-9 * max(1, abs(E))`. A skipped cut produces a warning. The sampling check also warns if it
+cannot run, including above 80 orbitals or when too many configurations are connected. Both scores of a pair contract the same sum, so a pair checks the
 contraction and not a second method. There is no variance on these rows.
 
 ## Research-stable 2.9.1
@@ -303,9 +424,9 @@ The first estimator, burn and chain counts are unchanged.
 
 ## Research-stable 2.6.2
 
-For slow CPU measurements of exported HEG states, try `--heg-workers 4
---chunk-size 4` on a fresh run. Both `pair` and `score` accept the option.
-Start with one worker (the default) on a machine low on memory.
+For slow CPU measurements of exported HEG states, try `--chunk-size 4` on a fresh run.
+The number of workers is now chosen from the cores and the free memory
+(see Local-energy workers above). `--heg-workers N` on `pair` and `score` fixes it.
 Multiple workers need the CPU backend. Keep BLAS threads at one and
 benchmark on your hardware. The benefit depends on the state, chunk size,
 available cores and how much of the run is spent on local energies.
@@ -366,8 +487,8 @@ This option splits the wavefunction calls inside the existing NetKet computation
 All configurations stay in order. A partial final group is evaluated at its true size.
 The proposal rules, seeds, replica swaps, burn-in, chain counts and sample budgets
 are unchanged. The second estimator also uses the smaller of its normal chunk and
-the spin batch. The independent generic local-energy check still uses its own groups
-of up to 64, so the option cannot guarantee a process memory limit.
+the spin batch. The independent local-energy check asks for at most that many rows
+per call too. The option cannot guarantee a process memory limit.
 
 Each measured block includes an extra check of the sampler's actual log probabilities
 at the final configurations. For tempering we select the physical replica separately

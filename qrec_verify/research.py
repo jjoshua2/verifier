@@ -31,6 +31,7 @@ def file_digest(path):
 def source_digest():
     h = hashlib.sha256()
     files = [ROOT / "op_verify.py", ROOT / "qrec_verify/guide.cpp"]
+    files.extend(sorted(p for p in (ROOT / "qrec_verify/heg_kernels").rglob("*") if p.suffix in (".cpp", ".hpp")))
     for directory in ("qrec_verify", "adapters"):
         files.extend(sorted((ROOT / directory).rglob("*.py")))
     for path in files:
@@ -62,7 +63,8 @@ def revision():
 
 def automatic(inst, args):
     """What a plain command turns on by itself, the same for score and pair. Only what leaves every number as it is:
-    the ordinary path stays one switch away (--plain), and an option given by hand always counts."""
+    the ordinary path stays one switch away (--plain), and an option given by hand always counts. The electron gas
+    chooses in continuum.evaluate, where the state is known."""
     if args.plain:
         return
     if SC.is_spin(inst):
@@ -75,8 +77,15 @@ def automatic(inst, args):
 def provenance(inst, args):
     """Capture the files before the measurement. Also retain the scorer's in-memory state_hash."""
     from .external import parse_spec
+    # Only the score has attached the orthonormalized coefficients. Bind
+    # the original problem and the separate orbital file exactly as the pair does.
+    if getattr(args, "orbitals", None):
+        from .chem import FRAME_KEY
+        inst = {k: v for k, v in inst.items() if k != FRAME_KEY}
     meta = dict(instance_sha256=fingerprint(inst), verifier_sha256=source_digest(),
                 verifier_commit=revision(), dependencies=versions())
+    if hasattr(args, "plain") and inst["model"] not in I.HEG_MODELS:
+        meta["plain"] = args.plain
     if args.cmd == "mps-score":
         if inst["model"] == "Impurity":
             from . import impurity as IM
@@ -84,8 +93,12 @@ def provenance(inst, args):
             meta["impurity_mps"] = "endpoint-v1"
             meta["variance"] = getattr(args, "variance", "auto")
         return dict(meta, checkpoint_sha256=file_digest(args.mps))
-    if getattr(args, "heg_workers", None) is not None:
-        meta["heg_workers"] = args.heg_workers
+    # The gas picks its compiled kernel and workers itself, and the card says which it used (card["speedups"]).
+    if hasattr(args, "plain") and inst["model"] in I.HEG_MODELS:
+        meta["speedups"] = "off" if args.plain else "auto"
+        meta["heg_crowding"] = not getattr(args, "no_heg_crowding", False)
+        if not args.plain:
+            meta["heg_workers"] = getattr(args, "heg_workers", None) or "auto"
     if getattr(args, "orbitals", None):
         meta["orbitals_sha256"] = file_digest(args.orbitals)
     if getattr(args, "spin_guide", None) is not None:
@@ -214,7 +227,7 @@ def stamp(inst, card, meta):
         card.setdefault("gates", []).append(dict(name="hybrid", status="fail",
                                                 detail="Missing or inconsistent hybrid PT evidence"))
     card.update(verifier=VERSION, research=meta, full_budget=full,
-                evidence="research" if full else "screen")
+                evidence="screen" if not full else "accelerated" if accelerated(card) else "research")
 
 
 def finite_number(value):
@@ -425,8 +438,70 @@ def valid_stops(inst, card):
     return True
 
 
-def audit_card(inst, c, tag, *, digest=None):
-    """Check the evidence from a single research measurement independently."""
+def accelerated(card):
+    """Did a compiled kernel take part? Such a card is never standard evidence."""
+    used = card.get("speedups")
+    used = used.get("heg_kernel") if isinstance(used, dict) else None
+    return bool("heg_kernel" in card or (isinstance(used, dict) and used.get("used")))
+
+
+def speedup_problem(inst, c):
+    """The card must say which speed-ups its run used, in agreement with its plan."""
+    meta = c.get("research") if isinstance(c.get("research"), dict) else {}
+    plan, used = meta.get("speedups"), c.get("speedups")
+    if inst["model"] not in I.HEG_MODELS:
+        # Row packing and MPS variance compression have their own records.
+        # Neither can authorize a compiled gas result.
+        if plan is not None or accelerated(c):
+            return "gas speed-ups outside the plan"
+        if used is None:
+            return None
+        if used == "off":
+            return None if meta.get("plain", True) is True else "speed-ups disabled outside the plan"
+        if meta.get("plain") or not isinstance(used, dict):
+            return "invalid local speed-up record"
+        if c.get("kind") == "mps":
+            return "unexpected MPS speed-up record"
+        else:
+            item = used.get("energy_check")
+            if (set(used) == {"energy_check"} and isinstance(item, dict) and item.get("used") is True
+                    and type(item.get("rows_per_call")) is int and item["rows_per_call"] > 0
+                    and isinstance(item.get("stopped_growing"), str)):
+                return None
+        return "invalid local speed-up record"
+    if plan != "auto":
+        return None if used is None and not accelerated(c) and plan in (None, "off") else "speed-ups outside the plan"
+    k = used.get("heg_kernel") if isinstance(used, dict) else None
+    if (inst["model"] not in I.HEG_MODELS or not isinstance(k, dict) or type(k.get("used")) is not bool
+            or k["used"] != ("heg_kernel" in c) or not (k["used"] or (isinstance(k.get("why_not"), str) and k["why_not"]))
+            or used.get("heg_workers") != c.get("heg_workers")):
+        return "missing or inconsistent record of the speed-ups"
+    return None
+
+
+def kernel_problem(inst, c):
+    """The comparison with the packaged state must be on the card, complete and passed."""
+    k = c.get("heg_kernel")
+    check = k.get("check") if isinstance(k, dict) else None
+    if (inst["model"] not in I.HEG_MODELS or (c.get("research") or {}).get("speedups") != "auto"
+            or not isinstance(check, dict) or not all(isinstance(k.get(x), str) and k[x] for x in ("name", "form", "sources_sha256"))):
+        return "missing or malformed kernel record"
+    rows, worst = check.get("rows"), check.get("worst")
+    names = {"log_abs", "phase", "energy", "t_lap", "t_grad", "recorded_t_lap"}
+    if (check.get("pass") is not True or not isinstance(rows, dict) or not isinstance(worst, dict)
+            or set(rows) != names or set(worst) != names or not all(type(n) is int and n > 0 for n in rows.values())
+            or not all(finite_number(w) and w >= 0 for w in worst.values())):
+        return "missing, incomplete or failed comparison with the packaged state"
+    gates = c.get("physics_gates")
+    if not isinstance(gates, list) or not any(isinstance(g, dict) and g.get("name") == "heg_kernel" and g.get("pass") is True
+                                              for g in gates):
+        return "missing or failed kernel gate"
+    return None
+
+
+def audit_card(inst, c, tag, *, digest=None, kernels=False):
+    """Check the evidence from a single research measurement independently. kernels: judge an accelerated card
+    by everything else. The caller must keep its verdict apart from the standard one."""
     errors = []
     digest = digest or source_digest()
 
@@ -442,11 +517,33 @@ def audit_card(inst, c, tag, *, digest=None):
             "different or missing verifier version or source")
     require(bool(meta.get("dependencies")), "missing dependency versions")
     if "heg_workers" in meta or "heg_workers" in c:
-        count = meta.get("heg_workers")
+        count, used = meta.get("heg_workers"), c.get("heg_workers")
         require(inst["model"] in I.HEG_MODELS and c.get("kind") != "mps"
-                and type(count) is int and count > 0
-                and type(c.get("heg_workers")) is int and c["heg_workers"] == count,
+                and (count == "auto" or (type(count) is int and count > 0))
+                and type(used) is int and used > 0 and (count == "auto" or used == count),
                 "invalid or missing HEG worker count")
+    if "orbitals_sha256" in meta or ("orbitals" in c and c.get("kind") != "mps"):
+        from .chem import MAX_ORBITALS, is_chem
+        frame = c.get("orbitals")
+        require(is_chem(inst) and c.get("kind") != "mps" and isinstance(frame, dict)
+                and isinstance(meta.get("orbitals_sha256"), str) and len(meta["orbitals_sha256"]) == 64
+                and frame.get("sha256") == meta["orbitals_sha256"]
+                and type(frame.get("n")) is int and 0 < frame["n"] <= MAX_ORBITALS, "missing or inconsistent orbital file")
+    if "heg_crowding" in meta:
+        from . import heg_crowding as HC
+        result = c.get("heg_crowding")
+        gates = c.get("physics_gates")
+        reports = [g for g in gates if isinstance(g, dict) and g.get("name") == "crowded_starts"] if isinstance(gates, list) else []
+        verdict = result.get("verdict") if isinstance(result, dict) else None
+        status = "pass" if verdict == HC.CLEAR else "warn"
+        require(inst["model"] in I.HEG_MODELS and type(meta["heg_crowding"]) is bool
+                and verdict in (HC.CLEAR, HC.BORDERLINE, HC.NOT_RUN)
+                and (meta["heg_crowding"] or verdict == HC.NOT_RUN)
+                and len(reports) == 1 and reports[0].get("verdict") == verdict
+                and reports[0].get("status") == status and reports[0].get("pass") is True,
+                "missing or inconsistent crowded-start evidence")
+    problem = speedup_problem(inst, c)
+    require(problem is None, problem)
     groups = c.get("kernel_checks")
     if "spin_host_dedup" in meta or "spin_host_work" in c:
         require(SC.is_spin(inst) and c.get("kind") != "mps" and meta.get("framework") == "c"
@@ -501,10 +598,23 @@ def audit_card(inst, c, tag, *, digest=None):
     require(isinstance(c.get("state_hash"), str) and c.get("state_hash"), "missing state hash")
     require(type(c.get("seed")) is int and 0 <= c["seed"] < 2**32, "missing or invalid seed")
     require(c.get("qualified") is True and c.get("status") in ("pass", "warn"), "unqualified score")
-    require(c.get("full_budget") is True and c.get("evidence") == "research" and full_budget(inst, c),
+    kernels = kernels and accelerated(c)
+    require(c.get("full_budget") is True and full_budget(inst, c)
+            and c.get("evidence") == ("accelerated" if kernels else "research"),
             "full budget not established")
     if c.get("kind") == "mps":
         require(c.get("state_hash") == meta.get("checkpoint_sha256"), "MPS checksum mismatch")
+        if inst["model"] in ("Hchain", "Hsheet"):
+            from .chem import MAX_ORBITALS, is_chem
+            frame = c.get("orbitals")
+            gates = c.get("gates")
+            require(is_chem(inst) and isinstance(frame, dict)
+                    and type(frame.get("n")) is int and type(frame.get("basis_functions")) is int
+                    and 0 < frame["n"] <= min(MAX_ORBITALS, frame["basis_functions"])
+                    and frame.get("kind") in ("Loewdin", "the file's own")
+                    and isinstance(gates, list) and sum(isinstance(g, dict) and g.get("name") == "second cut"
+                                                       for g in gates) == 1,
+                    "missing or inconsistent hydrogen MPS orbitals or second cut")
         if inst["model"] == "Impurity":
             from . import impurity as IM
             require(meta.get("hamiltonian_sha256") == file_digest(IM.file_for(inst)),
@@ -517,8 +627,11 @@ def audit_card(inst, c, tag, *, digest=None):
         require(c.get("variant") in ("first", "second"), "unknown sampler")
         # Q-04's accelerated cards carry the original scorer's name. Prefer
         # the stronger evidence in those cards over a version label.
-        if inst["model"] in I.HEG_MODELS:
-            require("C++ kernel" not in str(c.get("evaluator", "")) and
+        if kernels:
+            problem = kernel_problem(inst, c)
+            require(problem is None, problem)
+        elif inst["model"] in I.HEG_MODELS:
+            require(not accelerated(c) and "C++ kernel" not in str(c.get("evaluator", "")) and
                     "compression_kernel" not in c and "kernel_check" not in c,
                     "accelerated HEG card, keep separate from standard pairs")
         require(c.get("n_chains") in standard_chains(inst, c.get("variant")) and meta.get("spin_chains") is None,
@@ -547,10 +660,14 @@ def audit_card(inst, c, tag, *, digest=None):
     return errors
 
 
-def audit(inst, a, b):
+def audit(inst, a, b, *, kernels=False):
     """Check both cards before a research verdict."""
     digest = source_digest()
-    errors = audit_card(inst, a, "A", digest=digest) + audit_card(inst, b, "B", digest=digest)
+    errors = (audit_card(inst, a, "A", digest=digest, kernels=kernels)
+              + audit_card(inst, b, "B", digest=digest, kernels=kernels))
+    if kernels and any(a["heg_kernel"].get(k) != b["heg_kernel"].get(k) for k in ("name", "form", "sources_sha256")
+                       if isinstance(a.get("heg_kernel"), dict) and isinstance(b.get("heg_kernel"), dict)):
+        errors.append("different kernels")
     if a.get("kind") != b.get("kind"):
         errors.append("mixed measurement types")
     elif a.get("kind") != "mps" and (a.get("variant"), b.get("variant")) not in (

@@ -52,7 +52,7 @@ def compare(args, folder):
     i, j = np.triu_indices(196, 1)
     dx, dy = abs(i//14-j//14), abs(i%14-j%14)
     edges = np.stack([i, j], 1)[(np.minimum(dx,14-dx)<=2) & (np.minimum(dy,14-dy)<=2)]
-    rng = np.random.default_rng(96341849)
+    rng = np.random.default_rng(args.seed)
     h = hashlib.sha256()
     total = replays = 0
     for b in range(16):
@@ -73,7 +73,7 @@ def compare(args, folder):
         total += len(events)
         replays += int(meta[:,4].sum())
     assert total == 196*(4096+replays)
-    return dict(base=digest(args.baseline), optimized=digest(g.SOURCE), seed=96341849,
+    return dict(base=digest(args.baseline), optimized=digest(g.SOURCE), seed=args.seed,
                 paths=4096, replays=replays, events=total, identical=True,
                 decision_sha256=h.hexdigest())
 
@@ -83,5 +83,6 @@ if __name__ == "__main__":
     p.add_argument("baseline", type=Path)
     p.add_argument("entry", type=Path)
     p.add_argument("hot", type=Path)
+    p.add_argument("--seed", type=int, default=96341849)
     with tempfile.TemporaryDirectory() as d:
         print(json.dumps(compare(p.parse_args(), Path(d)), indent=2))

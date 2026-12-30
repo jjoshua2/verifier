@@ -105,6 +105,16 @@ def test_separate_blocks_require_persistence_and_direction(field):
     assert len(rows[-1][0]["comparisons"]) == 3
 
 
+def test_initial_forecast_charges_setup_once():
+    cold = burn_forecast(4, 4096, 511.294048, [], 90*3600, 256, 65536, first_interval=449.085513)
+    assert cold["cold_burn_finish_s"] == pytest.approx(511.294048 + 449.085513 * 1023)
+    assert not cold["infeasible"]
+    last = burn_forecast(4, 4, 93, [], 42, 256, 65536, first_interval=1)
+    assert last == dict(cold_burn_finish_s=93, infeasible=False)
+    warm = burn_forecast(68, 4096, 1020, [8.], 90*3600, 256, 65536, first_interval=449.)
+    assert warm["burn_finish_s"] == 1020 + 8. * (4096 - 68)
+
+
 def test_burn_forecast_is_conservative():
     def project(rates, wall=285):
         return burn_forecast(4, 4096, wall, rates, 8*3600, 256, 8192)
