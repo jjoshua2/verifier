@@ -294,6 +294,36 @@ def describe(inst: dict, second: bool) -> str:
             f"removed 0.50, {chains} chains")
 
 
+def starts(meta: dict, n: int, key):
+    """The candidates for the start of one chain, in the order in which `sampler` tries them."""
+    import jax
+    import jax.numpy as jnp
+    blocks = meta["blocks"]
+    k = jax.random.split(key, 4)
+    if not blocks:
+        where = jax.random.randint(k[0], (6, meta["n_b"]), 0, n)
+        z = jax.vmap(lambda w: jnp.zeros(n, jnp.int32).at[w].add(1))(where)
+        even = jnp.full(n, meta["n_b"] // n).at[jax.random.permutation(k[1], n)[:meta["n_b"] % n]].add(1)
+        return jnp.concatenate([z, even[None].astype(jnp.int32)])
+    shift, out = jax.random.randint(k[2], (blocks,), 0, n), []
+    for spread in (False, True):
+        els = [jnp.zeros(n, jnp.int32).at[(jnp.arange(c) * n // c + shift[s]) % n].set(1)
+               if spread and c else jax.random.permutation(k[s], (jnp.arange(n) < c).astype(jnp.int32))
+               for s, c in enumerate([meta["n_dn"], meta["n_up"]][:blocks])]
+        mean = (meta["g"] * sum(els) / meta["w"]) ** 2
+        scale = jnp.array([1.0, 0.5, 0.25, 0.1, 0.03, 0.0])[:, None]
+        m = jnp.minimum(jax.random.poisson(k[3], scale * mean, (6, n)), MAX_OCC).astype(jnp.int32)
+        out.append(jnp.concatenate([jnp.broadcast_to(jnp.concatenate(els), (6, blocks * n)), m], axis=1))
+    return jnp.concatenate(out)
+
+
+def inputs(system, key, count: int) -> np.ndarray:
+    """Configurations of the space for op_verify.py probe, from every kind of start in turn."""
+    import jax
+    z = np.asarray(jax.vmap(lambda k: starts(system.meta, system.n_sites, k))(jax.random.split(key, count)))
+    return z[np.arange(count), np.arange(count) % z.shape[1]].astype(np.int8)
+
+
 def sampler(system, second: bool = False):
     """Metropolis with symmetric proposals. A proposal outside the space (a negative occupation, more than MAX_OCC, a hop
     from an empty orbital) is the configuration itself. Chains start from random particle positions with Poisson numbers
@@ -352,28 +382,9 @@ def sampler(system, second: bool = False):
 
     move = phonons if blocks else bose
 
-    def start(key):
-        """Candidates for one chain, the later ones with fewer phonons."""
-        k = jax.random.split(key, 4)
-        if not blocks:
-            where = jax.random.randint(k[0], (6, meta["n_b"]), 0, n)
-            z = jax.vmap(lambda w: jnp.zeros(n, jnp.int32).at[w].add(1))(where)
-            even = jnp.full(n, meta["n_b"] // n).at[jax.random.permutation(k[1], n)[:meta["n_b"] % n]].add(1)
-            return jnp.concatenate([z, even[None].astype(jnp.int32)])
-        shift, out = jax.random.uniform(k[2], (blocks,)), []
-        for spread in (False, True):
-            els = [jnp.zeros(n, jnp.int32).at[jnp.floor((jnp.arange(c) + shift[s]) * n / c).astype(jnp.int32) % n].set(1)
-                   if spread and c else jax.random.permutation(k[s], (jnp.arange(n) < c).astype(jnp.int32))
-                   for s, c in enumerate([meta["n_dn"], meta["n_up"]][:blocks])]
-            mean = (meta["g"] * sum(els) / meta["w"]) ** 2
-            scale = jnp.array([1.0, 0.5, 0.25, 0.1, 0.03, 0.0])[:, None]
-            m = jnp.minimum(jax.random.poisson(k[3], scale * mean, (6, n)), MAX_OCC).astype(jnp.int32)
-            out.append(jnp.concatenate([jnp.broadcast_to(jnp.concatenate(els), (6, blocks * n)), m], axis=1))
-        return jnp.concatenate(out)
-
     class Moves(MetropolisRule):
         def random_state(rule, sampler, machine, parameters, state, key):
-            z = jax.vmap(start)(jax.random.split(key, sampler.n_batches))
+            z = jax.vmap(lambda k: starts(meta, n, k))(jax.random.split(key, sampler.n_batches))
             lp = jnp.real(machine.apply(parameters, z.reshape(-1, z.shape[-1]).astype(sampler.dtype))).reshape(z.shape[:2])
             first = jnp.argmax(jnp.isfinite(lp) | (jnp.arange(z.shape[1]) == z.shape[1] - 1), axis=1)
             return z[jnp.arange(len(z)), first].astype(sampler.dtype)

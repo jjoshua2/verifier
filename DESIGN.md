@@ -324,6 +324,18 @@ The check draws its own random numbers after the last sample. Energy, error bar 
 with and without it. It compares densities. It does not integrate the weight of a region, and "clear" does not prove that
 no other region exists.
 
+## Research fork (2026-12-30): phonons and bosons (`qrec_verify/bosons.py`)
+
+- **Cutoff.** The boson space is infinite. The verifier projects onto at most 127 bosons on a site (P) in the sampler and in the
+  local energy, so it measures <P psi|H|P psi> / <P psi|P psi>, an upper bound for any psi. A declared cutoff with a check
+  that psi vanishes above it is not needed. The dangerous mix is P in the sampler only: <P psi|H|psi> / <P psi|P psi> has no bound.
+- **Two codes.** The generic estimator, which checks the energies of every block, takes its matrix elements from loops over the
+  formulas for these models, not from the compiled operator. The tests compare both with an exact diagonalisation built
+  from Kronecker products.
+- **Start.** Random electrons with Poisson phonons around (g n / w)^2. psi may vanish there, for example for a product of tiles with
+  fixed electron numbers, so a chain takes the first of twelve starts where psi is finite.
+- **Open.** Weight that no chain reaches stays unseen, as for the other fermion models: there is no tempering here.
+
 ## Open: ways not closed yet
 
 - **Weight the compression maps do not reach** (v1.13 sees only what its maps reach). Continuous space: for the

@@ -167,3 +167,14 @@ def test_an_impossible_energy_is_refused():
 def test_other_hamiltonians_are_refused(change):
     with pytest.raises(ValueError):
         Hm.build(dict(I.load("Holstein/chain_6_P_f1_w1_g1"), **change))
+
+
+def test_probe_and_known_state_commands(tmp_path, capfd):
+    import op_verify
+    path = ROOT / "instances" / "Holstein" / "chain_4_P_f1_w0.5_g1.json"
+    rows, _, _, v = ED.ground(json.loads(path.read_text()), 12)
+    ED.save(tmp_path / "state.npz", rows, v)
+    assert op_verify.main(["neel-check", "--instance-file", str(path)]) == 0
+    assert op_verify.main(["probe", "--instance-file", str(path), "--state", TABLE, "--params", str(tmp_path / "state.npz"),
+                           "--seed", "3"]) == 0
+    assert '"pass": true' in capfd.readouterr().out
