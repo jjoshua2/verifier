@@ -1,0 +1,10 @@
+{
+  "base": "9c7d73c1d59fa71d780adfb0178a738c012641677712b5ca9b6714cc3ef257d1",
+  "optimized": "fc2909a824839553b603218dfa803452b459471568efcc23b55401e311685d93",
+  "seed": 97634021,
+  "paths": 4096,
+  "replays": 59,
+  "events": 814380,
+  "identical": true,
+  "decision_sha256": "e653212112d091ba276576c7f7f720c13704f5e352a04bbd248adbaf80187ae4"
+}

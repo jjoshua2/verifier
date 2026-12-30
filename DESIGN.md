@@ -91,8 +91,8 @@ NetKet Hamiltonian, the spin sampler's exchange moves, the MPO and the exact dia
 built from it. Square and Hubbard systems are unchanged bit for bit.
 
 MPS route (`mps-score`): the new spin lattices, TFIsing and t-J are built as MPOs (checked against NetKet's operators
-in `tests/test_mps.py`). Hydrogen (an MPO of the full two-electron Hamiltonian has bond dimension of order n_orb^2) and
-the impurity models (spin-dependent complex hybridisation, Kanamori terms) are refused with that reason.
+in `tests/test_mps.py`). Hydrogen in a Gaussian basis is contracted without an MPO (`mps_chem.py`, below). The impurity
+models (spin-dependent complex hybridisation, Kanamori terms) are refused with that reason.
 
 Gates of the new models (the statistics are unchanged):
 - Hamiltonian identity: every new lattice or model reproduces QMBL's exact rows (1e-8 relative, or half a unit of the
@@ -298,10 +298,37 @@ registry of checkers kept in this repository, exact arithmetic, one JSON result.
 proves cluster bounds for the Heisenberg-type models and Hubbard on the verifier's own bond lists. It has its own version
 string; the scorer's version, `score`, `mps-score`, `combine` and their outputs are unchanged.
 
+## Research fork (2026-12-29): crowded starts at the end of every electron-gas score
+
+A term that grows with the square of the local density, such as a three-electron factor without a limit, can give a tight
+cluster a larger |psi|^2 than any ordinary configuration. The chains start from uniform positions and rarely meet it, and
+the compression maps shrink too many electrons at once. The first state of Open Problems #158 (HEG2D square_114, rs 50)
+hid most of its weight that way.
+
+`qrec_verify/heg_crowding.py` runs after the measurement, on both samplers. 128 recorded samples each get one cluster of
+4 to N electrons, squeezed to 0.6, 0.4, 0.25 or 0.12 of its size. Each becomes a Metropolis chain in |psi|^2 with a step
+of its own. The number of moves is 5 % of the measurement's, at least 1,000 and at most 50 per electron (4,000 for small
+cells). "Ordinary" is the median of the recorded log|psi| and 8 robust standard deviations around it.
+
+| Verdict | Rule | Effect |
+|---|---|---|
+| clear | clusters dissolve, or stay at a log\|psi\| below the ordinary range | gate `crowded_starts` passes |
+| borderline | a chain stays crowded at an ordinary log\|psi\| after four times the moves | warning |
+| hidden weight | a chain is above the ordinary range in the second half of its moves | gate fails, the score is not qualified, the pair fails |
+| not run | skipped with `--no-heg-crowding`, fewer than three electrons, or an error in the check itself | warning |
+
+Why an ordinary log|psi| is only a warning: k electrons in a cluster squeezed to a fraction f have about
+dim (k - 1) ln(1/f) less room, so at equal density the region holds next to no weight.
+
+The check draws its own random numbers after the last sample. Energy, error bar and the other gates are the same bit for bit
+with and without it. It compares densities. It does not integrate the weight of a region, and "clear" does not prove that
+no other region exists.
+
 ## Open: ways not closed yet
 
-- **Weight the compression maps do not reach** (v1.13 sees only what its maps reach). Continuous space: a cluster
-  of three electrons away from the others, or a region behind a barrier; a general check is tempering in
+- **Weight the compression maps do not reach** (v1.13 sees only what its maps reach). Continuous space: for the
+  electron gas the research fork starts chains in crowded configurations at the end of every score (above). A region
+  that no squeezed cluster leads to stays open, and so do hydrogen and quantum dots; a general check is tempering in
   \|psi\|^(2 beta), whose chains at beta near 0 cover the whole cell. Lattices: weight in configurations the moves
   rarely connect (fermions and t-J have no tempering in the first measurement); the compression gate's Markov test
   with bijections of the lattice (random site swaps, translations, a global spin flip).
@@ -355,6 +382,20 @@ States that conserve particle number or S^z are contracted by blocks (`qrec_veri
 charges are read from the exact zeros of the tensors and of the verifier's own MPO, never from a label in the
 file, so only products with an exact zero are left out. A state without charges takes the dense route. The size
 gate judges the route that is taken. `tests/test_mps_blocks.py` compares both routes.
+
+### Hydrogen in a Gaussian basis
+
+An MPO of the full two-electron Hamiltonian has a bond dimension of order n_orb^2, so `mps_chem.py` sums
+`<psi|H|psi>` by parts instead: the chain is cut in the middle, and the terms with 4, 3, 2, 1 and 0 operators left of
+the cut are contracted from the reduced matrices of c, c c and c+ c and of the sums of three operators that end on one
+operator across the cut. The cost is about 5 n^3 chi^3 / 3 operations before the particle numbers divide it, the memory
+n^2 chi^2 / 2. Checks: `tests/test_mps.py` compares it with the sum over all orbital quadruples on random states, at
+every cut, and with NetKet's operator; on the scorecard, a second cut and perfect samples with NetKet's local energies.
+
+A state may bring its own orbitals (`chem.attach_orbitals`), m <= 128 orthonormal combinations of the basis functions.
+With P the projector on Fock states of these orbitals, psi = P psi and <psi|H|psi> = <psi|P H P|psi>, and P H P is the
+same Hamiltonian with the integrals over the m orbitals: the energy is exact for the instance's full basis. That is
+what opens the instances above 128 orbitals.
 
 ## Decision
 

@@ -76,7 +76,69 @@ def molecule(inst: dict):
 
 
 def n_orbitals(inst: dict) -> int:
+    """Orbitals of one configuration: the basis set's, or those of the state's own orbital set (attach_orbitals)."""
+    if inst.get(FRAME_KEY) is not None:
+        return len(inst[FRAME_KEY]["C"][0])
     return int(molecule(inst).nao)
+
+
+# ------------------------------------------------------------------ a state's own orbitals
+
+FRAME_KEY = "state_orbitals"  # of the instance dict, for the length of one score
+FRAME_TOL = 1e-6             # largest |C^T S C - 1| of the orbitals as submitted
+FRAME_NORM = 1e3             # largest singular value of C: rounding of the integrals grows with its fourth power
+
+
+def orthonormal_orbitals(C, S: np.ndarray) -> np.ndarray:
+    """The orbitals a state is written in: C (n_ao, m), columns = coefficients of pyscf's atomic orbitals, m <= n_ao.
+    They must be orthonormal to FRAME_TOL; the verifier removes the rest, C (C^T S C)^-1/2 (the nearest orthonormal
+    set in the same span). A state in m orthonormal orbitals of the basis, all others empty, is a state of the
+    instance's own Hilbert space, so its energy with the Hamiltonian projected onto them is <psi|H|psi> exactly and an
+    upper bound."""
+    C = np.asarray(C)
+    if C.ndim != 2 or C.shape[0] != S.shape[0] or not 1 <= C.shape[1] <= C.shape[0]:
+        raise ValueError(f"orbitals of shape {C.shape}; expected ({S.shape[0]}, m) with m <= {S.shape[0]}: the "
+                         "coefficients of the basis set's atomic orbitals, one orbital per column")
+    if C.dtype.kind != "f" or not np.all(np.isfinite(C)):
+        raise ValueError("orbitals must be finite real numbers")
+    C = C.astype(np.float64)
+    size = float(np.linalg.norm(C, 2))
+    if size > FRAME_NORM:
+        raise ValueError(f"the orbitals use nearly dependent combinations of the basis (largest singular value of the "
+                         f"coefficients {size:.1e} > {FRAME_NORM:.0e}): leave those out")
+    for _ in range(3):
+        M = C.T @ S @ C
+        dev = float(np.abs(M - np.eye(C.shape[1])).max())
+        if dev > FRAME_TOL:
+            raise ValueError(f"the orbitals are not orthonormal: largest deviation of C^T S C from 1 is {dev:.1e} "
+                             f"(limit {FRAME_TOL:.0e})")
+        C = C @ loewdin(0.5 * (M + M.T))
+    return C
+
+
+def load_orbitals(path: str) -> np.ndarray:
+    """The array `orbitals` (n_ao, m) of an .npz file."""
+    with np.load(path, allow_pickle=False) as z:
+        if "orbitals" not in z:
+            raise ValueError(f"{path}: no array 'orbitals'")
+        return np.asarray(z["orbitals"])
+
+
+def attach_orbitals(inst: dict, C) -> dict:
+    """A copy of the instance whose configurations are over the state's own orbitals C (orthonormal_orbitals)."""
+    if not is_chem(inst):
+        raise ValueError(f"{inst.get('instance_id')}: only hydrogen in a Gaussian basis takes a state's own orbitals")
+    C = orthonormal_orbitals(C, molecule(inst).intor("int1e_ovlp"))
+    if C.shape[1] > MAX_ORBITALS:
+        raise ValueError(f"{C.shape[1]} orbitals; a state's own orbitals can be at most {MAX_ORBITALS}")
+    return dict(inst, **{FRAME_KEY: {"C": C.tolist()}})
+
+
+def orbitals(inst: dict, mol) -> np.ndarray:
+    """The orthonormal orbitals of the configurations (columns): the state's own ones, else the Loewdin orbitals."""
+    if inst.get(FRAME_KEY) is not None:
+        return np.asarray(inst[FRAME_KEY]["C"], dtype=np.float64)
+    return loewdin(mol.intor("int1e_ovlp"))
 
 
 def loewdin(S: np.ndarray) -> np.ndarray:
@@ -90,11 +152,11 @@ def integrals(inst: dict, max_orbitals: int = MAX_ORBITALS) -> dict:
     """E_nuc, h (n, n) and the chemists' (pq|rs) (n, n, n, n) in the Loewdin orbitals."""
     from pyscf import ao2mo
     mol = molecule(inst)
-    n = int(mol.nao)
+    n = n_orbitals(inst)
     if n > max_orbitals:
         raise ValueError(f"{inst['instance_id']}: {n} orbitals; the verifier builds at most {max_orbitals} "
                          f"(the two-electron integrals alone are {8 * n ** 4 / 1e9:.1f} GB)")
-    X = loewdin(mol.intor("int1e_ovlp"))
+    X = orbitals(inst, mol)
     h = X.T @ (mol.intor("int1e_kin") + mol.intor("int1e_nuc")) @ X
     eri = ao2mo.restore(1, ao2mo.kernel(mol, X, compact=True), n)
     # exact index symmetry (h_pq = h_qp, the 8-fold symmetry of real (pq|rs)): NetKet's sparse operator builder
@@ -104,7 +166,7 @@ def integrals(inst: dict, max_orbitals: int = MAX_ORBITALS) -> dict:
            + eri.transpose(2, 3, 0, 1) + eri.transpose(3, 2, 0, 1) + eri.transpose(2, 3, 1, 0)
            + eri.transpose(3, 2, 1, 0)) / 8.0
     return {"e_nuc": float(mol.energy_nuc()), "h": h, "eri": eri, "n_orb": n, "X": X, "mol": mol,
-            "ao_labels": mol.ao_labels()}
+            "ao_labels": mol.ao_labels() if inst.get(FRAME_KEY) is None else [f"orbital {k}" for k in range(n)]}
 
 
 def hilbert(n_orb: int, n_up: int, n_dn: int):
@@ -119,6 +181,19 @@ def operator(mol, X: np.ndarray, cutoff: float = CUTOFF):
     (`integrals`, pyscf's FCI on them) and with pyscf's FCI in canonical orbitals."""
     from netket.experimental.operator import ParticleNumberAndSpinConservingFermioperator2nd as PNS
     return PNS.from_pyscf_molecule(mol, X, cutoff=cutoff)
+
+
+def operator_from_integrals(ints: dict, n_up: int, n_dn: int, cutoff: float = CUTOFF):
+    """The same NetKet operator from pyscf's transformed integrals (`integrals`), for orbitals that are fewer than the
+    basis functions: `from_pyscf_molecule` would hold the full n_ao^4 array and takes the number of orbitals from
+    the molecule. The tests compare the two on a basis both can build."""
+    import sparse
+    from netket.experimental.operator import ParticleNumberAndSpinConservingFermioperator2nd as PNS
+    h, v = ints["h"], ints["eri"].transpose(0, 2, 3, 1)                    # (pq|rs) c+_p c+_r c_s c_q
+    h = sparse.COO.from_numpy(np.where(np.abs(h) > cutoff, h, 0.0))
+    v = 0.5 * sparse.COO.from_numpy(np.where(np.abs(v) > cutoff, v, 0.0))
+    return PNS._from_sparse_arrays_normal_order_all_sectors(hilbert(ints["n_orb"], n_up, n_dn), [ints["e_nuc"], h, v],
+                                                            cutoff=cutoff)
 
 
 def build(inst: dict):
@@ -138,7 +213,8 @@ def build(inst: dict):
     else:
         ints = integrals(inst)
         hi = hilbert(n, p["n_up"], p["n_dn"])
-        H = operator(ints["mol"], ints["X"])
+        H = (operator(ints["mol"], ints["X"]) if inst.get(FRAME_KEY) is None
+             else operator_from_integrals(ints, p["n_up"], p["n_dn"]))
         if H.hilbert != hi:
             raise RuntimeError("NetKet's molecular Hilbert space differs from the verifier's")
     # hops for the sampler: every pair of orbitals (v1.10; v1.9 took the pairs with |h_ab| > 1e-6, which leaves the

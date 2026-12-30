@@ -182,12 +182,15 @@ def test_forecast_does_not_extrapolate_guide_to_production(tmp_path):
     watch.begin(SimpleNamespace(sampler=SimpleNamespace(n_chains=64), sampler_state=None),
                 41,4096+G.EXTRA,3600,65536,lambda _: None)
     watch.data["guided_burn"] = dict(sweeps=4, ordinary_extra=0)
-    watch.burn(4, 4, 4., 4.)
+    watch.burn(4, 4, 4., 24.)
+    cold = watch.data["burn"][-1]
+    assert cold["cold_guide_finish_s"] == 24. + (4096 - 4)
+    assert not cold["infeasible"] and not watch.durations
     watch.data["guided_burn"]["sweeps"] = 68
-    watch.burn(68,64,32.,36.)
+    watch.burn(68,64,32.,56.)
     warm = watch.data["burn"][-1]
     assert "sampling_finish_s" not in warm
-    assert warm["guide_finish_s"] == 36 + (4096-68)/2
+    assert warm["guide_finish_s"] == 56 + (4096-68)/2
     watch.data["guided_burn"].update(sweeps=4096, ordinary_extra=G.EXTRA)
     watch.burn(4096+G.EXTRA, G.EXTRA, 70., 2300.)
     done = watch.data["burn"][-1]
@@ -229,3 +232,26 @@ def test_square196_last_column_and_reused_scratch(engine):
     np.testing.assert_array_equal(meta[:, :2], ref[:, :2])
     np.testing.assert_allclose(meta[:, 0], determ(f, actual)-determ(f, x), atol=1e-10)
     assert np.min(meta[:, 1]) > 0
+
+
+def test_square196_accepts_entire_path_then_reuses_history(engine):
+    # Every pair has opposite spins. Both members have identical couplings
+    # to other pairs and to their partner, so an exchange only permutes
+    # the determinant rows and columns. All 196 moves must be accepted.
+    rng = np.random.default_rng(9326091)
+    a = rng.normal(scale=.01, size=(98, 98))
+    f = np.repeat(np.repeat(a + a.T + np.eye(98), 2, axis=0), 2, axis=1)
+    np.fill_diagonal(f, 0.)
+    edges = np.arange(196).reshape(-1, 2)
+    pairs = rng.choice([-1, 1], size=(3, 98))
+    x = np.stack([pairs, -pairs], axis=-1).reshape(3, 196)
+    seeds = rng.bit_generator.random_raw(3)
+    args = (engine, edges, f, np.vstack([x, x[::-1]]), np.ones(6), np.r_[seeds, seeds[::-1]])
+    y, stats = G.propose(*args)
+    dense, ref = G.propose(*args, 1)
+    np.testing.assert_array_equal(y, dense)
+    np.testing.assert_array_equal(y, y[::-1])
+    np.testing.assert_array_equal(stats, stats[::-1])
+    np.testing.assert_array_equal(stats[:, :2], ref[:, :2])
+    assert np.all(stats[:, 1] == 196)
+    assert not stats[:, 3:5].any()  # no rebuild or replay to mask a bad update

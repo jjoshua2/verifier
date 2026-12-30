@@ -3,7 +3,7 @@
 Part A (numpy, h5py): the file format, its validation, the sector gate, the cost estimate.
 Part B (--netket): the verifier's MPO against NetKet's Hamiltonian on random MPS in the instance's
   sector (dense state vector over the sector, NetKet sparse matrix), several site orders, an
-  antiperiodic axis, t', V1, V2, open axes; <H^2>; the sampling cross-check.
+  antiperiodic axis, t', V1, V2, open axes; <H^2>; the sampling cross-check; hydrogen in a Gaussian basis.
 Part C (--tenpy): DMRG ground states with TeNPy on solved 4x4 instances, written with
   adapters/mps_tenpy.py, against QMBL's exact energy, TeNPy's own energy and the dense NetKet
   evaluation; a snake order; an antiperiodic axis with t' and V1 (against NetKet's ED); a wrong site
@@ -146,6 +146,56 @@ def test_cost_estimate():
         print(f"  Hubbard 8x8 cylinder, chi {chi}: D {c['mpo_D_max']}, <H> {c['tflop_energy']:.3g} Tflop, "
               f"{c['gb_energy']:.3g} GB; <H^2> {c['tflop_variance']:.3g} Tflop, {c['gb_variance']:.3g} GB; "
               f"dense file {c['gb_mps']:.3g} GB")
+
+
+def test_hydrogen_energy_bruteforce():
+    """mps_chem.energy (every part of the two-electron sum, every cut) against the sum over all orbital quadruples with
+    explicit Jordan-Wigner matrices, on random charged MPS and random integrals (no integral symmetry beyond the
+    real 8-fold one, no symmetry between the halves); real and complex; states with mixed charges are refused."""
+    import itertools
+    import scipy.sparse as sp
+    from qrec_verify import mps_chem as MC
+    rng = np.random.default_rng(5)
+    F = MPS.local_ops("electron")["F"]
+    worst = 0.0
+    for n, target, cplx in ((4, (2, 1), False), (4, (2, 2), True), (5, (2, 3), True), (5, (3, 2), False)):
+        h = rng.normal(size=(n, n))
+        h = h + h.T
+        g = rng.normal(size=(n,) * 4)
+        g = g + g.transpose(1, 0, 2, 3)
+        g = g + g.transpose(0, 1, 3, 2)
+        g = g + g.transpose(2, 3, 0, 1)
+        ts = random_sector_mps(n, "electron", target, 2, rng, complex if cplx else float)
+        psi = np.ones((1, 1))
+        for A in ts:
+            psi = np.tensordot(psi, A, axes=(1, 0)).reshape(-1, A.shape[2])
+        psi = psi[:, 0]
+        ops = []                                         # c_(k,up), c_(k,dn) on the chain's Fock space
+        for k in range(n):
+            for s in range(2):
+                o = sp.identity(1)
+                for j in range(n):
+                    o = sp.kron(o, F if j < k else MC.C[s] if j == k else np.eye(4), format="csr")
+                ops.append(o)
+        one = [o @ psi for o in ops]
+        two = {(a, b): ops[a] @ one[b] for a in range(2 * n) for b in range(2 * n)}
+        e = sum(h[p, q] * np.vdot(one[2 * p + s], one[2 * q + s]) for p in range(n) for q in range(n) for s in range(2))
+        for p, q, r, s in itertools.product(range(n), repeat=4):
+            for x, y in itertools.product(range(2), repeat=2):
+                e += 0.5 * g[p, q, r, s] * np.vdot(two[2 * r + y, 2 * p + x], two[2 * s + y, 2 * q + x])
+        e = e / np.vdot(psi, psi)
+        for cut in range(n + 1):
+            worst = max(worst, abs(MC.energy(ts, h, g, 0.0, target, cut=cut)["value"] - e))
+        bad = [t.copy() for t in ts]
+        bad[1] = rng.normal(size=bad[1].shape)
+        for wrong, tgt in ((bad, target), (ts, (target[1] + 1, target[0]))):
+            try:
+                MC.energy(wrong, h, g, 0.0, tgt)
+            except ValueError:
+                continue
+            raise AssertionError("a state outside the sector was scored")
+    assert worst < 1e-11, worst
+    print(f"  hydrogen energy at every cut vs all orbital quadruples: {worst:.1e}")
 
 
 def test_combine_deterministic():
@@ -303,6 +353,90 @@ def nk_sampling_check_random():
 
 
 # ------------------------------------------------------------------ part C (TeNPy)
+
+def nk_hydrogen():
+    """MPS files for hydrogen (qrec_verify/mps_chem.py; needs pyscf). On a 4-atom cc-pVDZ chain (20 orbitals): random MPS
+    in 5 orbitals of their own (a random orthonormal set) and in the 4 Loewdin orbitals of STO-6G score the energy of
+    NetKet's operator in the sector; the two ways of building that operator agree; pyscf's FCI in the state's orbitals
+    lies above FCI in the whole basis; the scorecard passes with a stated energy and fails with a wrong one; orbitals that
+    are not orthonormal, nearly dependent or of the wrong size are refused. Above 128 orbitals: a determinant written as
+    an MPS in RHF orbitals of H10 cc-pVTZ (140) scores pyscf's RHF energy."""
+    try:
+        from pyscf import scf
+    except ImportError:
+        print("  SKIP: pyscf is not installed (requirements-chem.txt)")
+        return
+    from qrec_verify import chem, hamiltonians as Hm, probe
+    rng = np.random.default_rng(11)
+    quiet = lambda *_: None                                                                # noqa: E731
+    inst = json.loads(json.dumps(I.load("Hchain/chain_10_O_R1.8_sto6g")))
+    inst.update(instance_id="test/H4", n_sites=4, rows=[])
+    inst["params"].update(N_up=2, N_dn=2)
+    big = json.loads(json.dumps(inst))
+    big["params"]["basis"] = "cc-pVDZ"
+    S = chem.molecule(big).intor("int1e_ovlp")
+    X = chem.loewdin(S)
+    C = X @ np.linalg.qr(rng.normal(size=(20, 5)))[0]
+    # the operator from transformed integrals is from_pyscf_molecule's
+    a = Hm.build(big).hamiltonian
+    ints = chem.integrals(big)
+    b = chem.operator_from_integrals(ints, 2, 2)
+    x = np.asarray(a.hilbert.random_state(__import__("jax").random.PRNGKey(0), 4))
+    for v in x:
+        got = []
+        for H in (a, b):
+            xp, m = H.get_conn_padded(v[None])
+            d = {}
+            for y, w in zip(np.asarray(xp)[0].astype(int), np.asarray(m)[0]):
+                d[y.tobytes()] = d.get(y.tobytes(), 0.0) + float(w)
+            got.append(d)
+        dev = max(abs(got[0].get(k, 0.0) - got[1].get(k, 0.0)) for k in set(got[0]) | set(got[1]))
+        assert dev < 1e-10, dev
+    for label, ins, orb in (("5 orbitals of their own", big, C), ("Loewdin orbitals", inst, None)):
+        n = 4 if orb is None else 5
+        order = rng.permutation(n)
+        ts = random_sector_mps(n, "electron", (2, 2), 3, rng)
+        framed = ins if orb is None else chem.attach_orbitals(ins, orb)
+        system = Hm.build(framed)
+        nmap = MPS.NetKetMap(system, order, "electron")
+        xs = np.asarray(system.hilbert.all_states())
+        idx, sg = nmap.to_chain(xs)
+        psi = MPS.amplitudes(ts, idx) * sg
+        e = float(psi @ (system.hamiltonian.to_sparse() @ psi) / (psi @ psi))
+        path = write_mps(str(OUT / "h4.h5"), ts, order, "electron", energy=e, instance_id="test/H4", orbitals=orb)
+        card = MPS.evaluate(ins, path, seed=3, n_samples=256, log=quiet)
+        assert card["qualified"] and card["status"] == "pass" and abs(card["energy_total"] - e) < 1e-10, card
+        out = {"checks": []}
+        probe._mps(ins, path, out)
+        assert out["checks"][0]["pass"] and out["n_orbitals"] == n and "Gaussian" in out["route"], out
+        path = write_mps(str(OUT / "h4.h5"), ts, order, "electron", energy=e + 1e-4, orbitals=orb)
+        assert not MPS.evaluate(ins, path, seed=3, n_samples=0, log=quiet)["qualified"]
+        print(f"  random MPS in {label}: {card['energy_total']:.10f}, NetKet {e:.10f}, sampling z {card['sampling']['z']:+.2f}")
+    f5 = chem.fci_energy(chem.attach_orbitals(big, C))["fci_loewdin"]
+    f20 = chem.fci_energy(big)["fci_loewdin"]
+    assert f20 < f5, (f20, f5)
+    for wrong in (C * 1.001, C[:, [0, 0, 1]], C[:10], C + np.nan):
+        try:
+            chem.attach_orbitals(big, wrong)
+        except ValueError:
+            continue
+        raise AssertionError("wrong orbitals were accepted")
+    # above 128 orbitals
+    inst = I.load("Hchain/chain_10_O_R1.8_ccpvtz")
+    mol = chem.molecule(inst)
+    mf = scf.RHF(mol).run(conv_tol=1e-11)
+    n = 12
+    ts = []
+    for k in range(n):
+        A = np.zeros((1, 4, 1))
+        A[0, 3 if k < 5 else 0, 0] = 1.0
+        ts.append(A)
+    path = write_mps(str(OUT / "h10.h5"), ts, range(n), "electron", energy=mf.e_tot, orbitals=mf.mo_coeff[:, :n])
+    card = MPS.evaluate(inst, path, seed=1, n_samples=16, log=quiet)
+    assert card["qualified"] and abs(card["energy_total"] - mf.e_tot) < 1e-8, card
+    print(f"  RHF determinant of {inst['instance_id']} ({mol.nao} basis functions) as an MPS: {card['energy_total']:.9f}, "
+          f"pyscf {mf.e_tot:.9f}")
+
 
 def chain_terms(inst, order):
     basis, onsite, pairs = MPS.hamiltonian_terms(inst)
@@ -564,7 +698,7 @@ def bench():
     note("bench", rows)
 
 
-NETKET = [nk_mpo_vs_netket_random, nk_mpo_lattices, nk_sampling_check_random]
+NETKET = [nk_mpo_vs_netket_random, nk_mpo_lattices, nk_sampling_check_random, nk_hydrogen]
 TENPY = [tp_j1j2_snake, tp_hubbard, tp_hubbard_antiperiodic]
 ITENSOR = [it_j1j2, it_hubbard, it_hubbard_antiperiodic]
 

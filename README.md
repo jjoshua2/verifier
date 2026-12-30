@@ -155,12 +155,16 @@ spin-up ones (NetKet's `SpinOrbitalFermions(n_orb, s=1/2, n_fermions_per_spin=(N
 convention, as for Hubbard). A state written in another orbital basis (canonical RHF orbitals, natural orbitals) must
 be rotated to these first; `op_verify.py neel-check` scores one Slater determinant of Loewdin orbitals, and
 `op_verify.py ed-gate --small hchain:N:R:BASIS` scores your state's family on a small chain against exact
-diagonalisation. MPS files of these models are refused with the reason.
+diagonalisation. MPS files of these models are scored exactly ("Submitting an MPS").
 
 Above 128 orbitals (v1.10; `qrec_verify/chem_large.py`) the verifier stores the two-electron integrals as Cholesky
-vectors and scores Slater determinants: `--state det:state.npz` with `phi_dn` (n_orb x N_dn) and `phi_up`
+vectors and scores Slater determinants of all its orbitals: `--state det:state.npz` with `phi_dn` (n_orb x N_dn) and `phi_up`
 (n_orb x N_up), real, in the Loewdin orbitals above; the local energy is the verifier's own determinant kernel. Other
-states are not scored there (each sample would need psi on about 10^6 connected configurations). Refused with the
+states of all orbitals are not scored there (each sample would need psi on about 10^6 connected configurations). A state
+that lives in at most 128 orthonormal orbitals of the basis, all others empty, is scored like one of a small basis: as an
+MPS file with a dataset `orbitals`, or sampled with `--orbitals FILE.npz` (array `orbitals`, n_ao x m, in pyscf's
+atomic orbitals; configurations are then over these m orbitals). It is a state of the whole basis, so its energy is an
+upper bound for the instance. Refused with the
 reason: bases whose Cholesky vectors would exceed 64 GB (above 850 orbitals) and bases whose overlap matrix is
 nearly singular (smallest eigenvalue below 1e-10: no well-defined Loewdin orbitals).
 
@@ -189,6 +193,13 @@ From ITensors.jl:
 include("adapters/mps_itensor.jl")
 E = inner(psi', H, psi) / inner(psi, psi)
 write_qmbl_mps("state.h5", psi, site_order; energy = E, instance_id = "Hubbard/square_16_P_4_8")
+```
+
+From block2, hydrogen in a Gaussian basis (SU(2) or SZ symmetry; `orbitals` as in `MPS_FORMAT.md`):
+
+```python
+from adapters.mps_block2 import write_block2
+write_block2("state.h5", driver, ket, orbitals=C, energy=E, instance_id="Hchain/chain_10_O_R1.8_ccpvtz")
 ```
 
 From any code that can dump its tensors as arrays:
@@ -237,7 +248,8 @@ By model and lattice (v1.10; `DESIGN.md` has the checks behind each):
 - t-J (with the n n / 4 term): square (L x L and the tilted tori), rectangular, ladders (periodic or antiperiodic),
   the 24-site honeycomb flake.
 - Hydrogen chains and sheets in a Gaussian basis (STO-nG, cc-pVXZ, aug-cc-pVXZ): any state up to 128 orbitals;
-  Slater determinants up to 850 orbitals (v1.10) (`requirements-chem.txt`).
+  Slater determinants up to 850 orbitals (v1.10) (`requirements-chem.txt`); matrix product states and sampled states in
+  at most 128 orbitals of their own out of a basis of any size.
 - Hydrogen chains and sheets in continuous space (`basis: none`, v1.10), open boundary; 4096 Markov chains on a GPU, 512 on CPU
   (a 2^20-sample score of the largest chains takes hours on CPU).
   Known limit (v1.10.1): on long chains the sampler's log|psi| decorrelates slowly, so the R-hat gate on log|psi|
@@ -247,9 +259,8 @@ By model and lattice (v1.10; `DESIGN.md` has the checks behind each):
 - Anderson impurity models: VarBench's single-band and three-band models, with spin-orbit coupling since v1.10.
 - The electron gas (since v1.8): 2D and 3D cells.
 
-Not covered: periodic hydrogen cells in continuous space; states other than Slater determinants above 128 orbitals,
-Gaussian bases above 850 orbitals or with a nearly singular overlap; MPS files for hydrogen and impurity
-models.
+Not covered: periodic hydrogen cells in continuous space; states that occupy more than 128 orbitals, other than Slater
+determinants (up to 850 orbitals, overlap not nearly singular).
 
 ## Environment
 
