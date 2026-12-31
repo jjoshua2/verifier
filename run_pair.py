@@ -151,7 +151,7 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     seeds = a.seeds or (old_plan or {}).get("seeds") or random.SystemRandom().sample(range(2**32), 2)
     if seeds[0] == seeds[1] or not all(0 <= s < 2**32 for s in seeds):
         p.error("expected two different seeds from 0 to 4294967295")
-    if upstream and (inst["model"] == "QDot2D" or inst["model"] in R.I.BOSON_MODELS | R.I.ATOM_MODELS):
+    if upstream and (inst["model"] == "QDot2D" or inst["model"] in R.I.BOSON_MODELS | R.I.ATOM_MODELS | R.I.SOLID_MODELS):
         p.error(f"the pinned upstream release lacks {inst['model']}. Use research mode")
     if a.no_mps_variance and (upstream or not a.mps or inst["model"] != "Impurity"):
         p.error("--no-mps-variance requires a research impurity MPS pair")

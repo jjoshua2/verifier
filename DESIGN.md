@@ -353,6 +353,19 @@ no other region exists.
   down to 1e-8 bohr.
 - **Open.** Weight in a region of space no map leads to, away from nuclei and from other electrons, stays unseen.
 
+## Research fork (2026-12-30): hydrogen solids (`qrec_verify/solids.py`)
+
+- **Shared code.** `Solid` is an electron-gas cell with protons. `continuum.collect` asks the cell for its Coulomb energy and its
+  finite-difference step, and the electron gas's own results stay bit for bit the same (compared on a 2D and a 3D cell).
+- **Neutral cell.** Electrons, protons and the attraction each carry a background term. The three cancel, so no background enters.
+- **Closed form.** A determinant of plain plane waves has uniform density and does not see the protons, so its energy is the
+  electron gas's Hartree-Fock energy plus the proton lattice's. Mixed plane waves test the attraction through the Slater rules.
+- **Floor.** Charges spread over spheres of radius a have a positive total energy with their self energies. Spreading lowers equal
+  charges' repulsion and changes electron and proton only within 2 a, where the remaining attraction has a lowest Neumann
+  level e(a) in a ball. So E >= N (e(a) - 1 / a), with the balls apart.
+- **Anchors on a torus.** The maps that pull an electron to a proton use its nearest image and only shrink, so they stay one to one.
+- **Open.** Weight that no map or crowded start leads to stays unseen, as for the electron gas.
+
 ## Open: ways not closed yet
 
 - **Weight the compression maps do not reach** (v1.13 sees only what its maps reach). Continuous space: for the

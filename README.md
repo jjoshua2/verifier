@@ -136,6 +136,7 @@ Every lattice state sees `x` as above: `int8` of shape `(n_conf, n_dof)`. What a
 | Holstein, HubbardHolstein (research fork) | chain, boundary P, A or O | position on the chain | 2N spinless, 3N with spin | electrons (down, then up), then phonon numbers up to 127 (`qrec_verify/bosons.py`) |
 | BoseHubbard (research fork) | chain, square L x L | `x * L + y` | N | boson numbers |
 | Atom, Molecule (all electrons, basis none; research fork) | open space | the instance's geometry, spin-up electrons first | 3N | x, y, z of each electron in bohr (`qrec_verify/atoms.py`) |
+| Solid (hydrogen, basis none; research fork) | the instance's periodic cell, Gamma point | the instance's geometry, spin-up electrons first | 3N | x, y, z of each electron in bohr (`qrec_verify/solids.py`) |
 | Hchain, Hsheet (Gaussian basis) | open chain, square sheet | Loewdin orbitals in pyscf's AO order (below) | 2 n_orb | occupations as Hubbard |
 | Impurity | VarBench's models | per block: the impurity orbitals, then the bath orbitals (`qrec_verify/impurity.py`) | 2 n_orb | occupations as Hubbard; with spin-orbit coupling only the total N is fixed (v1.10) |
 
@@ -262,7 +263,7 @@ By model and lattice (v1.10; `DESIGN.md` has the checks behind each):
 - Anderson impurity models: VarBench's single-band and three-band models, with spin-orbit coupling since v1.10.
 - The electron gas (since v1.8): 2D and 3D cells.
 
-Not covered: periodic hydrogen cells in continuous space; states that occupy more than 128 orbitals, other than Slater
+Not covered: periodic hydrogen chains and sheets in continuous space; states that occupy more than 128 orbitals, other than Slater
 determinants (up to 850 orbitals, overlap not nearly singular).
 
 ## Environment
