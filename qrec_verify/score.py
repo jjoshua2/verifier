@@ -47,6 +47,8 @@ from .rowbatch import RowBatch
 SPIN = dict(n_chains=256, n_replicas=16, n_burn=4096, min_samples=65536, block=16)
 FERMION = dict(n_chains=64, n_burn=256, min_samples=131072, block=32, p_exchange=0.25,
                p_move=0.25)                       # p_move: total-N spaces only (v1.10, particle_move_rule)
+BASIS = dict(p_two=0.5, sweeps=8)                  # atoms and molecules in a Gaussian basis: proposals that move two electrons, and
+                                                   # sweeps per sample, since most proposals from a dominant determinant fail
 SECOND = dict(spin_chains=1024, fermion_chains=128, p_exchange=0.5, hop_d_max=2)   # (v1.12) the second sampler
 OWN_CHUNK = 8192                                   # (v1.12) configurations per compiled call of own_local_energy_fn
 SIGMA_FLOOR = {"spin": 1e-5, "fermion": 3e-5}      # per site, QMBL's per-site units
@@ -179,13 +181,56 @@ def particle_move_rule(system):
     return ParticleMoveRule()
 
 
+def two_moves_rule(system, near: bool = False):
+    """(research) Two electrons move in one proposal, for atoms and molecules in a Gaussian basis. In symmetric orbitals (Hartree-Fock,
+    natural) the state between two hops often has amplitude zero, as 2s 3p between 2s^2 and 2p 3p, and single hops never pass it.
+    Each move takes a random electron to a random empty orbital of its spin, or with near=True by d orbitals in the order of the
+    instance, probability in proportion to 1 / d around a ring, and nowhere if that one is full. One move is symmetric, so two are."""
+    import jax
+    import jax.numpy as jnp
+    from netket.sampler.rules import MetropolisRule
+
+    up, dn = _site_orbitals(system)
+    n = system.n_sites
+    ring = np.concatenate([dn, up])                                     # spin block and orbital -> column
+    place = np.empty(2 * n, np.int32)
+    place[ring] = np.arange(2 * n)
+    d = np.arange(1, n)
+    law = np.log(1.0 / np.minimum(d, n - d))
+
+    class TwoMovesRule(MetropolisRule):
+        def transition(rule, sampler, machine, parameters, state, key, sigma):
+            r = jnp.arange(sigma.shape[0])
+            col, pos = jnp.asarray(ring), jnp.asarray(place)
+
+            def move(s, key):
+                k1, k2 = jax.random.split(key)
+                occ = s > 0.5
+                i = jnp.argmax(jnp.where(occ, jax.random.uniform(k1, s.shape), -1.0), axis=1)
+                block = pos[i] // n
+                if near:
+                    step = 1 + jax.random.categorical(k2, jnp.asarray(law), shape=i.shape)
+                    j = col[block * n + (pos[i] % n + step) % n]
+                    j = jnp.where(occ[r, j], i, j)
+                else:
+                    free = ~occ & (pos[None] // n == block[:, None])
+                    j = jnp.argmax(jnp.where(free, jax.random.uniform(k2, s.shape), -1.0), axis=1)
+                    j = jnp.where(free[r, j], j, i)                      # a full spin block: stay
+                a, b = s[r, i], s[r, j]
+                return s.at[r, i].set(b).at[r, j].set(a)
+            k1, k2 = jax.random.split(key)
+            return move(move(sigma, k1), k2), None
+
+    return TwoMovesRule()
+
+
 def total_n_only(hilbert) -> bool:
     """(v1.10) A spin-1/2 fermion space constrained by the total N and not per spin."""
     return (getattr(hilbert, "n_fermions_per_spin", None) is None or
             all(x is None for x in hilbert.n_fermions_per_spin)) and getattr(hilbert, "n_fermions", None) is not None
 
 
-def fermion_sampler(system, n_chains: int | None = None, p_exchange: float | None = None, d_max: int = 1):
+def fermion_sampler(system, n_chains: int | None = None, p_exchange: float | None = None, d_max: int = 1, pairs: str | None = None):
     """Hops along the graph and exchanges of two sites' occupations (FERMION["p_exchange"]); on a total-N space
     (v1.10, `total_n_only`) also moves of one electron between any two spin-orbitals (FERMION["p_move"])."""
     import netket as nk
@@ -195,9 +240,18 @@ def fermion_sampler(system, n_chains: int | None = None, p_exchange: float | Non
     if total_n_only(system.hilbert):
         q = FERMION["p_move"]
         rules, probs = rules + [particle_move_rule(system)], [x * (1.0 - q) for x in probs] + [q]
+    if pairs:                                                           # atoms and molecules in a basis: "any" or "near"
+        q = BASIS["p_two"]
+        rules, probs = rules + [two_moves_rule(system, pairs == "near")], [x * (1.0 - q) for x in probs] + [q]
     rule = nk.sampler.rules.MultipleRules(rules, probs)
     return nk.sampler.MetropolisSampler(system.hilbert, rule, n_chains=n_chains or FERMION["n_chains"],
-                                        sweep_size=system.n_sites)
+                                        sweep_size=system.n_sites * (BASIS["sweeps"] if pairs else 1))
+
+
+def in_a_basis(inst: dict) -> bool:
+    """Atoms and molecules in a Gaussian basis. Hydrogen chains and sheets keep QMBL's sampler."""
+    from . import chem
+    return inst["model"] in ("Atom", "Molecule") and chem.is_chem(inst)
 
 
 def default_sampler(system, inst: dict):
@@ -209,7 +263,7 @@ def default_sampler(system, inst: dict):
     if system.meta.get("model") == "tJ":            # (v1.9) exchanges of site occupations, never a double
         from . import tj
         return tj.sampler(system, FERMION["n_chains"], FERMION["p_exchange"])
-    return fermion_sampler(system)
+    return fermion_sampler(system, pairs="any" if in_a_basis(inst) else None)
 
 
 def second_sampler(system, inst: dict, *, spin_chains=None):
@@ -229,6 +283,8 @@ def second_sampler(system, inst: dict, *, spin_chains=None):
     if system.meta.get("model") == "tJ":
         from . import tj
         return tj.sampler(system, SECOND["fermion_chains"], SECOND["p_exchange"])
+    if in_a_basis(inst):
+        return fermion_sampler(system, SECOND["fermion_chains"], SECOND["p_exchange"], pairs="near")
     try:
         return fermion_sampler(system, SECOND["fermion_chains"], SECOND["p_exchange"], d_max=SECOND["hop_d_max"])
     except Exception:  # noqa: BLE001  (a graph without distances: nearest-neighbour hops)
@@ -236,6 +292,10 @@ def second_sampler(system, inst: dict, *, spin_chains=None):
 
 
 def sampler_description(inst: dict, second: bool, sampler=None, *, spin_chains=None) -> str:
+    if in_a_basis(inst):
+        q, x, c = BASIS["p_two"], *((SECOND["p_exchange"], SECOND["fermion_chains"]) if second else (FERMION["p_exchange"], FERMION["n_chains"]))
+        return (f"{'second sampler: ' if second else ''}hop {(1 - q) * (1 - x):.3g} + orbital exchange {(1 - q) * x:.3g} + two electrons at once "
+                f"{q:.3g}{' by 1 / distance' if second else ''}, {c} chains, {BASIS['sweeps']} sweeps per sample")
     if inst["model"] in I.BOSON_MODELS:
         from . import bosons
         return bosons.describe(inst, second)
