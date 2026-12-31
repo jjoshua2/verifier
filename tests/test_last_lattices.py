@@ -115,6 +115,16 @@ def _count(pos, periods, length):
     return total // 2
 
 
+def test_commands_on_the_open_hubbard_chain(capsys):
+    """fermi-sea prints the exact energy without interaction. neel-check, a check of spins, says so and does not crash."""
+    import op_verify as OV
+    path = str(I.INSTANCES / "Hubbard/chain_24_O_10_8.json")
+    assert OV.main(["fermi-sea", "--instance-file", path]) == 0 and "33.6" in capsys.readouterr().out
+    with pytest.raises(SystemExit) as stop:
+        OV.main(["neel-check", "--instance-file", path])
+    assert stop.value.code == 2 and "fermi-sea" in capsys.readouterr().err
+
+
 def test_kagome_and_cylinder_geometry():
     a1, a2 = np.array([1.0, 0.0]), np.array([0.5, 3 ** 0.5 / 2])
     cl = Hm.frustrated_cluster("kagome-2r3x2r3", (4, 4))

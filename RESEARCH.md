@@ -410,7 +410,8 @@ These rows are scored like the other spin and Hubbard rows, sampled or as a matr
 **One assumption.** QMBL's file gives the width, the length and the direction of the cylinder and not the shape of its open ends. This
 verifier cuts every row after 24 sites, which leaves zigzag ends, the usual XC cylinder. Other ends would shift the energy.
 
-`op_verify.py info` prints the bond counts, and `neel-check` scores a known configuration at the instance's full size.
+`op_verify.py neel-check` scores a known configuration of the spin rows at their full size, and `fermi-sea` gives the free electrons'
+energy of the Hubbard row. The tests compare the bond counts of the kagome torus and the cylinder. No full pair has been run on them.
 
 ## Atoms and molecules in a Gaussian basis
 
@@ -418,7 +419,12 @@ The routes for hydrogen in a Gaussian basis (sampled states, `det:` files, matri
 QMBL's 30 `Atom` and `Molecule` rows in STO-3G, 6-311G, aug-cc-pCVQZ, aug-cc-pCV5Z and Roos-aug-DZ-ANO, with any N_up and N_dn. The file
 formats are the hydrogen ones. Energies are totals in hartree. A frozen core or a pseudopotential in a basis is refused.
 
-pyscf has no aug-cc-pCVnZ and names the Roos set differently, so these come from the Basis Set Exchange as files in `qrec_verify/basis/`.
+**What fits.** 10 of the 30 rows have at most 128 functions and take any state. The other 20 have 155 to 712. There the verifier scores
+Hartree-Fock determinants (`det:`) in the whole basis, and matrix product states or sampled states that come with their own orbitals, at
+most 128. A sampled state over all functions is refused, since the two-electron integrals alone would need gigabytes.
+
+pyscf has no aug-cc-pCVnZ and names the Roos set differently, so these come from the Basis Set Exchange as files in `qrec_verify/basis/`
+(sources and licence in its `NOTICE.md`).
 Hydrogen has no core functions: its aug-cc-pCVnZ is aug-cc-pVnZ.
 
 The Exchange has no aug-cc-pCV5Z for Li and Be. Those functions (Prascher and others, Theor. Chem. Acc. 128, 69 (2011)) come from Psi4's
