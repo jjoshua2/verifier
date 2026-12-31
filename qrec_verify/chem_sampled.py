@@ -334,6 +334,35 @@ def _reduce(logs, w):
     return jnp.sum(jnp.where(w == 0, 0, w * jnp.exp(logs - logs[:, :1])), 1)
 
 
+CHECKED = "plain loops on the same draws"
+
+
+def expected(inst: dict, c: dict, meta: dict) -> bool:
+    """Must the score of this card have drawn its excitations? Above chem.MAX_ORBITALS all do, except determinants and submitted kernels."""
+    from . import chem
+    return (chem.is_chem(inst) and c.get("kind") != "mps" and "orbitals" not in c and "orbitals_sha256" not in meta
+            and meta.get("framework") != "det" and not meta.get("kernel_sha256") and chem.n_orbitals(inst) > chem.MAX_ORBITALS)
+
+
+def evidence_problem(inst: dict, c: dict, meta: dict) -> str | None:
+    """What is wrong with the record of the draws on a card, for the audit of a pair. The noise of the draws is part of its variance."""
+    from . import chem, score as SC
+    drawn = c.get("sampled_doubles")
+    if not expected(inst, c, meta):
+        return None if "sampled_doubles" not in c else "draws of excitations on a score that makes none"
+    p = chem.params(inst)
+    want = standard(c.get("variant") == "second", p["n_up"] + p["n_dn"])
+    if not isinstance(drawn, dict) or any(drawn.get(k) != v for k, v in want.items()):
+        return "missing or nonstandard draws of excitations"
+    checks = c.get("kernel_checks")
+    for g in checks if isinstance(checks, list) and checks else [None]:
+        rel = g.get("max_rel") if isinstance(g, dict) else None
+        if (not isinstance(g, dict) or g.get("estimator") != CHECKED or type(g.get("n")) is not int or g["n"] < 1 or g.get("pass") is not True
+                or type(rel) is not float or not 0 <= rel <= SC.KERNEL_CHECK["rtol"]):
+            return "missing or failed check of the drawn local energies by plain loops"
+    return None
+
+
 def kernel_check(kernel: LocalEnergy, variables, x, rtol: float, ek=None, at=None, count: int = 2) -> dict:
     """The compiled estimates against `LocalEnergy.plain` on the same draws, for the first `count` of the rows `at` of the last call.
     Without `at`, x is asked now."""
@@ -350,4 +379,4 @@ def kernel_check(kernel: LocalEnergy, variables, x, rtol: float, ek=None, at=Non
         rel = np.abs(ek - ref) / np.maximum(1.0, np.abs(ref))
     return {"n": len(x), "max_abs_diff": float(np.max(np.abs(ek - ref))), "max_rel": float(np.max(rel)), "rtol": rtol,
             "pass": bool(np.isfinite(ref).all() and np.isfinite(ek).all() and np.all(rel <= rtol)),
-            "estimator": "plain loops on the same draws"}
+            "estimator": CHECKED}

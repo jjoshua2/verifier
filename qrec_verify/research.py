@@ -587,12 +587,9 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
                 and len(reports) == 1 and reports[0].get("verdict") == verdict
                 and reports[0].get("status") == status and reports[0].get("pass") is True,
                 "missing or inconsistent crowded-start evidence")
-    if "sampled_doubles" in c:
-        from . import chem_sampled
-        drawn, want = c["sampled_doubles"], chem_sampled.standard(
-            c.get("variant") == "second", int(inst["params"]["N_up"]) + int(inst["params"]["N_dn"]))
-        require(inst["model"] in I.MOLECULE_MODELS and c.get("kind") != "mps" and isinstance(drawn, dict)
-                and all(drawn.get(k) == v for k, v in want.items()), "nonstandard draws of double excitations")
+    from . import chem_sampled
+    problem = chem_sampled.evidence_problem(inst, c, meta)
+    require(problem is None, problem)
     problem = speedup_problem(inst, c)
     require(problem is None, problem)
     groups = c.get("kernel_checks")
