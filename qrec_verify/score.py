@@ -1634,6 +1634,9 @@ def claim_rule(inst: dict, *cards: dict) -> dict:
     E, sig = c["energy_total"], c["sigma_total"]
     out.update({"energy_total": E, "sigma_total": sig, "energy_per_site": E / div, "sigma_per_site": sig / div,
                 "state": c.get("state_hash")})
+    if I.provisional(inst):
+        out.update(claim=False, why_not=f"provisional: {I.provisional(inst)}")
+        return out
     rec = I.target(inst)
     if rec is None:
         out.update(claim=False, why_not="the instance has no variational energy to beat")
