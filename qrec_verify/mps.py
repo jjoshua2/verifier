@@ -1093,9 +1093,12 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
             cost.update(tflop_variance_dense=cost["tflop_variance"], gb_variance_dense=cost["gb_variance"],
                         tflop_variance=small["tflop"], gb_variance=small["gb"])
             lim["max_gb_variance"] = min(lim["max_gb_variance"], 0.8 * free_gb() + square.stored_gb())
-            if bosons:                              # the operators and their entries stay next to the environments
-                cost["gb_variance"] += mpo.gb + square.entries_gb()
-                lim["max_gb_variance"] = min(lim["max_gb_variance"], lim["max_gb"])
+        if bosons:                                  # the operators and their entries stay next to the environments
+            needs, room = small["gb"] + mpo.gb + square.entries_gb(), min(lim["max_gb"], 0.8 * free_gb() + square.stored_gb())
+            cost["gb_variance"] = needs if fast else cost["gb_variance"] + mpo.gb + square.entries_gb()
+            lim["max_gb_variance"] = min(lim["max_gb_variance"], room)
+            if needs > room:                        # no --variance yes past the hard limit
+                too_large, square = f"<H^2> needs {needs:.3g} GB (limit {room:.3g} GB)", None
     del plan
     want = not too_large and (variance == "yes" or variance == "auto" and cost["gb_variance"] <= lim["max_gb_variance"]
                                  and cost["tflop_variance"] <= lim["max_tflop"])

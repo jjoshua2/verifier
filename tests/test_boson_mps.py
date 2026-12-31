@@ -399,6 +399,25 @@ def test_memory_of_the_second_moment(tmp_path, spec, basis, wide):
     assert not made
 
 
+@pytest.mark.parametrize("fast", [True, False])
+def test_second_moment_keeps_the_hard_limit(tmp_path, monkeypatch, fast):
+    """The energy and the square of the operator fit, contracting <H^2> does not: no setting computes it past max_gb."""
+    inst = BO.small_instance("Holstein/chain_8_P_f4_w1_g1")
+    order, dims = layout(inst, "fermion-phonon", np.arange(8), 2)
+    ts = random_state(inst, "fermion-phonon", order, dims, 24, np.random.default_rng(1))
+    path = write_mps(str(tmp_path / "s.h5"), ts, order, "fermion-phonon")
+    full = MPS.evaluate(inst, path, n_samples=0, variance="yes", fast=True, **QUIET)
+    c = full["cost"]
+    limit = 1.05 * max(c["gb_energy"], c["gb_square_operator"])
+    assert limit < c["gb_variance"] and full["variance_total"] > 0
+    contract = B.contract
+    monkeypatch.setattr(B, "contract", lambda plan, **kw: contract(plan, **kw) if plan.layers == 1 else pytest.fail("contracted"))
+    for how in ("yes", "auto"):
+        card = MPS.evaluate(inst, path, n_samples=0, limits={"max_gb": limit}, variance=how, fast=fast, **QUIET)
+        assert card["qualified"] and card["energy_total"] == full["energy_total"]
+        assert card["variance_total"] is None and "<H^2> needs" in card["variance_skipped"]
+
+
 def test_instance_count():
     assert len(ALL) == 80
 
