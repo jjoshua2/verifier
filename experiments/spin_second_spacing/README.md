@@ -66,6 +66,6 @@ A run that misses the well passes with a wrong energy in every layout, which no 
 ## Checks of the code
 
 `tests/test_second.py` and `tests/test_resume.py`: the kept samples are exactly every fourth draw of the full run with the
-same seed, movement is counted on every sweep, a stopped and continued run is identical, `--plain` and pilots with `--spin-chains` keep every sweep, and a
-settled state passes while a stuck one fails. `tests/test_research.py`: a pair
-refuses a second spin card without the field or with another spacing. `evaluate` refuses the spacing for any other sampler.
+same seed, movement is counted on every sweep, a stopped and continued run is identical, `--plain` and pilots with
+`--spin-chains` keep every sweep, a settled state passes while a stuck one fails, and no other sampler takes a spacing.
+`tests/test_research.py`: a pair refuses a second spin card without the field or with another spacing.

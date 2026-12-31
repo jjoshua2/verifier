@@ -198,6 +198,14 @@ def test_spaced_samples_are_every_fourth_draw():
                             min_samples=512, sigma_target_total=None, max_seconds=3600, log=_quiet, sweeps=4)
 
 
+@pytest.mark.parametrize("model,second,sweeps", [("J1J2", False, 4), ("Hubbard", True, 4), ("Hubbard", False, 1), ("J1J2", True, 0),
+                                                 ("J1J2", True, 2.0), ("J1J2", True, True)])
+def test_spacing_is_only_for_the_second_spin_sampler(model, second, sweeps):
+    name = "J1J2/square_16_P_0.5" if model == "J1J2" else "Hubbard/square_16_P_4_8"
+    with pytest.raises(ValueError, match="spacing"):
+        SC.evaluate(I.load(name), None, {}, seed=1, second=second, spin_sweeps=sweeps, log=_quiet)
+
+
 @pytest.mark.parametrize("extra,sweeps", [({}, 4), ({"spin_sweeps": 1}, 1), ({"spin_chains": 64}, 1)])
 def test_spacing_on_the_card(extra, sweeps):
     inst = I.load("TFIsing/square_36_P_3")
@@ -206,16 +214,6 @@ def test_spacing_on_the_card(extra, sweeps):
     card = SC.evaluate(inst, model, variables, seed=2, second=True, spin_burn=64, min_samples=4096, log=_quiet, **extra)
     assert card["sweeps_per_sample"] == sweeps and ("a sample every 4 sweeps" in card["sampler"]) is (sweeps == 4)
     assert card["n_chains"] * card["n_steps"] == card["n_samples"] >= 4096       # the kept samples alone count
-
-
-def test_spacing_is_for_the_second_spin_sampler_only():
-    inst = I.load("TFIsing/square_36_P_3")
-    for bad in (dict(spin_sweeps=4), dict(spin_sweeps=0, second=True), dict(spin_sweeps=2.0, second=True)):
-        with pytest.raises(ValueError, match="second spin sampler"):
-            SC.evaluate(inst, nk.models.Jastrow(param_dtype=float), {}, seed=1, log=_quiet, **bad)
-    hub, _ = SC.small_system("tj:ladder-2x5:10:P:4,4:0.5")
-    with pytest.raises(ValueError, match="second spin sampler"):
-        SC.evaluate(hub, nk.models.Jastrow(param_dtype=float), {}, seed=1, second=True, spin_sweeps=4, log=_quiet)
 
 
 def test_settled_chains_need_the_spacing():
