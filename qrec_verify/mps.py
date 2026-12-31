@@ -995,7 +995,12 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
     item = 16 if mps.dtype == "complex128" or any(np.iscomplexobj(w) for w in mpo.W) else 8
     cost = cost_estimate(mps.bond_dims, mpo.bond_dims, local, item)
     groups = MB.charge_groups(mps.basis, mps.order, local) if bosons else mps.basis
-    plan = B.Plan(mps.tensor, mps.n_sites, mpo.W, groups, need_charge=True)
+    try:
+        plan = B.Plan(mps.tensor, mps.n_sites, mpo.W, groups, need_charge=True,
+                      room=min(lim["max_gb"] - mpo.gb, 0.8 * free_gb()) if bosons else math.inf)
+    except MemoryError as exc:
+        gate("size", "fail", f"{exc}, and the operators {mpo.gb:.3g} GB (limit {lim['max_gb']} GB)")
+        return _finish(card, gates, None, div, t0, inst)
     if plan.names:
         # Real tensors can still have a complex Hamiltonian (SOC). Count
         # complex environments as such, just as in the dense estimate.
@@ -1034,7 +1039,10 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
     else:
         want = sector_targets(inst)
         charge = mpo.charge if bosons else charge_mpo(mps.basis, mps.n_sites, want)
-        q = B.contract(B.Plan(mps.tensor, mps.n_sites, charge.W, groups)) if plan.names else contract(mps, charge)
+        if bosons and plan.names:                   # one copy of a wide state in memory
+            q = B.contract(plan.other(charge.W))
+        else:
+            q = B.contract(B.Plan(mps.tensor, mps.n_sites, charge.W, groups)) if plan.names else contract(mps, charge)
         card["sector_deviation"] = q["value"]
         what = "<(N_up - n_up)^2> + <(N_dn - n_dn)^2>" if mps.basis == "electron" else "<(S^z_total)^2>"
         if "n_total" in sector_targets(inst):
@@ -1078,8 +1086,10 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
     square, too_large = None, None
     if bosons and plan.names and variance != "no":
         # Wide sites: the square of the operator can outgrow the state, so its memory is judged before it is made.
-        room = min(lim["max_gb"], 0.8 * free_gb(), math.inf if variance == "yes" else lim["max_gb_variance"])
-        needs = cost["gb_square_operator"] = plan.square_gb()
+        # The operators, their entries and the blocks of the state stay in memory next to it.
+        held = mpo.gb + plan.entries_gb() + plan.stored_gb()
+        room = min(lim["max_gb"], 0.8 * free_gb() + held, math.inf if variance == "yes" else lim["max_gb_variance"])
+        needs = cost["gb_square_operator"] = held + plan.square_gb()
         if needs > room:
             too_large = f"the operator of <H^2> needs up to {needs:.3g} GB (limit {room:.3g} GB)"
     if plan.names and variance != "no" and not too_large:
@@ -1093,12 +1103,13 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
             cost.update(tflop_variance_dense=cost["tflop_variance"], gb_variance_dense=cost["gb_variance"],
                         tflop_variance=small["tflop"], gb_variance=small["gb"])
             lim["max_gb_variance"] = min(lim["max_gb_variance"], 0.8 * free_gb() + square.stored_gb())
-        if bosons:                                  # the operators and their entries stay next to the environments
-            needs, room = small["gb"] + mpo.gb + square.entries_gb(), min(lim["max_gb"], 0.8 * free_gb() + square.stored_gb())
-            cost["gb_variance"] = needs if fast else cost["gb_variance"] + mpo.gb + square.entries_gb()
-            lim["max_gb_variance"] = min(lim["max_gb_variance"], room)
-            if needs > room:                        # no --variance yes past the hard limit
-                too_large, square = f"<H^2> needs {needs:.3g} GB (limit {room:.3g} GB)", None
+    if bosons and variance != "no" and not too_large:      # the operators and their entries stay next to the environments
+        held, stored = mpo.gb + (square.entries_gb() if square else 0.0), square.stored_gb() if square else 0.0
+        needs, room = (small["gb"] if square else cost["gb_variance"]) + held, min(lim["max_gb"], 0.8 * free_gb() + stored)
+        cost["gb_variance"] = needs if fast else cost["gb_variance"] + held
+        lim["max_gb_variance"] = min(lim["max_gb_variance"], room)
+        if needs > room:                            # no --variance yes past the hard limit
+            too_large, square = f"<H^2> needs {needs:.3g} GB (limit {room:.3g} GB)", None
     del plan
     want = not too_large and (variance == "yes" or variance == "auto" and cost["gb_variance"] <= lim["max_gb_variance"]
                                  and cost["tflop_variance"] <= lim["max_tflop"])

@@ -160,7 +160,9 @@ class Plan:
     with need_charge nothing is prepared and `names` stays empty."""
 
     def __init__(self, tensor, n: int, W: list, basis, layers: int = 1, need_charge: bool = False,
-                 compact: bool = True):
+                 compact: bool = True, room: float = math.inf):
+        """room: GB that the blocks may take. Reading stops with MemoryError where they pass it."""
+        self.room = room
         self.n, self.layers, self.dims = n, layers, [w.shape[2] for w in W]
         self.d = max(self.dims)
         self.Dl, self.Dr = [w.shape[0] ** layers for w in W], [w.shape[1] ** layers for w in W]
@@ -219,12 +221,23 @@ class Plan:
         new = object.__new__(Plan)
         new.__dict__.update(self.__dict__, layers=2)
         new._square(compact)
-        chan = [new._channel_charges(q, mod) for _, q, mod in self.charges]
+        return new._charged()
+
+    def other(self, W: list):
+        """The plan of another operator in the same local bases, with the sectors and blocks of the state shared."""
+        if self.rotated or self.layers != 1:
+            raise ValueError("expected the plan of <O> in the stored bases")
+        new = object.__new__(Plan)
+        new.__dict__.update(self.__dict__, W=W, read=(0, 1), Dl=[w.shape[0] for w in W], Dr=[w.shape[1] for w in W], entries=_each(_mpo_entries, W))
+        return new._charged()
+
+    def _charged(self):
+        chan = [self._channel_charges(q, mod) for _, q, mod in self.charges]
         if any(c is None for c in chan):
-            raise ValueError("the charges of O do not hold for O^2")
-        D = new.Dl + [new.Dr[-1]]
-        new.channels = [_group([c[k] for c in chan], D[k]) for k in range(new.n + 1)]
-        return new
+            raise ValueError("the charges of the state's plan do not hold for this operator")
+        D = self.Dl + [self.Dr[-1]]
+        self.channels = [_group([c[k] for c in chan], D[k]) for k in range(self.n + 1)]
+        return self
 
     def _read(self, tensor, R, charges, chan):
         """Group all bonds by charge and cut the tensors into blocks. Returns the first charge that fails."""
@@ -232,7 +245,7 @@ class Plan:
         self.local = [[tuple(int(q[k][s]) for _, q, _ in charges) for s in range(d)] for k, d in enumerate(self.dims)]
         D = self.Dl + [self.Dr[-1]]
         self.channels = [_group([c[k] for c in chan], D[k]) for k in range(self.n + 1)]
-        bond = [np.zeros(1, dtype=np.int64) for _ in charges]
+        bond, held = [np.zeros(1, dtype=np.int64) for _ in charges], 0
         self.sectors, self.blocks, self.complex = [_group(bond, 1)], [], False
         for k in range(self.n):
             A = tensor(k)
@@ -253,6 +266,9 @@ class Plan:
                         block = A[ix, s][:, self.sectors[k + 1][q2]]
                         if block.any():
                             cut[q, s] = block
+                            held += block.nbytes
+                            if held > 1e9 * self.room:
+                                raise MemoryError(f"the blocks of the state take more than {self.room:.3g} GB")
             self.blocks.append(cut)
         return None
 

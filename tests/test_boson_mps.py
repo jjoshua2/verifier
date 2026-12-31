@@ -384,14 +384,16 @@ def test_memory_of_the_second_moment(tmp_path, spec, basis, wide):
     plan.squared()
     peak = tracemalloc.get_traced_memory()[1] / 1e9
     tracemalloc.stop()
-    need = plan.square_gb()
-    assert peak < need < 6 * peak
+    assert peak < plan.square_gb() < 6 * peak
+    held = MPS.mpo_for(inst, state).gb + plan.entries_gb() + plan.stored_gb()         # what stays in memory next to it
+    need = held + plan.square_gb()
     card = MPS.evaluate(inst, path, n_samples=0, **QUIET)
     assert card["variance_total"] > 0 and card["cost"]["gb_square_operator"] == need
     made = []
     with pytest.MonkeyPatch.context() as m:
         m.setattr(B, "_square", lambda W: made.append(1))
-        for limits, how in (({"max_gb_variance": 0.9 * need}, "auto"), ({"max_gb": 0.9 * need}, "auto"), ({"max_gb": 0.9 * need}, "yes")):
+        for limits, how in (({"max_gb_variance": 0.9 * need}, "auto"), ({"max_gb": 0.9 * need}, "auto"), ({"max_gb": 0.9 * need}, "yes"),
+                            ({"max_gb": need - 0.1 * held}, "yes")):
             low = MPS.evaluate(inst, path, n_samples=0, limits=limits, variance=how, **QUIET)
             assert low["energy_total"] in (None, card["energy_total"]) and low["variance_total" if low["qualified"] else "energy_total"] is None
             if low["qualified"]:
@@ -416,6 +418,25 @@ def test_second_moment_keeps_the_hard_limit(tmp_path, monkeypatch, fast):
         card = MPS.evaluate(inst, path, n_samples=0, limits={"max_gb": limit}, variance=how, fast=fast, **QUIET)
         assert card["qualified"] and card["energy_total"] == full["energy_total"]
         assert card["variance_total"] is None and "<H^2> needs" in card["variance_skipped"]
+
+
+def test_blocks_of_the_state_within_the_limit(tmp_path, monkeypatch):
+    """A state whose blocks do not fit is refused while it is read. The sector gate reads no second copy."""
+    inst = BO.small_instance("Holstein/chain_8_P_f4_w1_g1")
+    order, dims = layout(inst, "fermion-phonon", np.arange(8), 2)
+    ts = random_state(inst, "fermion-phonon", order, dims, 48, np.random.default_rng(1))
+    path = write_mps(str(tmp_path / "s.h5"), ts, order, "fermion-phonon")
+    state, reads = MPS.load(path, inst), []
+    mpo = MPS.mpo_for(inst, state)
+    stored = B.Plan(state.tensor, 8, mpo.W, MB.charge_groups("fermion-phonon", order, state.local_dims), need_charge=True).stored_gb()
+    read = MPS.MPSFile.tensor
+    monkeypatch.setattr(MPS.MPSFile, "tensor", lambda self, k: reads.append(k) or read(self, k))
+    card = MPS.evaluate(inst, path, n_samples=0, limits={"max_gb": mpo.gb + 0.5 * stored}, **QUIET)
+    assert status(card)["size"] == "fail" and card["energy_total"] is None and "blocks of the state" in card["gates"][-1]["detail"]
+    assert len(set(reads)) < 8
+    reads.clear()
+    card = MPS.evaluate(inst, path, n_samples=0, **QUIET)
+    assert card["qualified"] and card["variance_total"] > 0 and sorted(reads) == list(range(8))
 
 
 def test_instance_count():
