@@ -380,7 +380,7 @@ def test_card_is_labelled_accelerated(second, tmp_path):
                    kernel=kernel, log=lambda *_: None)
     assert c["evidence"] == "accelerated" and kernel.name in c["evaluator"] and kernel.name in c["sampler"]
     k = c["heg_kernel"]
-    assert k["name"] == kernel.name and k["sources_sha256"] == HK.digest(kernel.sources) and "verifier_commit" in k
+    assert k["name"] == kernel.name and k["sources_sha256"] == HK.digest(kernel.sources) == HK.own_digest(kernel.name) and "verifier_commit" in k
     assert k["form"] == kernel.form and k["check"]["pass"] and k["check"]["rows"]["recorded_t_lap"] > 0
     assert next(g for g in c["physics_gates"] if g["name"] == "heg_kernel")["pass"]
     assert c["speedups"] == {"heg_kernel": {"used": True, "why_not": None}, "heg_workers": 1}
@@ -436,7 +436,7 @@ def test_twists_and_complex_numbers_are_refused():
 
 def accelerated_cards():
     inst = instance("HEG2D", 5, 5, 10)
-    record = dict(name="pair2d", form="f", sources_sha256="s", verifier_commit="c",
+    record = dict(name="pair2d", form="f", sources_sha256=HK.own_digest("pair2d"), verifier_commit="c",
                   check={"pass": True, "rows": {}, "worst": {k: 0.0 for k in HK.COMPARED},
                          "share_of_limit": {k: 0.0 for k in HK.COMPARED}, "spared": {}, "problem": None, "tolerances": dict(HK.TOL),
                          "loose": HK.LOOSE, "start_rtol": HK.START_RTOL})
@@ -479,6 +479,13 @@ def test_the_numbers_of_the_comparison_have_to_fit_its_verdict():
     for research in (None, [1], "x", 3):
         assert R.kernel_problem(inst, dict(c, research=research))
     assert SC.repeat_rows(16) == 864 and SC.repeat_rows(1) == 8     # 16 blocks of 32: the 992 rows on the cards of Open Problems #583
+
+
+def test_the_audit_knows_the_sources_of_its_own_kernels():
+    inst, (c, _) = accelerated_cards()
+    assert R.kernel_problem(inst, c) is None and HK.own_digest("none") is None
+    for change in (dict(sources_sha256="x"), dict(name="rounds3d"), dict(name="none")):
+        assert R.kernel_problem(inst, dict(c, heg_kernel=dict(c["heg_kernel"], **change))), change
 
 
 def test_a_gas_card_keeps_all_gates_of_its_statistics():
