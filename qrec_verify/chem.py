@@ -60,7 +60,9 @@ def params(inst: dict) -> dict:
     if not is_chem(inst):
         raise ValueError(f"{inst.get('instance_id')}: not an atom, a molecule or hydrogen in a Gaussian basis")
     if inst["model"] in ("Atom", "Molecule"):
-        from .atoms import molecule_of          # the same checks of nuclei, charge and electrons, any variant refused
+        from .atoms import PSEUDO, molecule_of  # the same checks of nuclei, charge and electrons
+        if PSEUDO & {k for k, v in inst["params"].items() if v is not None}:      # the integrals below are all-electron ones
+            raise ValueError(f"{inst.get('instance_id')}: a pseudopotential or a frozen core in a Gaussian basis is not supported")
         mol = molecule_of(dict(inst, params=dict(inst["params"], basis="none")))
         return {"basis": str(inst["params"]["basis"]), "n_up": mol.n_up, "n_dn": mol.n_dn}
     if inst.get("boundary", "O") != "O":

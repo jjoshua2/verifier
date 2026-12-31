@@ -355,11 +355,13 @@ Nuclei without a potential in the row, usually hydrogen, keep all their electron
 
 A pseudopotential acts differently on s, p and d waves. For each electron near a core the verifier turns the electron around the
 nucleus and averages psi over the directions, 12 in the first measurement and 26 in the second, at a random angle that depends on the
-configuration and the seed. That average has no error in the mean for any psi, so the energy stays an upper bound. The locality
-approximation of other codes is not used. It costs up to 12 or 26 more evaluations of psi per electron close to a core.
+configuration and the seed. One such average is a random estimate of the
+exact one. Over all angles it has no error for any psi, so a pair's energy is an estimate of the state's true energy, with the usual
+error bars and no bias from the angles. The two measurements use other angles and other sets of directions, and their agreement
+tests this. The locality approximation of other codes is not used. It costs up to 12 or 26 more evaluations of psi per electron close to a core.
 
-- **Checks.** Every score recomputes the potential on 4 samples with plain loops. The lower bound uses the potential itself, and for one
-  electron it is the exact energy up to 0.2 percent.
+- **Checks.** Every score recomputes the potential on 4 samples with plain loops. The lower bound uses the potential itself, with levels from a
+  fine grid and a margin of 0.2 percent. For one electron it is the exact energy up to that margin.
 - **Known states** (`neel-check`): pyscf's Hartree-Fock determinant with the same potential.
 
 - **eCEPP** (28 rows). The tables are those of J. R. Trail and R. J. Needs, J. Chem. Phys. 146, 204107 (2017), CC BY 4.0, as copied by the
@@ -416,7 +418,8 @@ These rows are scored like the other spin and Hubbard rows, sampled or as a matr
 **One assumption.** QMBL's file gives the width, the length and the direction of the cylinder and not the shape of its open ends. This
 verifier cuts every row after 24 sites, which leaves zigzag ends, the usual XC cylinder. Other ends would shift the energy.
 
-`op_verify.py info` prints the bond counts, and `neel-check` scores a known configuration at the instance's full size.
+`op_verify.py neel-check` scores a known configuration of the spin rows at their full size, and `fermi-sea` gives the free electrons'
+energy of the Hubbard row. The tests compare the bond counts of the kagome torus and the cylinder. No full pair has been run on them.
 
 ## Atoms and molecules in a Gaussian basis
 
@@ -424,7 +427,12 @@ The routes for hydrogen in a Gaussian basis (sampled states, `det:` files, matri
 QMBL's 30 `Atom` and `Molecule` rows in STO-3G, 6-311G, aug-cc-pCVQZ, aug-cc-pCV5Z and Roos-aug-DZ-ANO, with any N_up and N_dn. The file
 formats are the hydrogen ones. Energies are totals in hartree. A frozen core or a pseudopotential in a basis is refused.
 
-pyscf has no aug-cc-pCVnZ and names the Roos set differently, so these come from the Basis Set Exchange as files in `qrec_verify/basis/`.
+**What fits.** 10 of the 30 rows have at most 128 functions and take any state. The other 20 have 155 to 712. There the verifier scores
+Hartree-Fock determinants (`det:`) in the whole basis, and matrix product states or sampled states that come with their own orbitals, at
+most 128. A sampled state over all functions is refused, since the two-electron integrals alone would need gigabytes.
+
+pyscf has no aug-cc-pCVnZ and names the Roos set differently, so these come from the Basis Set Exchange as files in `qrec_verify/basis/`
+(sources and licence in its `NOTICE.md`).
 Hydrogen has no core functions: its aug-cc-pCVnZ is aug-cc-pVnZ.
 
 The Exchange has no aug-cc-pCV5Z for Li and Be. Those functions (Prascher and others, Theor. Chem. Acc. 128, 69 (2011)) come from Psi4's
