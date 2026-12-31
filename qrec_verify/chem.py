@@ -200,16 +200,17 @@ def own_integrals(mol, C: np.ndarray, tol: float = 1e-13, max_gb: float = 2.0, l
     stopped transformation, save(part, matrix) is called every SAVE_EVERY seconds and at the end."""
     import time
     from pyscf.ao2mo import _ao2mo
+    from pyscf.gto import moleintor
     n, m = C.shape
     ao, npair = mol.ao_loc_nr(), n * (n + 1) // 2
     size = np.diff(ao)
     opt = _ao2mo.AO2MOpt(mol, "int2e_sph", "CVHFnr_schwarz_cond", "CVHFsetnr_direct_scf")
     i, j = np.tril_indices(m)
     V = np.zeros((len(i), len(i))) if state is None else state[1]
-    Q = np.zeros((mol.nbas, mol.nbas))
+    Q, table = np.zeros((mol.nbas, mol.nbas)), moleintor.make_cintopt(mol._atm, mol._bas, mol._env, "int2e_sph")
     for k in range(mol.nbas):
-        for l in range(k + 1):
-            d = mol.intor("int2e_sph", shls_slice=(k, k + 1, l, l + 1, k, k + 1, l, l + 1))
+        for l in range(k + 1):                                                 # one shared table: mol.intor would build it for every pair
+            d = moleintor.getints("int2e_sph", mol._atm, mol._bas, mol._env, (k, k + 1, l, l + 1) * 2, ao_loc=ao, cintopt=table)
             Q[k, l] = math.sqrt(max(0.0, np.einsum("abab->ab", d).max()))
     near = Q * Q.max() > tol                                                   # shell pairs that have an integral above tol
     first = np.empty(n, int)                                                   # the first partner of each function in a near pair
