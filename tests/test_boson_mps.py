@@ -439,6 +439,20 @@ def test_blocks_of_the_state_within_the_limit(tmp_path, monkeypatch):
     assert card["qualified"] and card["variance_total"] > 0 and sorted(reads) == list(range(8))
 
 
+@pytest.mark.parametrize("spec,signs,energy", [("BoseHubbard/chain_4_A_b1_U0", 1, -2 ** 0.5), ("BoseHubbard/chain_4_P_b1_U0", 1, -2.0),
+                                               ("BoseHubbard/chain_4_A_b1_U0", -1, 2 ** 0.5)])
+def test_one_boson_on_a_ring(tmp_path, spec, signs, energy):
+    """Closed form: the levels of one boson on a ring of 4 are -2 cos k, with k = pi / 4 lowest on the antiperiodic one."""
+    inst, k = BO.small_instance(spec), np.pi / 4 if "_A_" in spec else 0.0
+    order = [2, 0, 3, 1]
+    c = [np.sqrt(0.5) * np.cos(k * i) * signs ** i if k else 0.5 for i in range(4)]        # sites 0..3, and -c on site 4 = 0 of the A ring
+    ts = [np.array([[[1.0, 0.0], [0.0, c[i]]], [[0.0, 1.0], [0.0, 0.0]]]) for i in order]     # nobody yet, or the boson placed
+    ts[0], ts[-1] = ts[0][:1], ts[-1][:, :, 1:]
+    path = write_mps(str(tmp_path / "s.h5"), ts, order, "boson")
+    card = MPS.evaluate(inst, path, n_samples=0, **QUIET)
+    assert abs(card["energy_total"] - energy) < 1e-12 and abs(card["variance_total"]) < 1e-12 and card["qualified"]
+
+
 def test_instance_count():
     assert len(ALL) == 80
 

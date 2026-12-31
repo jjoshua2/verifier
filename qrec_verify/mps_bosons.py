@@ -182,8 +182,8 @@ def build_mpo(inst: dict, basis: str, order, at: list, budget: Budget | None = N
     for i, j, sign in BO.bonds(inst):
         a, b = sorted((int(pos[i]), int(pos[j])))
         if basis == "boson":
-            pair(a, b, "b+", at[a].boson["b"].T, at[b].boson["b"], -1.0)
-            pair(a, b, "b", at[a].boson["b"], at[b].boson["b"].T, -1.0)
+            pair(a, b, "b+", at[a].boson["b"].T, at[b].boson["b"], -1.0 * sign)
+            pair(a, b, "b", at[a].boson["b"], at[b].boson["b"].T, -1.0 * sign)
             continue
         for (name, left, _, f, fermionic), (_, _, right, _, _) in zip(at[a].hops, at[b].hops):
             pair(a, b, name, left, right, -sign * f, fermionic)
