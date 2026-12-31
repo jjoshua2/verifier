@@ -335,6 +335,7 @@ def test_only_an_exact_state_in_space_is_free_of_its_error_bar():
         return any("differ by" in p for p in r["problems"]), r
     refused, r = differs(space, 2e-9)
     assert not refused and r["agreement_sigmas"] > 10 and r["constant_local_energy_tolerance"] == 1e-8
+    assert r["sigma_per_site"] == pytest.approx(2e-9) and r["energy_per_site"] == pytest.approx(-0.2 + 1e-9, abs=1e-15)   # not 7e-13
     assert differs(space, 2e-7)[0]                                       # too far apart
     assert differs(space, 5e-9, spread=1e-6)[0]                          # 3,500 error bars, and the local energy does vary
     assert differs(space, 5e-9, energy=-1.0, spread=1e-4)[0]

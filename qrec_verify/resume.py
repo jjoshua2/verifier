@@ -261,9 +261,11 @@ class Position(NamedTuple):
 class Walkers:
     """The checkpoint of molecule.collect: positions, log|psi| and the random key take the place of NetKet's sampler state."""
 
-    def __init__(self, checkpoint: Checkpoint, log_value, n_chains: int, block: int, n_burn: int, quarters: int, energies=None):
+    def __init__(self, checkpoint: Checkpoint, log_value, n_chains: int, block: int, n_burn: int, quarters: int, energies=None, kept=None, last: int | None = None):
         self.checkpoint, self.shape, self.n_burn, self.quarters = checkpoint, (n_chains, block), n_burn, quarters
         self.energies = energies              # positions -> local energies, to ask the last ones again
+        self.kept = kept                      # blocks done -> configurations of a chain in `positions`; None: `comp` holds them
+        self.last = last                      # the most blocks with which a run goes on, and so saves
         self.log_value = lambda x: np.asarray(log_value(x))
         self.sampler = SimpleNamespace(machine_pow=1.0)
         self.sampler_state, self.due, self.told = None, 0.0, False
@@ -284,13 +286,13 @@ class Walkers:
                 or len(arr["m_b"]) != b * self.quarters or any(a.shape != (n,) for a in arr["m_b"])):
             raise CannotContinue("inconsistent burn or production history")
         x = np.asarray(self.sampler_state.σ)
-        where, kept = [arr["prev"]], arr.get("positions")
-        if kept is not None:
-            where.append(kept)
+        where, kept = [arr["prev"], *arr["comp"]], arr.get("positions")
+        if self.kept is None:
+            shapes = kept is None and [a.shape for a in arr["comp"]] == [(n, self.quarters, x.shape[1])] * b
         else:
-            where += arr["comp"]
-        if (arr["prev"].shape != x.shape or (kept is None and len(arr["comp"]) != b)
-                or any(a.ndim < 2 or a.shape[0] != n or a.shape[-1] != x.shape[-1] for a in where)
+            shapes = kept is not None and kept.shape == (n, self.kept(b), x.shape[1]) and not arr["comp"]
+            where += [kept] if shapes else []
+        if (not shapes or arr["prev"].shape != x.shape or (self.last is not None and b > self.last)
                 or not all(np.isfinite(a).all() for a in (x, *where, *(a for k in ("e_b", "tl_b", "tg_b", "l_b", "m_b") for a in arr[k])))):
             raise CannotContinue("saved positions or energies with another shape, or not finite")
         if b and self.energies is not None:

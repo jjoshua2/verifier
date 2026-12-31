@@ -187,6 +187,9 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
         if sa != sb:
             problems.append("one zero uncertainty and one nonzero uncertainty")
         e, s = ea / 2 + eb / 2, max(sa, sb)
+    if "constant_local_energy_tolerance" in out:                      # no statistics: the error is that of the finite differences
+        e, s = ea / 2 + eb / 2, max(math.hypot(sa, sb), abs(ea - eb))
+        out["sigma_from"] = "the difference of the two scores"
     out["energy_per_site"], out["sigma_per_site"] = e, s
     out["energy_total"], out["sigma_total"] = e * div, s * div
     if not R.valid_estimate(out):
