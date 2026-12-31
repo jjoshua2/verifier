@@ -29,6 +29,7 @@ GROUPS = {                                                       # about 10 to 2
 }
 # pytest does not see all of these: the rest of their checks runs only when the file is started by itself
 SCRIPTS = {"mps_blocks": [], "mps": ["--netket"], "physics": ["--netket"], "adapters": ["--cli"]}
+SPLIT = {"mps": 3, "physics": 8}                              # these know --part
 SAME = {"stats", "score", "impurity_oracle"}                     # started by themselves, these repeat their pytest tests and nothing else
 CUT = {f for files in GROUPS.values() for f in files}            # these are cut into parts
 ENV = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", XLA_FLAGS="--xla_cpu_multi_thread_eigen=false", JAX_PLATFORMS="cpu")
@@ -49,7 +50,9 @@ def files_of(group: str) -> list[Path]:
 def parts(path: Path, cpus: int, script: bool = False) -> list[list[str]]:
     """The commands that run a file."""
     if script:
-        return [[sys.executable, str(path), *SCRIPTS[path.stem.removeprefix("test_")]]]
+        name = path.stem.removeprefix("test_")
+        run, m = [sys.executable, str(path), *SCRIPTS[name]], SPLIT.get(name)
+        return [[*run, "--part", f"{k}/{m}"] for k in range(m)] if m else [run]
     run = [sys.executable, "-m", "pytest", "-q", "-rs"]
     if path.stem.removeprefix("test_") not in CUT:
         return [[*run, str(path)]]
