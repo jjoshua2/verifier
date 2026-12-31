@@ -125,3 +125,8 @@ def test_audit_asks_for_the_floor_and_the_protons():
         assert R.gate_evidence(inst, bad)
     assert R.budget(inst) == CT.HEG["min_samples"] and R.standard_chains(inst, "first") == (CT.HEG["n_chains"],)
     assert R.burn_floor(inst, "second") == inst["n_sites"] * R.burn_floor(inst, "first")
+
+
+def test_a_check_that_runs_out_of_time_fails_without_an_error():
+    r = S.check(S.small_instance("sc", "1x1x1", 2.0, 1), max_hours=0.0)
+    assert not r["pass"] and r["energy"] is None and r["status"] == "fail"
