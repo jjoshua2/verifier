@@ -321,6 +321,8 @@ def gate_evidence(inst, c):
             step = c.get("step_bohr")
             if not finite_number(step) or step <= 0:
                 return "missing or invalid HEG step"
+            if solid and not crowded_evidence(c):
+                return "missing or inconsistent crowded-start evidence"
             cell = SO.solid_of(inst) if solid else CT.cell_from_instance(inst)
             paths = CT.HEG["burn_paths"] * (cell.n if c.get("variant") == "second" else 1)
             floor = burn_floor(inst, c.get("variant"))
@@ -575,8 +577,6 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
                 and len(reports) == 1 and reports[0].get("verdict") == verdict
                 and reports[0].get("status") == status and reports[0].get("pass") is True,
                 "missing or inconsistent crowded-start evidence")
-    if inst["model"] in I.SOLID_MODELS:
-        require(crowded_evidence(c), "missing or inconsistent crowded-start evidence")
     problem = speedup_problem(inst, c)
     require(problem is None, problem)
     groups = c.get("kernel_checks")
