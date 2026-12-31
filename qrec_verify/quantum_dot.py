@@ -311,7 +311,7 @@ def two_electron_model(omega: float):
 
 def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0, min_samples: int | None = None,
              method: str | None = None, state_id: str = "", log: Callable = print, second: bool = False,
-             chunk: int = 64, **overrides) -> dict:
+             chunk: int = 64, checkpoint=None, **overrides) -> dict:
     """Score one state of a quantum dot: the scorecard of measure.scorecard plus the physics gates. second: the second
     measurement, with one-electron moves and the other Laplacian (molecule.kinetic_methods)."""
     from . import measure as Me
@@ -338,7 +338,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     ser = MOL.collect(model, variables, dot, seed=seed, n_chains=cfg["n_chains"], n_burn=cfg["n_burn"],
                       thin=cfg["thin"], block=cfg["block"], min_samples=budget, max_seconds=max_hours * 3600,
                       method=method, cfg=cfg, log=log, moves=moves, chunk=chunk, local_energy=local_energy_fn,
-                      start=start_positions, tag="quantum dot", bounded=True)
+                      start=start_positions, tag="quantum dot", bounded=True, checkpoint=checkpoint)
     if ser.get("incomplete"):
         return dict(ser, instance_id=inst["instance_id"], state_hash=Me.state_hash(variables),
                     variant="second" if second else "first", moves=moves, budget_samples=budget,

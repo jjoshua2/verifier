@@ -1,0 +1,106 @@
+{
+  "model": "Molecule",
+  "lattice": "molecule",
+  "n_sites": 6,
+  "boundary": "O",
+  "n_electrons": 28,
+  "params": {
+    "formula": "CH3F2",
+    "name": "fch3fts",
+    "charge": -1,
+    "N_up": 14,
+    "N_dn": 14,
+    "basis": "none",
+    "geometry": [
+      {
+        "el": "F",
+        "r": [
+          3.44602644836333,
+          0.00098128583333,
+          0.00020547983333
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          0.00027242436333,
+          -0.00016955716667,
+          -0.00034443116667
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0.00012124536333,
+          -0.57615623316667,
+          1.93709997083333
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0.00054265436333,
+          1.96565176683333,
+          -0.47041402916667
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          -0.00017922081667,
+          -1.39132823316667,
+          -1.46676002916667
+        ]
+      },
+      {
+        "el": "F",
+        "r": [
+          -3.44678355163667,
+          0.00102097083333,
+          0.00021303883333
+        ]
+      }
+    ],
+    "geometry_source": "GMTKN55 BH76 system 'fch3fts' (www.thch.uni-bonn.de/tc.old/downloads/GMTKN/GMTKN55/BH76.tar, coord in bohr); BH76 subset of GMTKN55 (Ref. [5])",
+    "geometry_label": "bh76fch3fts"
+  },
+  "instance_id": "Molecule/CH3F2-bh76fch3fts_q-1_s0_none",
+  "rows": [
+    {
+      "energy": -239.60805,
+      "sigma": 0.00007,
+      "energy_variance": null,
+      "dof": 28,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "LapNet",
+      "method_detail": "Forward Laplacian, KFAC",
+      "method_as_published": "LapNet [VMC, Forward Laplacian, KFAC]",
+      "family": "transformer / ViT",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "R. Li, H. Ye, D. Jiang, X. Wen, C. Wang, Z. Li, X. Li, D. He, J. Chen, W. Ren & L. Wang, A computational framework for neural network-based variational Monte Carlo with Forward Laplacian, Nat. Mach. Intell. 6, 209–219 (2024), arXiv:2307.08214, doi:10.1038/s42256-024-00794-x",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-12",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-12",
+        "method": "source text of arXiv:2307.08214 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; single reading",
+        "reported_as": "-239.60805(7)",
+        "note": "Nat. Mach. Intell. 6, 209, Supplementary Table 8 reaction 4 (transition state), SI text line 279; same digits in the arXiv text | Hartree, all-electron total energy, basis-free. Species fch3fts of BH76 reaction 15 (W2-F12 0.02135 Ha = BH76 reference 13.4 kcal/mol). Charge -1 and N_up - N_dn = 0 from the GMTKN55 .CHRG/.UHF files; the paper prints no spin (confidence medium). | reader confidence medium",
+        "secondary_of": null,
+        "journal_read": {
+          "checked_on": "2026-12-02",
+          "scope": "value",
+          "method": "Nat. Mach. Intell. 6, 209-219 (2024), doi:10.1038/s42256-024-00794-x: Supplementary Information, publisher PDF 42256_2024_794_MOESM1_ESM.pdf (static-content.springer.com, sha256 d6a688da4874626b...), pypdf layout mode; compared with arXiv:2307.08214v1 (only version) PDF, pypdf plain mode (layout mode returned empty pages); version: Nat. Mach. Intell. 6, 209 (2024) Supplementary Information + arXiv:2307.08214v1",
+          "location": "Supplementary Table 8, reaction 4 (F-...CH3F -> FCH3...F-), column Transition state (Ha)",
+          "reported_as": "-239.60805(7) Ha (total energy)",
+          "conversion": "total energy in Hartree as printed; stored = -239.60805, sigma = 7e-05 (last-digit parenthetical 7 x 10^-5)",
+          "note": "Supplementary Table 8, reaction 4 (F-...CH3F -> FCH3...F-), column Transition state (Ha): '-239.60805(7)' (my SI extraction line 279); arXiv v1 prints the same digits. Geometry, charge and N_up-N_dn equal the GMTKN55 BH76 coord/.CHRG/.UHF entries of the species (checked against the project's cached BH76.tar, read directly from the tar so that the case-colliding c2h5/C2H5 directories stay apart; the Bonn server timed out on 2026-12-02). SI Note 2: reactions 'listed in Supplementary Table4 and the corresponding configurations can be found in Ref.[5]' (GMTKN55). The W2-F12 barrier column matches the BH76 reference value of the mapped reaction (x 627.5095 kcal/mol/Ha). The authors' released config lapnet/configs/reaction/BH76.py (github.com/bytedance/LapNet, fetched 2026-12-02) has the identical coordinates (max displacement 0.0 bohr) and the same total spin (up to an up/down swap). Kind: VMC energy of the trained LapNet, evaluated by MCMC without parameter updates, standard error by reblocking (arXiv v1 Sec. 4.1) -> variational, sigma = 1 standard error. Own computation (primary). No duplicate on the instance: no other row carries this number. The journal article body (nature.com HTML/PDF) is behind the subscription wall from this connection on 2026-12-02 (the .pdf URL redirected to the abstract page; the laptop was on an Init7 line, not the ETH network); the energies are only in the Supplementary Information, which the publisher serves openly, so the journal reading of every number is complete. Methods statements (C6, C7) are from arXiv v1 Section 4.1.",
+          "source_entry": "JP3-arxiv-2307-08214#35 (qmbl-verify 2026-12-02, journal versions)"
+        }
+      }
+    }
+  ]
+}

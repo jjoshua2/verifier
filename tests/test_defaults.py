@@ -9,7 +9,7 @@ import run_pair
 from test_pair import fixture
 from test_resume import Clock, TIMED, compile_once, same, series, stopped  # noqa: F401
 from qrec_verify.external import SpinEnergyHost
-from qrec_verify import instance as I, research as R, resume, score as SC
+from qrec_verify import external as EX, instance as I, research as R, resume, score as SC
 
 
 def spin_args(d, *extra):
@@ -44,9 +44,17 @@ def test_spin_defaults_against_plain(tmp_path, monkeypatch, second):
     codes = [op_verify.main(spin_args(d, *extra, *more)) for d, more in ((a, []), (b, ["--plain"]))]
     assert codes[0] == codes[1]
     auto, plain = card(a), card(b)
-    np.testing.assert_allclose(auto["energy_total"], plain["energy_total"], rtol=1e-12)
-    np.testing.assert_allclose(auto["sigma_total"], plain["sigma_total"], rtol=1e-9)
-    assert all(auto[k] == plain[k] for k in ("status", "n_samples", "stop", "seed", "n_burn"))
+    even = auto
+    if second:                                                       # its spacing draws other samples, the rest changes nothing
+        assert (auto["sweeps_per_sample"], plain["sweeps_per_sample"]) == (SC.SECOND_SWEEPS, 1)
+        assert abs(auto["energy_total"] - plain["energy_total"]) < 5 * np.hypot(auto["sigma_total"], plain["sigma_total"])
+        with monkeypatch.context() as m:
+            m.setattr(SC, "SECOND_SWEEPS", 1)
+            op_verify.main(spin_args(tmp_path / "e", *extra))
+        even = card(tmp_path / "e")
+    np.testing.assert_allclose(even["energy_total"], plain["energy_total"], rtol=1e-12)
+    np.testing.assert_allclose(even["sigma_total"], plain["sigma_total"], rtol=1e-9)
+    assert all(even[k] == plain[k] for k in ("status", "n_samples", "stop", "seed", "n_burn"))
     assert auto["research"]["spin_compact"] is True and "spin_compact" not in plain["research"]
     assert ("compact_work" in auto) == second and "compact_work" not in plain
     assert (a / "card.json.diagnostics.json").exists() and not list(b.glob("*diagnostics*"))
@@ -61,6 +69,24 @@ def test_spin_defaults_against_plain(tmp_path, monkeypatch, second):
     same(auto, again, skip=TIMED | {"state", "state_id", "state_spec", "abort_report"})
     reports = [untimed(json.loads((d / "card.json.diagnostics.json").read_text())) for d in (a, c)]
     assert reports[0] == reports[1]
+
+
+@pytest.mark.parametrize("model", ["J1J2/square_16_P_0.5", "Hubbard/square_16_P_4_8"])
+@pytest.mark.parametrize("second", [False, True])
+@pytest.mark.parametrize("plain", [False, True])
+def test_plain_asks_for_every_sweep_of_the_second_spin_sampler_only(tmp_path, monkeypatch, model, second, plain):
+    class Asked(Exception):
+        pass
+
+    def evaluate(*a, **k):
+        raise Asked(k["spin_sweeps"])
+    monkeypatch.setattr(SC, "evaluate", evaluate)
+    monkeypatch.setattr(op_verify.EX, "load_state", lambda *a, **k: EX.LoadedState("jax", None, {}))
+    monkeypatch.setattr(op_verify.R, "provenance", lambda *a: {})
+    args = ["score", "--instance-file", str(I.INSTANCES / f"{model}.json"), "--state", "jax:x.py:build", "--seed", "1", *["--second"] * second, *["--plain"] * plain]
+    with pytest.raises(Asked) as asked:
+        op_verify.main(args)
+    assert asked.value.args == (1 if plain and second and model.startswith("J1J2") else None,)
 
 
 def test_shortcut_that_differs_is_dropped_with_its_reason(tmp_path, monkeypatch):

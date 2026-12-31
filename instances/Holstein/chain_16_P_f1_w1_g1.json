@@ -1,0 +1,78 @@
+{
+  "model": "Holstein",
+  "lattice": "chain",
+  "n_sites": 16,
+  "boundary": "P",
+  "params": {
+    "t": 1,
+    "w": 1,
+    "g": 1,
+    "spinless": true,
+    "N": 1
+  },
+  "instance_id": "Holstein/chain_16_P_f1_w1_g1",
+  "rows": [
+    {
+      "energy": -2.46968477,
+      "sigma": null,
+      "energy_variance": null,
+      "dof": 1,
+      "einf": null,
+      "v_score": null,
+      "method": "ED",
+      "ansatz": null,
+      "method_detail": "10 phonons (5.3 × 10^6 states)",
+      "method_as_published": "ED, 10 phonons",
+      "family": "other",
+      "bound_type": "variational",
+      "bound_type_reason": "variational ansatz at a stated size; energy is an upper bound (assigned during source reading)",
+      "reference": "H. Fehske, unpublished exact diagonalization of the 16-site chain (private communication), printed in Bonča, Trugman & Batistić, Holstein polaron, Phys. Rev. B 60, 1633 (1999), Table I and Ref. 28 (Ref. [26] in arXiv:cond-mat/9812252v1), doi:10.1103/PhysRevB.60.1633, arXiv:cond-mat/9812252",
+      "peer_reviewed": true,
+      "source": "sweep-allresults-2026-11-16",
+      "provenance": "secondary",
+      "verified": {
+        "checked_on": "2026-11-16",
+        "method": "source text of arXiv:cond-mat/9812252 read locally (arXiv HTML or pypdf layout text); value copied from the harvested cell and the text, no LLM transcription of numbers; first reading and an adversarial second reading (2026-11-16)",
+        "reported_as": "-2.46968477",
+        "note": "Table I, λ/ω = 1, column ED N=16 (H. Fehske, private communication, Ref. [26]) (line 1146); version read: arXiv text (sources/cond-mat-9812252.txt); the journal version was not reached from this session, to be read on the verification pass (RULES.md 8) | Eq. (1), line 154: H = -t sum (c+_j c_j+1 + H.c.) - λ sum c+_j c_j (a_j + a+_j) + ω sum a+a, one electron; λ has units of energy (lines 157-163), so the instance's g is λ; t = 1 (lines 1050-1051); Table I at λ = ω = 1 and λ = √2, ω = 1. The ED column is H. Fehske's 16-site chain (Ref. [26], lines 1261-1264) with periodic boundaries (line 283: finite chains of N sites with periodic boundary conditions).",
+        "secondary_of": "Bonča, Trugman & Batistić, Holstein polaron, Phys. Rev. B 60, 1633 (1999), doi:10.1103/PhysRevB.60.1633, arXiv:cond-mat/9812252",
+        "journal_read": {
+          "checked_on": "2026-11-18",
+          "scope": "value",
+          "method": "arXiv:cond-mat/9812252v1 (qmbl sources/cond-mat-9812252.txt) and journal Phys. Rev. B 60, 1633 (1999), APS PDF (run sources/J-PhysRevB.60.1633.txt, pypdf layout; old font: '2' is the minus sign)",
+          "location": "Table I (arXiv line 1146-1147; journal p. 1636) and the footnote naming the ED: journal Ref. 28, arXiv Ref. [26]",
+          "reported_as": "−2.46968477 (column 'ED N=16', λ/ω = 1)",
+          "conversion": "total for one electron, t = 1 ('assumed here and throughout this work'), ω = 1, H = −t Σ(c†c + H.c.) − λ Σ c†c(a+a†) + ω Σ a†a: λ is the instance g; no shift",
+          "note": "Value, boundaries, filling and couplings agree; the journal prints the same digits as the arXiv text. Corrected on the same pass: reference (corrections.mjs).",
+          "source_entry": "SP1-holstein#31 (qmbl-verify 2026-11-18)"
+        }
+      },
+      "corrections": [
+        {
+          "field": "reference",
+          "from": "H. Fehske, private communication: exact diagonalization of the 16-site chain, printed in Bonča, Trugman & Batistić, Holstein polaron, Phys. Rev. B 60, 1633 (1999), Table I and Ref. [26], doi:10.1103/PhysRevB.60.1633, arXiv:cond-mat/9812252",
+          "to": "H. Fehske, unpublished exact diagonalization of the 16-site chain (private communication), printed in Bonča, Trugman & Batistić, Holstein polaron, Phys. Rev. B 60, 1633 (1999), Table I and Ref. 28 (Ref. [26] in arXiv:cond-mat/9812252v1), doi:10.1103/PhysRevB.60.1633, arXiv:cond-mat/9812252",
+          "reported_as": "−2.46968477 (column 'ED N=16', λ/ω = 1)",
+          "location": "Table I (arXiv line 1146-1147; journal p. 1636) and the footnote naming the ED: journal Ref. 28, arXiv Ref. [26]",
+          "version_read": "arXiv:cond-mat/9812252v1 (qmbl sources/cond-mat-9812252.txt) and journal Phys. Rev. B 60, 1633 (1999), APS PDF (run sources/J-PhysRevB.60.1633.txt, pypdf layout; old font: '2' is the minus sign)",
+          "conversion": "total for one electron, t = 1 ('assumed here and throughout this work'), ω = 1, H = −t Σ(c†c + H.c.) − λ Σ c†c(a+a†) + ω Σ a†a: λ is the instance g; no shift",
+          "checked_on": "2026-11-18",
+          "reason": "Value, cluster and couplings verified; the journal prints the same digits. The footnote that names H. Fehske's unpublished ED ('10 phonons, 5.3 × 10^6 basis states') is Ref. 28 in the journal (Ref. 26 there is Trugman in Plenum Press), Ref. [26] only in arXiv v1; the journal reference wins (RULES.md 8). Boundary: Bonča et al. state that finite-N ED energies are for chains 'with periodic boundary conditions' and the ED basis is 'symmetrized'; the basis size matches one electron on 16 sites with total phonon number ≤ 10 (C(26,10) = 5,311,735), so the truncation is in the total phonon number. bound_type variational (truncated ED) agrees. The reference opens with the person and 'unpublished', as the journal footnote calls the ED, so the source cell names H. Fehske (unpublished), quoted in Bonča et al. (1999) (2026-11-26).",
+          "source_entry": "SP1-holstein#31 (qmbl-verify 2026-11-18)"
+        },
+        {
+          "field": "verified.secondary_of",
+          "from": "arXiv:cond-mat/9812252",
+          "to": "Bonča, Trugman & Batistić, Holstein polaron, Phys. Rev. B 60, 1633 (1999), doi:10.1103/PhysRevB.60.1633, arXiv:cond-mat/9812252",
+          "reported_as": "−2.46968477",
+          "location": "Table I, column 'ED N=16', and journal Ref. 28 (H. Fehske's unpublished ED)",
+          "version_read": "journal Phys. Rev. B 60, 1633 (1999) and arXiv:cond-mat/9812252v1, as in the reference correction above (2026-11-18)",
+          "conversion": "none",
+          "checked_on": "2026-11-26",
+          "reason": "secondary_of named the quoting paper by its arXiv id while the reference names it by its DOI first, so the citation code took Bonča et al. for the row's own paper and the cell read 'Bonča et al. (1999)', as if they had produced the number. Naming the paper by its DOI makes the cell read 'H. Fehske (unpublished), quoted in Bonča et al. (1999)', as for the 26-site t-J rows (2026-10-27). Energy, provenance and quoting paper unchanged.",
+          "source_entry": "display of numbers that exist only in the quoting paper (2026-11-26)"
+        }
+      ]
+    }
+  ]
+}

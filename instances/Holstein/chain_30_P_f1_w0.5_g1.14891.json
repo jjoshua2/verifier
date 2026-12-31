@@ -1,0 +1,166 @@
+{
+  "model": "Holstein",
+  "lattice": "chain",
+  "n_sites": 30,
+  "boundary": "P",
+  "params": {
+    "t": 1,
+    "w": 0.5,
+    "g": 1.14891252931,
+    "spinless": true,
+    "N": 1
+  },
+  "instance_id": "Holstein/chain_30_P_f1_w0.5_g1.14891",
+  "rows": [
+    {
+      "energy": -3.10155059,
+      "sigma": null,
+      "energy_variance": null,
+      "dof": 1,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "MLP",
+      "method_detail": "1 hidden neuron",
+      "method_as_published": "MLP (nH = 1)",
+      "family": "other NQS",
+      "bound_type": "variational",
+      "bound_type_reason": "variational ansatz at a stated size; energy is an upper bound (assigned during source reading)",
+      "reference": "Mahajan, Robinson, Lee & Reichman, Structure and dynamics of electron-phonon coupled systems using neural quantum states, Phys. Rev. B 112, 184310 (2025), doi:10.1103/p8qz-p45d, arXiv:2405.08701",
+      "peer_reviewed": true,
+      "source": "sweep-allresults-2026-11-26",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-26",
+        "method": "source text of arXiv:2405.08701 read locally (arXiv HTML or pypdf layout text); value copied from the harvested cell and the text, no LLM transcription of numbers; first reading and a second reading (2026-11-24), full reading of the paper and the authors' code (2026-11-25)",
+        "reported_as": "-3.10155059",
+        "note": "Supplemental Material, fig_2_hol.dat (Fig. 2, left), λ = 1.32, column hol_nh_0 (line 6 of sources/2405.08701-fig_2_hol.dat); version read: the journal text and Supplemental Material (PRB 112, 184310), 2026-11-25 | Table I of the journal version: Holstein coupling g sum_i c+_i c_i (b+_i + b_i), lambda = g^2 / (2 w t), so g = sqrt(2 lambda w0) = sqrt(lambda) at w0 = 0.5 (Fig. 2 caption); phonon term w0 sum b+b, no zero-point term; t = 1. One electron on the 30-site chain (Fig. 2 caption). Implied, not stated (RULES.md 8): (1) periodic boundaries. At lambda = 0 the NQS energies reach -1.999925 to -2.000000, below the lowest one-electron energy of the open chain, -2 cos(π/31) = -1.98974, and of the antiperiodic chain, -2 cos(π/30) = -1.98904, which no variational energy can do; the authors' code (github.com/ankit76/nn_eph, at commit 33a242f of 2024-04-12, before arXiv v1) builds the polaron hopping on a ring only. (2) the columns hol_nh_0 to hol_nh_3 are nH = 1, 5, 10, 20 in the legend order of Fig. 2: their relative errors against hol_ref are the plotted ones. (3) total energies in units of t: -2 at lambda = 0 is the k = 0 band bottom. Direct VMC energies of one optimised state; no error bars printed. No conversion.",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -3.13809171167,
+      "sigma": null,
+      "energy_variance": null,
+      "dof": 1,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "MLP",
+      "method_detail": "5 hidden neurons",
+      "method_as_published": "MLP (nH = 5)",
+      "family": "other NQS",
+      "bound_type": "variational",
+      "bound_type_reason": "variational ansatz at a stated size; energy is an upper bound (assigned during source reading)",
+      "reference": "Mahajan, Robinson, Lee & Reichman, Structure and dynamics of electron-phonon coupled systems using neural quantum states, Phys. Rev. B 112, 184310 (2025), doi:10.1103/p8qz-p45d, arXiv:2405.08701",
+      "peer_reviewed": true,
+      "source": "sweep-allresults-2026-11-26",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-26",
+        "method": "source text of arXiv:2405.08701 read locally (arXiv HTML or pypdf layout text); value copied from the harvested cell and the text, no LLM transcription of numbers; first reading and a second reading (2026-11-24), full reading of the paper and the authors' code (2026-11-25)",
+        "reported_as": "-3.1380917116697833",
+        "note": "Supplemental Material, fig_2_hol.dat (Fig. 2, left), λ = 1.32, column hol_nh_1 (line 6 of sources/2405.08701-fig_2_hol.dat); version read: the journal text and Supplemental Material (PRB 112, 184310), 2026-11-25 | Table I of the journal version: Holstein coupling g sum_i c+_i c_i (b+_i + b_i), lambda = g^2 / (2 w t), so g = sqrt(2 lambda w0) = sqrt(lambda) at w0 = 0.5 (Fig. 2 caption); phonon term w0 sum b+b, no zero-point term; t = 1. One electron on the 30-site chain (Fig. 2 caption). Implied, not stated (RULES.md 8): (1) periodic boundaries. At lambda = 0 the NQS energies reach -1.999925 to -2.000000, below the lowest one-electron energy of the open chain, -2 cos(π/31) = -1.98974, and of the antiperiodic chain, -2 cos(π/30) = -1.98904, which no variational energy can do; the authors' code (github.com/ankit76/nn_eph, at commit 33a242f of 2024-04-12, before arXiv v1) builds the polaron hopping on a ring only. (2) the columns hol_nh_0 to hol_nh_3 are nH = 1, 5, 10, 20 in the legend order of Fig. 2: their relative errors against hol_ref are the plotted ones. (3) total energies in units of t: -2 at lambda = 0 is the k = 0 band bottom. Direct VMC energies of one optimised state; no error bars printed. No conversion.",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -3.14518691,
+      "sigma": null,
+      "energy_variance": null,
+      "dof": 1,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "MLP",
+      "method_detail": "10 hidden neurons",
+      "method_as_published": "MLP (nH = 10)",
+      "family": "other NQS",
+      "bound_type": "variational",
+      "bound_type_reason": "variational ansatz at a stated size; energy is an upper bound (assigned during source reading)",
+      "reference": "Mahajan, Robinson, Lee & Reichman, Structure and dynamics of electron-phonon coupled systems using neural quantum states, Phys. Rev. B 112, 184310 (2025), doi:10.1103/p8qz-p45d, arXiv:2405.08701",
+      "peer_reviewed": true,
+      "source": "sweep-allresults-2026-11-26",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-26",
+        "method": "source text of arXiv:2405.08701 read locally (arXiv HTML or pypdf layout text); value copied from the harvested cell and the text, no LLM transcription of numbers; first reading and a second reading (2026-11-24), full reading of the paper and the authors' code (2026-11-25)",
+        "reported_as": "-3.14518691",
+        "note": "Supplemental Material, fig_2_hol.dat (Fig. 2, left), λ = 1.32, column hol_nh_2 (line 6 of sources/2405.08701-fig_2_hol.dat); version read: the journal text and Supplemental Material (PRB 112, 184310), 2026-11-25 | Table I of the journal version: Holstein coupling g sum_i c+_i c_i (b+_i + b_i), lambda = g^2 / (2 w t), so g = sqrt(2 lambda w0) = sqrt(lambda) at w0 = 0.5 (Fig. 2 caption); phonon term w0 sum b+b, no zero-point term; t = 1. One electron on the 30-site chain (Fig. 2 caption). Implied, not stated (RULES.md 8): (1) periodic boundaries. At lambda = 0 the NQS energies reach -1.999925 to -2.000000, below the lowest one-electron energy of the open chain, -2 cos(π/31) = -1.98974, and of the antiperiodic chain, -2 cos(π/30) = -1.98904, which no variational energy can do; the authors' code (github.com/ankit76/nn_eph, at commit 33a242f of 2024-04-12, before arXiv v1) builds the polaron hopping on a ring only. (2) the columns hol_nh_0 to hol_nh_3 are nH = 1, 5, 10, 20 in the legend order of Fig. 2: their relative errors against hol_ref are the plotted ones. (3) total energies in units of t: -2 at lambda = 0 is the k = 0 band bottom. Direct VMC energies of one optimised state; no error bars printed. No conversion.",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -3.15082751,
+      "sigma": null,
+      "energy_variance": null,
+      "dof": 1,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "MLP",
+      "method_detail": "20 hidden neurons",
+      "method_as_published": "MLP (nH = 20)",
+      "family": "other NQS",
+      "bound_type": "variational",
+      "bound_type_reason": "variational ansatz at a stated size; energy is an upper bound (assigned during source reading)",
+      "reference": "Mahajan, Robinson, Lee & Reichman, Structure and dynamics of electron-phonon coupled systems using neural quantum states, Phys. Rev. B 112, 184310 (2025), doi:10.1103/p8qz-p45d, arXiv:2405.08701",
+      "peer_reviewed": true,
+      "source": "sweep-allresults-2026-11-26",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-26",
+        "method": "source text of arXiv:2405.08701 read locally (arXiv HTML or pypdf layout text); value copied from the harvested cell and the text, no LLM transcription of numbers; first reading and a second reading (2026-11-24), full reading of the paper and the authors' code (2026-11-25)",
+        "reported_as": "-3.15082751",
+        "note": "Supplemental Material, fig_2_hol.dat (Fig. 2, left), λ = 1.32, column hol_nh_3 (line 6 of sources/2405.08701-fig_2_hol.dat); version read: the journal text and Supplemental Material (PRB 112, 184310), 2026-11-25 | Table I of the journal version: Holstein coupling g sum_i c+_i c_i (b+_i + b_i), lambda = g^2 / (2 w t), so g = sqrt(2 lambda w0) = sqrt(lambda) at w0 = 0.5 (Fig. 2 caption); phonon term w0 sum b+b, no zero-point term; t = 1. One electron on the 30-site chain (Fig. 2 caption). Implied, not stated (RULES.md 8): (1) periodic boundaries. At lambda = 0 the NQS energies reach -1.999925 to -2.000000, below the lowest one-electron energy of the open chain, -2 cos(π/31) = -1.98974, and of the antiperiodic chain, -2 cos(π/30) = -1.98904, which no variational energy can do; the authors' code (github.com/ankit76/nn_eph, at commit 33a242f of 2024-04-12, before arXiv v1) builds the polaron hopping on a ring only. (2) the columns hol_nh_0 to hol_nh_3 are nH = 1, 5, 10, 20 in the legend order of Fig. 2: their relative errors against hol_ref are the plotted ones. (3) total energies in units of t: -2 at lambda = 0 is the k = 0 band bottom. Direct VMC energies of one optimised state; no error bars printed. No conversion.",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -3.151794355565601,
+      "sigma": null,
+      "energy_variance": null,
+      "dof": 1,
+      "einf": null,
+      "v_score": null,
+      "method": "ED",
+      "ansatz": null,
+      "method_detail": "one electron at k = 0 in a phonon basis grown by applying H (Bonča, Trugman & Batistić)",
+      "method_as_published": "ED, Bonča-Trugman-Batistić phonon basis",
+      "family": "other",
+      "bound_type": "variational",
+      "bound_type_reason": "lowest eigenvalue of H in a finite subspace of the instance's Hilbert space (a truncated phonon basis), an upper bound; deterministic (RULES.md 8.3, deterministic variational calculation)",
+      "reference": "jjoshua2, https://github.com/jjoshua2/open-problems @ d81560ff (exact diagonalization in a truncated phonon basis, folder qmbl-holstein-polaron; unpublished, QMBL issue #19)",
+      "peer_reviewed": false,
+      "source": "qmbl-issue-19",
+      "provenance": "unpublished",
+      "verified": {
+        "checked_on": "2026-12-17",
+        "method": "submitted through QMBL issue #19 with the code at a fixed commit, the commands and the logs; re-evaluated by QMBL by running that code (RULES.md 8.3, 8.4)",
+        "reported_as": "-3.151794355565601 (E total, issue #19 table)",
+        "note": "Total energy, t = 1, one electron on the periodic 30-site chain, H = -t sum (c+c + h.c.) + w sum b+b + g sum n (b+ + b), w = 0.5, g = 1.14891252931. Basis: 2,974,902 states: one electron at k = 0 with the phonon configurations (relative to the electron) reached from the phonon vacuum by 20 applications of the off-diagonal part of H. The energy dropped by 1.8e-7 in the last enlargement of the basis (issue #19); the strong-coupling 30-site rows are converged only to about 1e-9 to 1e-5, and stay upper bounds. The ground state is at k = 0: for one electron H is stoquastic after b -> -b and connected (Perron-Frobenius).",
+        "secondary_of": null,
+        "reevaluated": {
+          "energy": -3.1517943555655896,
+          "command": "python -I holstein1.py --N 30 --w 0.5 --g 1.14891252931 --gen 20 (the submitted code at its commit, inside checks/holstein-issue-19/sbx.sh)",
+          "code": "https://github.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/tree/main/checks/holstein-issue-19",
+          "agreement": "QMBL ran the submitted code at its commit in a sandbox without network on an AMD EPYC 9554 (2026-12-17): E_total -3.1517943555655896 in the same 2,974,902-state basis, residual 8.3e-15, a relative 3.7e-15 from the submitted value"
+        }
+      },
+      "submitted_by": {
+        "account": "jjoshua2",
+        "issue": "https://github.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/issues/19",
+        "system": "Grok Bot (agent)",
+        "human_checked": false
+      },
+      "artifacts": {
+        "code": "https://github.com/jjoshua2/open-problems",
+        "commit": "d81560ff",
+        "evaluation": "pip install numpy scipy && python holstein1.py --N 30 --w 0.5 --g 1.14891252931 --gen 20",
+        "basis": "2,974,902 states: one electron at k = 0 with the phonon configurations (relative to the electron) reached from the phonon vacuum by 20 applications of the off-diagonal part of H",
+        "log": "https://github.com/jjoshua2/open-problems/tree/d81560ff01268602cc0a7cf8e934af3a05b85e28/qmbl-holstein-polaron/logs",
+        "licence": "Apache-2.0"
+      }
+    }
+  ]
+}
