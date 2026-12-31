@@ -336,6 +336,20 @@ no other region exists.
   fixed electron numbers, so a chain takes the first of twelve starts where psi is finite.
 - **Open.** Weight that no chain reaches stays unseen, as for the other fermion models: there is no tempering here.
 
+## Research fork (2026-12-30): atoms and molecules (`qrec_verify/atoms.py`)
+
+- **Shared code.** Potential, kinetic energies, chains and gates are molecule.py's, which hydrogen uses. `collect` takes an optional
+  proposal and `compression_gate` optional anchor points. Hydrogen's results are bit for bit as before (tested).
+- **Moves.** One Gaussian width is poor from Z = 3 on. All-electron moves use sigma(r) = step * scale(r) with the Hastings
+  ratio prod (sigma / sigma')^3 exp(...). One-electron moves are symmetric: the width is log-uniform between the tuned one
+  and 1 / (1 + Z) of it, so the two measurements share no rule. A test moves both through a known density.
+- **Floor.** Drop the electron repulsion (positive). The field of the nuclei is the average, with weights Z_I / Z, of atoms of
+  charge Z centred on each nucleus, and the sum of the N lowest levels is concave in the Hamiltonian (Ky Fan), so it is
+  at least that of one atom of charge Z, plus the nuclear repulsion.
+- **Anchors.** The first version pulled electrons to 1e-3 bohr of a nucleus and passed a well of width 1e-5 bohr. The maps now go
+  down to 1e-8 bohr.
+- **Open.** Weight in a region of space no map leads to, away from nuclei and from other electrons, stays unseen.
+
 ## Open: ways not closed yet
 
 - **Weight the compression maps do not reach** (v1.13 sees only what its maps reach). Continuous space: for the
