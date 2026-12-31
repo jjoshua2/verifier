@@ -363,12 +363,12 @@ leaves |psi|^2 invariant, like the moves, and any sequence of the two does. The 
 electrons (one for N moves of one electron), the measurement 16 between two samples. Random numbers for them come from a
 stream of their own.
 
-From settled starts, 128 chains, first 128 to 160 samples:
+From settled starts, 128 chains, 160 samples each:
 
 | exchanges between samples | correlation time of the energy, in samples | of the neighbours | energy, microhartree per electron |
 |---:|---:|---:|---:|
 | 0 | 3.34 +- 0.42 | 38 +- 5 | -14478.05 +- 0.29 |
-| 16 | 1.64 +- 0.21 | 8 +- 1 | -14478.43 +- 0.23 |
+| 16 | 1.52 +- 0.19 | 8 +- 1 | -14478.46 +- 0.19 |
 
 Both samplers exchange, so an order that neither moves nor exchanges reach stays unseen by both. The `spin_order` check
 still runs at the end.
