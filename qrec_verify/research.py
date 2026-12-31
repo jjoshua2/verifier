@@ -302,11 +302,11 @@ def gate_evidence(inst, c):
         if not constant and not SPREAD_GATES <= names:
             return "missing gates on the statistics of the energy"
         try:                                            # with a constant energy log psi can still vary
-            want = stats.grades(values)
+            want = stats.grades(values, c["n_chains"])
         except (KeyError, TypeError, ValueError):
             want = None
-        said = {g["name"]: g["status"] for g in gates}
-        if want is None or constant != ("e_rhat" not in values) or any(said.get(k) != v for k, v in want.items()):
+        said = {g["name"]: g["status"] for g in gates if g["name"] in stats.GRADED}
+        if want is None or constant != ("e_rhat" not in values) or said != want:
             return "gates and numbers of the statistics don't agree"
     dot = inst["model"] == "QDot2D"
     atoms = I.in_space(inst)

@@ -489,14 +489,16 @@ def test_a_gas_card_keeps_all_gates_of_its_statistics():
         assert R.gate_evidence(inst, dict(c, gates=[g for g in c["gates"] if g["name"] != name])), name
     few = [dict(name=n, status="pass") for n in ("chains", "acceptance", "modes", "eigenstate")]
     assert R.gate_evidence(inst, dict(c, gates=few)) and R.gate_evidence(inst, dict(c, gates=few, sigma_total=0.0))
-    still = dict(c, gates=few, sigma_total=0.0, variance_total=0.0, values={})
+    moves = {k: v for k, v in c["values"].items() if k.startswith(("acceptance", "chains_frozen", "mode_", "high_chain"))}
+    still = dict(c, gates=few, sigma_total=0.0, variance_total=0.0, values=moves)
     assert R.gate_evidence(inst, still) is None and R.gate_evidence(inst, dict(still, values=None))
-    assert R.gate_evidence(inst, dict(still, values=dict(logabs_rhat=1.2)))
-    assert R.gate_evidence(inst, dict(still, values=dict(logabs_rhat=1.0), gates=[*few, dict(name="rhat", status="pass")])) is None
-    assert R.gate_evidence(inst, dict(still, values=dict(logabs_rhat=1.2), gates=[*few, dict(name="rhat", status="pass")]))
-    assert R.gate_evidence(inst, dict(still, values=c["values"]))
+    assert R.gate_evidence(inst, dict(still, values=dict(moves, logabs_rhat=1.2)))
+    assert R.gate_evidence(inst, dict(still, values=dict(moves, logabs_rhat=1.0), gates=[*few, dict(name="rhat", status="pass")])) is None
+    assert R.gate_evidence(inst, dict(still, values=dict(moves, logabs_rhat=1.2), gates=[*few, dict(name="rhat", status="pass")]))
+    assert R.gate_evidence(inst, dict(still, values=c["values"])) and R.gate_evidence(inst, dict(still, values={}))
     for change in (dict(e_rhat=1.03), dict(logabs_rhat=1.2), dict(e_rhat=float("nan")), dict(ess_tail=10.0), dict(sigma_ratio_max_min=2.0),
-                   dict(geweke_z=-3.7), dict(halves_z=4.0), dict(mser_cut_fraction=0.5), dict(alpha=2.5), dict(alpha=None)):
+                   dict(geweke_z=-3.7), dict(halves_z=4.0), dict(mser_cut_fraction=0.5), dict(alpha=2.5), dict(alpha=None),
+                   dict(acceptance_mean=0.001), dict(chains_frozen_last_quarter=1), dict(acceptance_last_over_first=0.2), dict(mode_weight=0.3)):
         assert R.gate_evidence(inst, dict(c, values=dict(c["values"], **change))), change
     assert R.gate_evidence(inst, dict(c, values=None)) and R.gate_evidence(inst, dict(c, values={}))
 

@@ -62,7 +62,8 @@ def card(inst, fields, *, mps=False):
                 evidence(inst, c, "heg_spin_order", HS.ONE_SPIN if one else HS.SETTLED)
                 meta.update(heg_crowding=True, heg_spin_order=True, heg_spin_swaps=False)       # as with --plain
                 c["values"] = dict(e_rhat=1.0, logabs_rhat=1.0, ess_bulk=3e4, ess_tail=3e4, sigma_ratio_max_min=1.0, geweke_z=0.0, halves_z=0.0,
-                                   mser_cut_fraction=0.0, mser_cut_z=0.0, alpha=4.0)
+                                   mser_cut_fraction=0.0, mser_cut_z=0.0, alpha=4.0, mode_weight=0.0, high_chain_delta_logabs=0.0,
+                                   acceptance_mean=0.5, acceptance_last_over_first=1.0, chains_frozen_last_quarter=0)
             c.update(moves="one" if c["variant"] == "second" else "all", step_bohr=100.)
         else:
             block = (R.SC.SPIN if R.SC.is_spin(inst) else R.SC.FERMION)["block"]
