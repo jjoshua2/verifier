@@ -1,9 +1,10 @@
-"""Atoms and molecules with ccECP, BFD and Stuttgart pseudopotentials (qrec_verify/ecp.py).
+"""Atoms and molecules with ccECP, BFD, Stuttgart and eCEPP pseudopotentials (qrec_verify/ecp.py).
 
     python -m pytest tests/test_pseudopotentials.py
 """
 from dataclasses import replace
 import json
+import math
 from pathlib import Path
 import sys
 
@@ -25,25 +26,21 @@ quiet = dict(log=lambda *_: None)
 
 
 def test_every_instance():
-    """118 rows get their table on the right nuclei, with the electron counts of the row. 28 eCEPP rows are refused by name."""
-    known = 0
+    """146 rows get their table on the right nuclei, with the electron counts of the row."""
     for name, d in BY.items():
-        if name.endswith(("ecepp", "eceppnocpp")):
-            with pytest.raises(ValueError, match="eCEPP"):
-                A.molecule_of(d)
-            continue
         mol, p = A.molecule_of(d), d["params"]
-        known += 1
+        assert mol.potentials and all(("polarization" in t) == name.endswith("_ecepp") for _, t in mol.potentials)
         assert mol.n == p["N_up"] + p["N_dn"] == I.expected_dof(d) == d["n_electrons"] and I.per_site_divisor(d) == 1.0
         for a, t in mol.potentials:
             assert mol.charges[a] == mol.all_electron[a] - t["core"] and mol.all_electron[a] > 2
-        # the core potential cancels the attraction at the nucleus for ccECP and BFD: -Z / r + Z exp(-a r^2) / r
-        if name.endswith(("ccecp", "bfd")):
+        # the core potential cancels the attraction at the nucleus but for Stuttgart: -Z / r + Z exp(-a r^2) / r
+        if name.endswith(("ccecp", "bfd", "ecepp", "eceppnocpp")):
             assert all(sum(c for q, _, c in t["channels"]["local"] if q == -1) == mol.charges[a] for a, t in mol.potentials)
-    assert known == 118 and len(ROWS) == 146
+    assert len(ROWS) == 146
 
 
-@pytest.mark.parametrize("name", ["Li_q0_s1_none_ccecp", "Kr_q0_s0_none_ccecp", "HLi-R3.01392_q0_s0_none_stu"])
+@pytest.mark.parametrize("name", ["Li_q0_s1_none_ccecp", "Kr_q0_s0_none_ccecp", "HLi-R3.01392_q0_s0_none_stu", "Li_q0_s1_none_ecepp",
+                                  "Li_q0_s1_none_eceppnocpp", "BH3-cccbdbexp_q0_s0_none_ecepp"])
 def test_the_floor_is_below_the_rows(name):
     d = BY[name]
     low = A.floor(A.molecule_of(d))
@@ -110,7 +107,9 @@ def test_projector_on_one_electron(l):
 
 @pytest.mark.parametrize("name,basis,second", [
     ("C_q0_s2_none_ccecp", "cc-pvdz", False), ("C_q0_s2_none_ccecp", "cc-pvdz", True), ("Si_q0_s2_none_bfd", "cc-pvdz", False),
-    ("N_q0_s3_none_stu", "cc-pvdz", True), ("Kr_q0_s0_none_ccecp", "cc-pvdz", True), ("HLi-R3.01392_q0_s0_none_stu", "cc-pvdz", False)])
+    ("N_q0_s3_none_stu", "cc-pvdz", True), ("Kr_q0_s0_none_ccecp", "cc-pvdz", True), ("HLi-R3.01392_q0_s0_none_stu", "cc-pvdz", False),
+    ("Be_q0_s0_none_ecepp", "cc-pvdz", False), ("HLi-R3.01392_q0_s0_none_ecepp", "cc-pvdz", True), ("C_q0_s2_none_ecepp", "cc-pvdz", True),
+    ("O_q0_s2_none_eceppnocpp", "cc-pvdz", False)])
 def test_hartree_fock_determinants(name, basis, second):
     """pyscf's determinant with pyscf's own integrals of the potential, sampled by the verifier."""
     pytest.importorskip("pyscf")
@@ -132,3 +131,31 @@ def test_leaving_the_projector_out_is_seen():
     x = jnp.asarray(A.start_positions(np.random.default_rng(0), mol, 256))
     lp = logpsi_fn(model, v)
     assert float(jnp.mean(E.energy_fn(mol, lp)(x).real - E.local_fn(mol)(x))) > 0.1
+
+
+def test_core_polarization():
+    """Lithium's one valence electron: the lowest level of the radial equation is just below the listed energies, -0.19783 with core
+    polarization and -0.19585 without. For two nuclei and three electrons, the compiled term equals the field written out."""
+    for name, listed in (("Li_q0_s1_none_ecepp", -0.19783), ("Li_q0_s1_none_eceppnocpp", -0.19585)):
+        t = dict(A.molecule_of(BY[name]).potentials)[0]
+        level = E.atom_levels(1.0, t, 1, 1.0) / 1.002
+        assert BY[name]["rows"][0]["energy"] == listed and listed - 5e-5 < level < listed
+    mol = E.PseudoMolecule(np.array([[0, 0, 0], [0, 0, 3.0]]), np.array([1.0, 1.0]), 2, 1, potentials=((0, E.tables()["ecepp"]["Li"]),))
+    bare = replace(mol, potentials=((0, {k: v for k, v in mol.potentials[0][1].items() if k != "polarization"}),))
+    x = np.random.default_rng(0).normal(size=(5, 9)) * 2
+    ours = np.asarray(E.local_fn(mol)(jnp.asarray(x)) - E.local_fn(bare)(jnp.asarray(x)))
+    for e, y in zip(ours, x.reshape(5, 3, 3)):
+        F = np.array([0, 0, -1 / 9])
+        for r in y:
+            s = math.sqrt(sum(r * r))
+            F = F + r / s ** 3 * (1 - math.exp(-s * s / 0.9152 ** 2)) ** 2
+        assert abs(e + 0.1907 / 2 * sum(F * F)) < 1e-13
+    lp = lambda x: -jnp.sum(jnp.linalg.norm(x.reshape(-1, 3, 3), axis=-1), axis=1) + 0j       # noqa: E731
+    assert E.gate(mol, lp, x)["pass"]
+
+
+def test_leaving_the_core_polarization_out_is_seen():
+    """The determinants of the two beryllium rows are the same function; the energies differ by the term's mean, 5 mhartree."""
+    pytest.importorskip("pyscf")
+    (*_, a, _), (*_, b, _) = (A.uhf_model(BY[f"Be_q0_s0_none_{v}"], "cc-pvdz") for v in ("ecepp", "eceppnocpp"))
+    assert -8e-3 < a - b < -3e-3

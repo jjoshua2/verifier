@@ -349,8 +349,8 @@ Not covered: frozen cores and elements beyond krypton.
 
 ## Pseudopotentials
 
-118 of QMBL's 146 `Atom` and `Molecule` rows with a pseudopotential are scored like the all-electron ones: ccECP, BFD and Stuttgart (without
-its core-polarization term), with the tables that pyscf ships, as the rows ask for. A state is a function of the valence electrons only.
+QMBL's 146 `Atom` and `Molecule` rows with a pseudopotential are scored like the all-electron ones: ccECP, BFD and Stuttgart (without
+its core-polarization term) with the tables that pyscf ships, as the rows ask for, and eCEPP with the authors' tables. A state is a function of the valence electrons only.
 Nuclei without a potential in the row, usually hydrogen, keep all their electrons.
 
 A pseudopotential acts differently on s, p and d waves. For each electron near a core the verifier turns the electron around the
@@ -362,9 +362,12 @@ approximation of other codes is not used. It costs up to 12 or 26 more evaluatio
   electron it is the exact energy up to 0.2 percent.
 - **Known states** (`neel-check`): pyscf's Hartree-Fock determinant with the same potential.
 
-**28 rows are refused:** those with eCEPP potentials. Their parameters are only in the supplement of J. Chem. Phys. 146, 204107
-(2017), which neither pyscf nor the Basis Set Exchange has. With that file, 14 rows without core polarization need a table and
-nothing else. The other 14 also need the core-polarization term, which couples the electrons in pairs.
+- **eCEPP** (28 rows). The tables are those of J. R. Trail and R. J. Needs, J. Chem. Phys. 146, 204107 (2017), CC BY 4.0, as copied by the
+  [QMCPACK pseudopotential library](https://github.com/QMCPACK/pseudopotentiallibrary). 14 rows add core polarization: every core
+  gains `-alpha |F|^2 / 2` in the field F of all electrons and of the other nuclei, which couples the electrons in pairs. With one
+  electron, lithium, the exact levels are -0.19785 with it and -0.19586 without, just below the listed -0.19783 and -0.19585.
+  The electrons' field is cut off near the core as the paper says. The field of the other nuclei is not, which the paper leaves open;
+  with the same cut-off LiH changes by less than 1e-6 hartree.
 
 ## Hydrogen solids
 
