@@ -74,7 +74,8 @@ def test_floor_ingredients():
 def test_determinants_in_closed_form(spec, second):
     inst = S.small_instance(*spec)
     model, exact = S.planewave_state(S.solid_of(inst))
-    card = S.evaluate(inst, model, {}, seed=3, second=second, min_samples=2 ** 14, **quiet)
+    card = S.evaluate(inst, model, {}, seed=3, second=second, min_samples=2 ** 14, n_burn=500, burn_paths=1.0,
+                      **quiet)
     assert abs(card["energy_total"] - exact) < 4 * card["sigma_total"] and card["sigma_total"] < 0.12, (exact, card["energy_total"])
     assert all(g["pass"] for g in card["physics_gates"]), card["physics_gates"]
     assert card["energy_per_site"] == card["energy_total"] / inst["n_sites"]
