@@ -171,13 +171,17 @@ def test_audit_compares_the_crowded_starts():
 
 
 def test_audit_asks_for_the_floor_and_the_protons():
+    from qrec_verify import heg_crowding as HC
     inst = ROWS[-1]
     gate = lambda n: {"name": n, "status": "pass", "pass": True}      # noqa: E731
     names = ["kinetic_paths", "kinetic_estimators", "continuity", "gradient", "compression", "antisymmetry", "twist", "repeat",
              "crowded_starts", "coulomb", "floor"]
-    card = dict(gates=[gate(n) for n in ("chains", "acceptance", "modes")], physics_gates=[gate(n) for n in names],
+    clear = dict(verdict=HC.CLEAR, detail="x")
+    card = dict(gates=[gate(n) for n in ("chains", "acceptance", "modes")],
+                physics_gates=[HC.gate(clear) if n == "crowded_starts" else gate(n) for n in names], crowded_starts=clear,
                 variant="first", moves="all", step_bohr=0.3, n_burn=20000, thin=8)
     assert R.gate_evidence(inst, card) is None
+    assert "crowded" in R.gate_evidence(inst, dict(card, crowded_starts=dict(verdict=HC.BORDERLINE, detail="x")))
     for n in ("coulomb", "floor", "twist", "crowded_starts"):
         bad = copy.deepcopy(card)
         bad["physics_gates"] = [g for g in bad["physics_gates"] if g["name"] != n]
