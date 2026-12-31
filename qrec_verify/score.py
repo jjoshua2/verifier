@@ -1660,6 +1660,10 @@ def claim_rule(inst: dict, *cards: dict) -> dict:
     if I.provisional(inst):
         out.update(claim=False, why_not=f"provisional: {I.provisional(inst)}")
         return out
+    from . import atoms
+    if atoms.not_comparable(inst):                       # from the instance, whatever the card says
+        out.update(claim=False, why_not=atoms.not_comparable(inst))
+        return out
     rec = I.target(inst)
     if rec is None:
         out.update(claim=False, why_not="the instance has no variational energy to beat")

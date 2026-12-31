@@ -343,6 +343,9 @@ def gate_evidence(inst, c):
         low = c.get("physics_gates")
         if not isinstance(low, list) or [g.get("name") for g in low if isinstance(g, dict) and g.get("pass") is True] != ["floor"]:
             return "missing or failed lower-bound check"
+        from .bosons import MAX_OCC
+        if type(c.get("max_occupation")) is not int or c["max_occupation"] != MAX_OCC:
+            return "missing or other limit on the bosons of a site"
     checks = c.get("kernel_checks")
     block = SC.settings(inst)["block"]
     if (not isinstance(checks, list) or not checks or len(checks) * block != c.get("n_steps")

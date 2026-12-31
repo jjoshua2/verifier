@@ -136,13 +136,13 @@ def connections(inst: dict, row) -> list[tuple[list[int], float]]:
     x, n, p, out = [int(v) for v in row], int(inst["n_sites"]), params(inst), []
     if inst["model"] == "BoseHubbard":
         out.append((x, 0.5 * p["U"] * sum(v * (v - 1) for v in x)))
-        for i, j, _ in bonds(inst):
+        for i, j, sign in bonds(inst):
             for a, b in ((i, j), (j, i)):
                 if x[a] > 0 and x[b] < MAX_OCC:
                     y = list(x)
                     y[a] -= 1
                     y[b] += 1
-                    out.append((y, -math.sqrt(x[a]) * math.sqrt(x[b] + 1)))
+                    out.append((y, -sign * math.sqrt(x[a]) * math.sqrt(x[b] + 1)))
         return out
     blocks = [0] if p["n_up"] is None else [0, n]
     ph = n * len(blocks)
@@ -227,6 +227,7 @@ def _register_operator():
             n, blocks = self._n, self._blocks
             z = x.reshape(-1, x.shape[-1]).astype(jnp.int32)
             a, b = jnp.concatenate([bi, bj]), jnp.concatenate([bj, bi])
+            s2 = jnp.concatenate([sign, sign])
             rows, mels = [], []
             if blocks == 0:
                 diag = 0.5 * U * jnp.sum(z * (z - 1), axis=-1)
@@ -234,12 +235,11 @@ def _register_operator():
                 ok = (na > 0) & (nb < MAX_OCC)
                 step = jnp.zeros((len(a), n), jnp.int32).at[jnp.arange(len(a)), a].add(-1).at[jnp.arange(len(a)), b].add(1)
                 rows.append(z[:, None] + jnp.where(ok[..., None], step, 0))
-                mels.append(jnp.where(ok, -jnp.sqrt(1.0 * na * (nb + 1)), 0.0))
+                mels.append(jnp.where(ok, -s2 * jnp.sqrt(1.0 * na * (nb + 1)), 0.0))
             else:
                 e, m = z[:, :blocks * n], z[:, blocks * n:]
                 occ = e.reshape(-1, blocks, n).sum(axis=1)
                 diag = w * m.sum(axis=-1) + U * jnp.sum(occ == 2, axis=-1)
-                s2 = jnp.concatenate([sign, sign])
                 below = jnp.concatenate([jnp.zeros((len(z), 1), jnp.int32), jnp.cumsum(z, axis=-1)], axis=-1)
                 for s in range(blocks):
                     p, q = s * n + a, s * n + b
@@ -444,13 +444,14 @@ def known_state(inst: dict, seed: int = 11) -> dict:
     """A state whose local energy is known on every configuration, on the instance itself, with both codes for the
     matrix elements. Phonons: electrons fixed at random sites and each oscillator in its shifted ground state (a coherent state),
     E = U D - (g^2 / w) sum n_i^2. Bose-Hubbard: all bosons in the uniform orbital, psi = prod n_i!^(-1/2), where the hopping
-    gives minus the sum over the bosons of their site's number of bonds."""
+    gives minus the sum over the bosons of their site's number of bonds,
+    a bond with a turned sign counted as -1."""
     from scipy.special import gammaln
     rng, p, n = np.random.default_rng(seed), params(inst), int(inst["n_sites"])
     _, H, _, meta = build(inst)
     if inst["model"] == "BoseHubbard":
         x = np.stack([np.bincount(rng.integers(0, n, p["n_b"]), minlength=n) for _ in range(8)])
-        deg = np.bincount(np.array([b[:2] for b in bonds(inst)]).ravel(), minlength=n)
+        deg = np.bincount(np.array([b[:2] for b in bonds(inst)]).ravel(), np.repeat([b[2] for b in bonds(inst)], 2), n)
         want, name = -x @ deg + 0.5 * p["U"] * np.sum(x * (x - 1), axis=1), "every boson in the uniform orbital"
 
         def logpsi(z):
