@@ -334,6 +334,9 @@ no other region exists.
   from Kronecker products.
 - **Start.** Random electrons with Poisson phonons around (g n / w)^2. psi may vanish there, for example for a product of tiles with
   fixed electron numbers, so a chain takes the first of twelve starts where psi is finite.
+- **Second sampler.** With equal chances for all pairs of sites, a charge order 2020 / 0202 on 8 sites flipped too rarely (R-hat 1.5 on
+  it after 256 sweeps), and a 32-site state failed the R-hat gate with the right energy. Pairs are now chosen as 1 / distance and a
+  window of sites can turn by one with all it holds (R-hat 1.05).
 - **Open.** Weight that no chain reaches stays unseen, as for the other fermion models: there is no tempering here.
 
 ## Research fork (2026-12-30): atoms and molecules (`qrec_verify/atoms.py`)
@@ -381,6 +384,13 @@ no other region exists.
 - **Cost.** Pairs of an electron and a core are sorted by the size of their term, and blocks below 1e-10 hartree are skipped.
 - **Which nuclei.** The row's `variant` text is matched as a whole and the cores must add up to `core_electrons`. Any other
   wording is refused.
+
+## Research fork (2026-12-30): atoms and molecules in a Gaussian basis
+
+- **Open shells.** NetKet's `from_pyscf_molecule` puts pyscf's (N_up, N_dn) into a space whose order is (down, up). With unequal
+  numbers the operator is therefore built from pyscf's transformed integrals, the route of a state's own orbitals.
+- **Basis files.** pyscf's loader returns every line of a file for an element that is not in it, which gives a wrong Hamiltonian without
+  an error. The verifier picks an element's lines itself and refuses an element without any. The files are part of the source digest.
 
 ## Open: ways not closed yet
 
