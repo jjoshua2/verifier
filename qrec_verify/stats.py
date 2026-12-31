@@ -393,10 +393,20 @@ def _sampler_gates(logabs, acc, th, vals, gates):
                           f"+{dl:.2f}, weight {w:.3g}"))
 
 
-def grades(values: dict, th: Thresholds = Thresholds()) -> dict:
-    """The status of diagnose's gates on the statistics of energy and log psi, from the numbers it keeps. For the audit of a
-    card, which must not say pass beside a number that fails. Raises KeyError or TypeError where a number is missing."""
+GRADED = ("chains", "acceptance", "modes", "rhat", "ess", "sigma_agreement", "thermalisation", "tails")
+
+
+def grades(values: dict, n_chains: int, th: Thresholds = Thresholds()) -> dict:
+    """The status of diagnose's gates in GRADED, from the numbers it keeps. For the audit of a card, which must not say pass
+    beside a number that fails. Raises KeyError or TypeError where a number is missing."""
     v, out = values, {}
+    out["chains"] = "pass" if n_chains >= th.min_chains_pass else "warn" if n_chains >= th.min_chains_warn else "fail"
+    if "acceptance_mean" in v:
+        stuck = v["chains_frozen_last_quarter"] > 0 or v["acceptance_mean"] <= th.acc_min
+        out["acceptance"] = "fail" if stuck else "pass" if v["acceptance_last_over_first"] >= th.acc_decay_warn else "warn"
+    if "mode_weight" in v:
+        heavy = v["mode_weight"] > th.mode_weight
+        out["modes"] = "fail" if heavy and v["high_chain_delta_logabs"] >= th.mode_delta_fail else "warn" if heavy else "pass"
     rhats = [np.nan if v[k] is None else float(v[k]) for k in ("e_rhat", "logabs_rhat") if k in v]        # JSON has no nan
     if rhats:
         r = max(rhats)                                      # in diagnose's order: a constant log psi has none and doesn't count

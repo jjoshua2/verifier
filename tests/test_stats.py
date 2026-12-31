@@ -176,11 +176,14 @@ def test_grades_from_the_kept_numbers_are_those_of_the_gates():
     series = [noise, noise[:16, :64], noise + np.linspace(0, 1, 256), noise + 0.3 * chains, noise + chains, rng.standard_t(1.5, size=(128, 256)),
               np.cumsum(noise, 1), np.ones((128, 256)), np.where(np.arange(256) < 40, noise + 3, noise)]
     for e in series:
-        for logabs in (None, noise[: len(e), : e.shape[1]], (noise + 2 * chains)[: len(e), : e.shape[1]], np.zeros_like(e)):
-            d = S.diagnose(e, logabs, np.full(e.shape, 0.5))
+        high = (np.arange(len(e)) < len(e) // 8)[:, None]
+        for logabs, acc in ((None, 0.5), (noise[: len(e), : e.shape[1]], 0.5), ((noise + 2 * chains)[: len(e), : e.shape[1]], 0.0),
+                            (np.zeros_like(e), 0.5), (0.1 * noise[: len(e), : e.shape[1]] + 1.0 * high, np.linspace(0.9, 0.1, e.shape[1])),
+                            (0.1 * noise[: len(e), : e.shape[1]] + 8.0 * high, 0.5)):
+            d = S.diagnose(e, logabs, np.broadcast_to(acc, e.shape))
             said = {g.name: g.status for g in d.gates}
-            want = S.grades(d.values)
-            assert all(said[k] == v for k, v in want.items()) and set(want) == set(said) & {
-                "rhat", "ess", "sigma_agreement", "thermalisation", "tails"}, (said, want)
+            want = S.grades(d.values, d.n_chains)
+            assert want == {k: v for k, v in said.items() if k in S.GRADED}, (said, want)
             seen |= set(want.items())
-    assert {("rhat", "pass"), ("rhat", "warn"), ("rhat", "fail"), ("ess", "warn"), ("tails", "warn"), ("thermalisation", "fail")} <= seen
+    assert {("rhat", "pass"), ("rhat", "warn"), ("rhat", "fail"), ("ess", "warn"), ("tails", "warn"), ("thermalisation", "fail"), ("chains", "warn"),
+            ("acceptance", "pass"), ("acceptance", "fail"), ("acceptance", "warn"), ("modes", "pass"), ("modes", "warn"), ("modes", "fail")} <= seen
