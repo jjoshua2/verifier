@@ -39,6 +39,9 @@ import numpy as np
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent        # the verifier checkout: the child's PYTHONPATH
 FIXED_BATCH = 512                                            # batch of an export without a symbolic batch
+SHARED_DERIVATIVES = True       # continuous space: take the Laplacian from a second export of the child. Off with --plain
+SHARED_FROM = 150               # coordinates from which that is faster
+DIRECTIONS, DIRECTIONS_SIZE = 32, 5_000_000     # at a time, at most, and times coordinates^2 for the memory: 16 at 543
 NS_DESC = ("child process in its own user, mount, network and PID namespaces (unshare -rmnpf); the scorer's "
            "files read-only to it")
 
@@ -278,6 +281,7 @@ class ExportedLogPsi:
         import jax
         import jax.numpy as jnp
         self.exp, self.n_dof, self.fixed = exp, int(n_dof), fixed
+        self.second = None      # SecondDerivatives of the same function, if the child sent them and they passed check_second
         self.buf = buf          # the serialised bytes: the deserialised artefact reads from them, so they stay alive
         d = self.n_dof
 
@@ -307,6 +311,85 @@ class ExportedLogPsi:
         lead = x.shape[:-1]
         y = self._call(variables, jnp.reshape(jnp.asarray(x), (-1, self.n_dof)).astype(jnp.float64))
         return y.reshape(lead)
+
+
+class SecondDerivatives:
+    """The child's second export for a state in continuous space: (variables, x (d,), t (k, d)) -> 1 + d complex numbers,
+    sum_i t_i H t_i for the Hessian H of log psi at x, and its gradient. The part all directions share is evaluated once and k
+    directions go through the rest together, where 'revrev' evaluates everything again for each. These are the state's own
+    derivative rules, as in the first export: no more and no less trusted, and held to the same finite differences of psi."""
+
+    def __init__(self, blob: bytes, platform: str, n_dof: int, k: int, what: str):
+        from jax import export
+        self.buf = bytearray(blob)
+        self.exp = export.deserialize(self.buf)
+        check_exported(self.exp, platform, 0, f"{what}, second derivatives")
+        self.n_dof, self.k = int(n_dof), int(k)
+
+    def along(self, variables, x, t):
+        """x (d,), t (k, d)"""
+        y = self.exp.call(variables, x, t)
+        return y[0], y[1:]
+
+    def laplacian(self, variables, x):
+        """x (b, d) -> the Laplacian and the gradient of log psi, both complex. One row after another, so that memory doesn't
+        grow with b"""
+        import jax
+        import jax.numpy as jnp
+        d, k = self.n_dof, self.k
+        if x.shape[-1] != d:
+            raise ValueError(f"expected {d} coordinates")
+
+        def row(y):
+            def some(c):
+                return self.along(variables, y, jax.nn.one_hot(c, d, dtype=y.dtype))     # columns past the last are zero
+            h, g = jax.lax.map(some, jnp.arange(-(-d // k) * k).reshape(-1, k))
+            return h.sum(0), g[0]
+        return jax.lax.map(row, x)
+
+
+def check_second(fn, variables, inst, rows: int = 2, rtol: float = 1e-9) -> float:
+    """fn.second against reverse over reverse of the first export, along random directions at random configurations. Raises
+    ValueError where they differ. Returns the largest relative difference."""
+    import jax
+    import jax.numpy as jnp
+    d, k = fn.n_dof, fn.second.k
+    rng = np.random.default_rng(20261231)
+    n = max(d // 3, 1)
+    x = rng.uniform(size=(rows, d)) * _extent(inst, d, n)
+    t = rng.normal(size=(rows, d))
+
+    def grads(y):
+        ones = jnp.ones(y.shape[0])
+        return tuple(jax.vjp(lambda z: part(fn(variables, z)), y)[1](ones)[0] for part in (jnp.real, jnp.imag))
+
+    @jax.jit
+    def reference(y, u):
+        (gr, gi), pull = jax.vjp(grads, y)
+        zero = jnp.zeros_like(u)
+        return (pull((u, zero))[0] * u).sum(-1) + 1j * (pull((zero, u))[0] * u).sum(-1), gr + 1j * gi
+
+    @jax.jit
+    def second(y, u):
+        return jax.lax.map(lambda a: fn.second.along(variables, a[0], jnp.zeros((k, d)).at[0].set(a[1])), (y, u))
+    worst = 0.0
+    for a, b in zip(second(jnp.asarray(x), jnp.asarray(t)), reference(jnp.asarray(x), jnp.asarray(t))):
+        a, b = np.asarray(a).reshape(rows, -1), np.asarray(b).reshape(rows, -1)
+        rel = np.abs(a - b).max(1) / np.maximum(1.0, np.abs(b).max(1))
+        if not np.all(rel <= rtol):                       # also if one of them is not finite
+            raise ValueError(f"the second export differs from the first by {np.max(rel):.2g}")
+        worst = max(worst, float(rel.max()))
+    return worst
+
+
+def _extent(inst, d: int, n: int) -> float:
+    """The side of a box of random configurations: about the volume of the cell of a gas, some bohr for bound electrons"""
+    from . import instance as I
+    if inst["model"] in I.HEG_MODELS:
+        from . import continuum as CT
+        cell = CT.cell_from_instance(inst)
+        return float(abs(np.linalg.det(cell.A)) ** (1 / cell.dim))
+    return 2.0 * n ** (1 / 3)
 
 
 def _exported_module():
@@ -346,13 +429,15 @@ def load_exported(kind: str, rest: str, params: str | None, inst: dict, *, kerne
     from . import external as EX
     plat = export_platform()
     cont = EX.continuous(inst)
-    init = {"instance": inst, "kernel": kernel, "platform": plat, "continuous": cont}
+    init = {"instance": inst, "kernel": kernel, "platform": plat, "continuous": cont,
+            "directions": cont and SHARED_DERIVATIVES and EX.n_dof(inst) >= SHARED_FROM}
     env = {"JAX_PLATFORMS": "cpu", "XLA_PYTHON_CLIENT_PREALLOCATE": "false"}   # the child only traces
     child = Child("export", f"{kind}:{rest}", params, init, read_only, env)
     try:
         head = json.loads(child.frame())
         blob = child.frame()
         kblob = child.frame() if head["kernel"] else None
+        dblob = child.frame() if head.get("directions") else None
         leaves = _npz_leaves(child.frame())
     finally:
         child.close()
@@ -376,6 +461,17 @@ def load_exported(kind: str, rest: str, params: str | None, inst: dict, *, kerne
     d = EX.n_dof(inst)
     fn = ExportedLogPsi(exp, d, head.get("fixed"), rowwise_vmap=not cont, buf=buf)
     model = _exported_module()(fn=fn)
+    shared = None
+    if init["directions"]:
+        shared = {"used": False, "why_not": head.get("directions_error")}
+        if dblob is not None:
+            try:
+                fn.second = SecondDerivatives(dblob, plat, d, head["directions"], f"{kind} state {rest}")
+                shared = {"used": True, "directions": head["directions"],
+                          "largest_difference": check_second(fn, variables, inst)}
+            except (ValueError, TypeError, RuntimeError, NotImplementedError, MemoryError) as exc:
+                fn.second = None
+                shared["why_not"] = f"{type(exc).__name__}: {str(exc)[:300]}"
     kern = None
     if kblob is not None:
         kbuf = bytearray(kblob)
@@ -390,6 +486,8 @@ def load_exported(kind: str, rest: str, params: str | None, inst: dict, *, kerne
             + (f", fixed batch {head['fixed']}" if head.get("fixed") else ", symbolic batch")
             + (", derivatives to second order (reverse mode)" if cont else ""),
             "variables_from": source}
+    if shared is not None:
+        info["shared_derivatives"] = shared
     if head.get("symbolic_error"):
         info["symbolic_batch_error"] = head["symbolic_error"]
     return model, variables, kern, info
@@ -441,6 +539,23 @@ def serve_export(kind_rest: str, params: str | None, init: dict, out) -> None:
         k = SC.make_kernel(init["kernel"], model, inst)
         kexp, head["kernel_fixed"], _ = do_export(lambda v, x: jnp.asarray(k(v, x.astype(native))).reshape(x.shape[0]))
         blobs.append(kexp.serialize(vjp_order=0))
+    if init.get("directions"):
+        # Forward over reverse. A state without a forward or a reverse rule somewhere keeps to the first export.
+        k = min(DIRECTIONS, max(4, DIRECTIONS_SIZE // d ** 2))
+
+        def second(v, x, t):
+            def grads(y):
+                return tuple(jax.grad(lambda z: part(f(v, z[None])[0]))(y) for part in (jnp.real, jnp.imag))
+            (gr, gi), along = jax.linearize(grads, x)
+            hr, hi = jax.vmap(along)(t)
+            return jnp.concatenate([(jnp.vdot(hr, t) + 1j * jnp.vdot(hi, t))[None], gr + 1j * gi])
+        try:
+            dexp = export.export(jax.jit(second), platforms=plats)(
+                vspec, jax.ShapeDtypeStruct((d,), jnp.float64), jax.ShapeDtypeStruct((k, d), jnp.float64))
+            blobs.append(dexp.serialize(vjp_order=0))
+            head["directions"] = k
+        except Exception as exc:  # noqa: BLE001
+            head["directions_error"] = f"{type(exc).__name__}: {str(exc)[:300]}"
     write_frame(out, json.dumps(head).encode())
     for b in blobs:
         write_frame(out, bytes(b))

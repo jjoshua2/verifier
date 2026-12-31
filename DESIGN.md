@@ -291,6 +291,24 @@ with "<samples> <budget> <seconds>". open-problems maintainer/remeasure.sh reads
 sample in 2 h, or whose rate projects more than 48 h for the budget (Open Problems #109: 24 h of XLA compilation, no
 sample). The measurement does not depend on it.
 
+## Research fork (2026-12-31): one evaluation for many directions of the Laplacian
+
+An exported state has no forward mode, so since v1.12 its Laplacian is taken by reverse over reverse, one coordinate after
+another, and every one evaluates log psi and its gradient again. The child now also exports the second derivatives itself:
+(variables, x, k directions t) to sum t H t and the gradient, forward over reverse, with everything the directions share
+evaluated once. The scorer passes the unit vectors, k at a time (32, fewer from 396 coordinates on, for the memory).
+
+What it means for trust: nothing new. Both derivatives of the first export come from the child as well and carry whatever
+rules the state defines. The check on them is `kinetic_paths`, finite differences of psi, and it is unchanged. Before a run
+the two exports are compared along random directions at two random configurations (limit 1e-9), which catches a compiler
+or export fault. If the export fails or they differ, the first one is used, and the scorecard says why
+(`isolation.shared_derivatives`). `--plain` leaves the second export out.
+
+Measured on 4 cores, seconds per configuration with four at a time: 130 electrons, plain form 1.50 against 2.75. Per
+coordinate with two at a time: the same cell with electrons that move in rounds 47 ms against 86, 2D with 90 and 114
+electrons 11 against 29 and 9 against 24, 2D with 58 electrons (116 coordinates) 5.7 against 3.9. So it starts at 150
+coordinates.
+
 ## lower-check 1 (2026-12-25): certified lower bounds
 
 `op_verify.py lower-check` (`qrec_verify/lower/`, `LOWER_BOUNDS.md`) is a path of its own: a declarative certificate, a

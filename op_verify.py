@@ -508,6 +508,8 @@ def main(argv=None):
 
     def load(i):
         try:
+            from qrec_verify import isolate
+            isolate.SHARED_DERIVATIVES = not getattr(a, "plain", False)
             return EX.load_state(a.state, a.params, i, chunk=a.host_chunk, kernel=a.kernel, read_only=ro)
         except ValueError as exc:
             ap.error(str(exc))
