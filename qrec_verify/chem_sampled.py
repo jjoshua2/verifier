@@ -36,6 +36,7 @@ Integrals: the Cholesky vectors of chem_large.py, and from them (pq|rr) and (pr|
 from __future__ import annotations
 
 import itertools
+import re
 
 import numpy as np
 
@@ -149,6 +150,14 @@ def keys(rows: int, seed: int, second: bool, call: int) -> np.ndarray:
     return np.asarray(jax.random.split(jax.random.PRNGKey(int(word >> np.uint64(2))), rows))
 
 
+def report(second: bool, electrons: int, orbitals: int, doubles: int | None = None, singles: int | None = None) -> dict:
+    """What a card says about the draws: `standard` and the numbers that follow from the row."""
+    out = standard(second, electrons)
+    out.update({k: v for k, v in (("doubles", doubles), ("singles", singles)) if v is not None})
+    every = electrons * orbitals
+    return dict(out, singles_drawn=every > out["singles"], configurations_per_sample=1 + min(every, out["singles"]) + out["doubles"])
+
+
 class LocalEnergy:
     """(variables, x) -> local energies of any state on a chem_large.FactorisedHamiltonian."""
     sampled_doubles = True
@@ -173,8 +182,7 @@ class LocalEnergy:
         self._apply = jax.jit(lambda v, y: model.apply(v, y))
 
     def report(self) -> dict:
-        return dict(standard(self.second, sum(self.counts)), doubles=self.doubles, singles=self.singles, configurations_per_sample=self.rows,
-                    singles_drawn=bool(self.drawn_singles),
+        return dict(report(self.second, sum(self.counts), self.n, self.doubles, self.singles),
                     note="variance_total includes the noise of the draws, so it is above the variance of the state")
 
     def _one(self, t, x, key):
@@ -335,13 +343,16 @@ def _reduce(logs, w):
 
 
 CHECKED = "plain loops on the same draws"
+ROWS = 2                     # of every block, checked so
 
 
 def expected(inst: dict, c: dict, meta: dict) -> bool:
     """Must the score of this card have drawn its excitations? Above chem.MAX_ORBITALS all do, except determinants and submitted kernels."""
     from . import chem
+    kernel = meta.get("kernel_sha256")
+    submitted = isinstance(kernel, str) and re.fullmatch("[0-9a-f]{64}", kernel) is not None
     return (chem.is_chem(inst) and c.get("kind") != "mps" and "orbitals" not in c and "orbitals_sha256" not in meta
-            and meta.get("framework") != "det" and not meta.get("kernel_sha256") and chem.n_orbitals(inst) > chem.MAX_ORBITALS)
+            and meta.get("framework") != "det" and not submitted and chem.n_orbitals(inst) > chem.MAX_ORBITALS)
 
 
 def evidence_problem(inst: dict, c: dict, meta: dict) -> str | None:
@@ -351,19 +362,19 @@ def evidence_problem(inst: dict, c: dict, meta: dict) -> str | None:
     if not expected(inst, c, meta):
         return None if "sampled_doubles" not in c else "draws of excitations on a score that makes none"
     p = chem.params(inst)
-    want = standard(c.get("variant") == "second", p["n_up"] + p["n_dn"])
-    if not isinstance(drawn, dict) or any(drawn.get(k) != v for k, v in want.items()):
+    want = report(c.get("variant") == "second", p["n_up"] + p["n_dn"], chem.n_orbitals(inst))
+    if not isinstance(drawn, dict) or any(type(drawn.get(k)) is not type(v) or drawn[k] != v for k, v in want.items()):
         return "missing or nonstandard draws of excitations"
     checks = c.get("kernel_checks")
     for g in checks if isinstance(checks, list) and checks else [None]:
         rel = g.get("max_rel") if isinstance(g, dict) else None
-        if (not isinstance(g, dict) or g.get("estimator") != CHECKED or type(g.get("n")) is not int or g["n"] < 1 or g.get("pass") is not True
+        if (not isinstance(g, dict) or g.get("estimator") != CHECKED or type(g.get("n")) is not int or g["n"] != ROWS or g.get("pass") is not True
                 or type(rel) is not float or not 0 <= rel <= SC.KERNEL_CHECK["rtol"]):
             return "missing or failed check of the drawn local energies by plain loops"
     return None
 
 
-def kernel_check(kernel: LocalEnergy, variables, x, rtol: float, ek=None, at=None, count: int = 2) -> dict:
+def kernel_check(kernel: LocalEnergy, variables, x, rtol: float, ek=None, at=None, count: int = ROWS) -> dict:
     """The compiled estimates against `LocalEnergy.plain` on the same draws, for the first `count` of the rows `at` of the last call.
     Without `at`, x is asked now."""
     x = np.asarray(x)
