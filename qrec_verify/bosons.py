@@ -287,9 +287,9 @@ def describe(inst: dict, second: bool) -> str:
     if inst["model"] == "BoseHubbard":
         return (f"second sampler: a boson moved between any two sites 0.50 + occupations of two sites exchanged 0.50, "
                 f"{chains} chains" if second else f"a boson moved along a bond, {chains} chains")
-    return (f"second sampler: electron moved to any empty site 0.20 + any two sites exchanged with their phonons 0.25 + "
+    return (f"second sampler: electron moved to any empty site 0.20 + any two sites exchanged with their phonons 0.20 + "
             f"without their electrons 0.10 + phonon moved between any two sites 0.15 + 2 or 3 phonons added or removed 0.10 "
-            f"+ 1 phonon 0.20, {chains} chains" if second else
+            f"+ a window of sites turned by one 0.10 + 1 phonon 0.15, any two sites chosen as 1 / distance, {chains} chains" if second else
             f"electron hop along a bond 0.25 + bond's two sites exchanged with their phonons 0.25 + one phonon added or "
             f"removed 0.50, {chains} chains")
 
@@ -338,12 +338,16 @@ def sampler(system, second: bool = False):
     blocks = meta["blocks"]
     bl = jnp.asarray(np.array([[i, j] for i, j, _ in meta["bonds"][0]], dtype=np.int32))
 
+    apart = np.arange(1, n)
+    apart = jnp.asarray(np.log(1.0 / np.minimum(apart, n - apart)))
+
     def pair(key, any_two):
-        """Two distinct sites in random order: a random bond, or any two."""
+        """Two distinct sites in random order: a random bond, or any two, the chance falling as one over their distance along
+        the ring of site numbers (symmetric). With equal chances a charge order of 8 sites flipped too rarely: R-hat 1.5."""
         k1, k2 = jax.random.split(key)
         if any_two:
             i = jax.random.randint(k1, (), 0, n)
-            return i, (i + jax.random.randint(k2, (), 1, n)) % n
+            return i, (i + 1 + jax.random.categorical(k2, apart)) % n
         b = bl[jax.random.randint(k1, (), 0, len(bl))]
         flip = jax.random.bernoulli(k2)
         return jnp.where(flip, b[1], b[0]), jnp.where(flip, b[0], b[1])
@@ -375,9 +379,14 @@ def sampler(system, second: bool = False):
             both = swap(both, c * n + i, c * n + j)
         one = z.at[ph + site].add(up)
         if second:
+            # everything in a window of sites moves on by one, the last site to the front: flips a charge order in one move
+            size = jnp.minimum(2 + jnp.floor((max(n // 2, 3) - 1) ** u[1]).astype(jnp.int32), n)
+            at = (jnp.arange(n) - i) % n
+            source = jnp.where(at < size, (i + (at - up) % size) % n, jnp.arange(n))
+            turned = z.reshape(blocks + 1, n)[:, source].reshape(-1)
             more = z.at[ph + site].add(up * (2 + (u[1] < 0.5)))
-            return jnp.select([u[0] < 0.2, u[0] < 0.45, u[0] < 0.55, u[0] < 0.7, u[0] < 0.8],
-                              [hop, both, swap(z, ph + i, ph + j), carry(z, ph + i, ph + j), more], one)
+            return jnp.select([u[0] < 0.2, u[0] < 0.4, u[0] < 0.5, u[0] < 0.65, u[0] < 0.75, u[0] < 0.85],
+                              [hop, both, swap(z, ph + i, ph + j), carry(z, ph + i, ph + j), more, turned], one)
         return jnp.select([u[0] < 0.25, u[0] < 0.5], [hop, both], one)
 
     move = phonons if blocks else bose

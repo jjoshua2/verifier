@@ -334,6 +334,9 @@ no other region exists.
   from Kronecker products.
 - **Start.** Random electrons with Poisson phonons around (g n / w)^2. psi may vanish there, for example for a product of tiles with
   fixed electron numbers, so a chain takes the first of twelve starts where psi is finite.
+- **Second sampler.** With equal chances for all pairs of sites, a charge order 2020 / 0202 on 8 sites flipped too rarely (R-hat 1.5 on
+  it after 256 sweeps), and a 32-site state failed the R-hat gate with the right energy. Pairs are now chosen as 1 / distance and a
+  window of sites can turn by one with all it holds (R-hat 1.05).
 - **Open.** Weight that no chain reaches stays unseen, as for the other fermion models: there is no tempering here.
 
 ## Open: ways not closed yet
