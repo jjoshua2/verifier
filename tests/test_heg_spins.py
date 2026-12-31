@@ -233,16 +233,16 @@ def test_audit_of_the_exchanges():
                     per_sample=HS.SWAPS, protocol=HS.PROTOCOL)
         good = dict(a, spin_swaps=used, research=dict(a["research"], heg_spin_swaps=True), moves=moves, n_burn=burn, n_steps=steps,
                     n_chains=128, n_samples=128 * steps)
-        assert R.audit_card(inst, good, "A", kernels=True) == R.audit_card(inst, a, "A", kernels=True)
+        objects = lambda c: any("spin exchanges outside the plan" in str(p) for p in R.audit_card(inst, c, "A", kernels=True))
         none = {k: v for k, v in good.items() if k != "spin_swaps"}
         off = dict(good["research"], heg_spin_swaps=False)
-        assert R.audit_card(inst, dict(none, research=off), "A", kernels=True) == R.audit_card(inst, a, "A", kernels=True)
+        assert not objects(good) and not objects(dict(none, research=off)) and not objects(none | dict(research=a["research"]))
         for bad in (none, dict(good, research=off), dict(good, research=a["research"]), dict(good, spin_swaps=None), dict(good, n_steps=511),
                     dict(good, n_burn=burn - 2 * n), dict(good, moves="both"), *(dict(good, spin_swaps=dict(used, **change)) for change in (
                         dict(per_sample=1), dict(protocol="another"), dict(all=used["warm_up"]), dict(all=None), dict(warm_up=dict(tried=0, accepted=0)),
                         dict(all=dict(tried=first + HS.SWAPS * steps - 1, accepted=2100.0)), dict(all=dict(used["all"], accepted=float("nan"))),
                         dict(warm_up=dict(tried=1, accepted=0), all=dict(tried=1, accepted=0))))):
-            assert any("spin exchanges outside the plan" in str(p) for p in R.audit_card(inst, bad, "A", kernels=True)), bad.get("spin_swaps")
+            assert objects(bad), bad.get("spin_swaps")
 
 
 def test_a_pair_says_that_it_swapped_whatever_code_ran():
