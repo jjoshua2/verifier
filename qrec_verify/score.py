@@ -1051,6 +1051,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     if inst["model"] in I.BOSON_MODELS:
         from . import bosons
         card["physics_gates"] = [bosons.floor_gate(inst, card["energy_total"], card["sigma_total"])]
+        card["max_occupation"] = bosons.MAX_OCC           # the measured state is the submitted one cut to this many on a site
         if not card["physics_gates"][0]["pass"]:
             card["status"] = "fail"
     # qualified = a valid energy: the gates did not fail (stuck chains, transients, frozen sampler),
