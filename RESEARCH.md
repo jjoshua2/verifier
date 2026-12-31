@@ -341,6 +341,25 @@ in hartree, with the nuclear repulsion.
 
 Not covered: pseudopotentials, frozen cores, basis sets and elements beyond krypton.
 
+## Hydrogen solids
+
+`score`, `pair`, `probe`, `info` and `neel-check` take QMBL's 11 `Solid` rows: 8 to 128 hydrogen atoms at fixed positions in a periodic
+cube, without a basis set, at the Gamma point. QMBL's verifier has no such route yet, so a pair is research evidence only.
+
+A state takes x of shape (batch, 3 N), positions in bohr in the frame of the instance's `cell` and `geometry`, the N_up spin-up
+electrons first, and returns log psi or (sign, log|psi|), as for the electron gas. Moving an electron by a cell vector must leave psi as
+it is. The energy is the total of the cell in hartree with the proton repulsion, and the shown one is per atom.
+
+- **Coulomb energy.** Ewald sums of electrons and protons over all images with a conducting boundary, the electron gas's convention.
+  Every score repeats it on 16 samples with plain sums over all charges and another splitting.
+- **Samplers, warm-up and samples** are the electron gas's: 128 chains and 65,536 samples, all-electron moves first, one-electron moves second.
+- **Hidden weight.** Crowded starts as for the electron gas, and single electrons are pulled towards up to eight protons, down to 1e-8 bohr.
+- **Floor.** An energy more than three error bars below a proven lower bound fails. The bound is 2 to 3 hartree per atom, far from tight.
+- **Known state** (`neel-check`): a determinant of plane waves mixed by the protons, whose energy has a closed form on the
+  instance itself.
+
+Not covered: other elements, twists, basis sets, and saved progress.
+
 ## Research-stable 2.8.0
 
 ### Harmonic quantum dots

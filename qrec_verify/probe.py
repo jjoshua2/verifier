@@ -68,6 +68,10 @@ def _inputs(inst, seed):
         from . import quantum_dot as QD
         dot = QD.dot_of(inst)
         return QD.start_positions(rng, dot, N, QD.rms_radius(dot) / np.sqrt(2)), dot
+    if inst["model"] in I.SOLID_MODELS:
+        from . import solids
+        cell = solids.solid_of(inst)
+        return (rng.random((N, cell.n, 3)) @ cell.A).reshape(N, -1), cell
     if inst["model"] in I.ATOM_MODELS:
         from . import atoms
         mol = atoms.molecule_of(inst)
@@ -130,6 +134,9 @@ def _sampled(inst, st, seed, out):
                               MOL.antisymmetry_gate(lp, system.n_up, system.n, 2, x,
                                                     np.asarray(lp(x)), np.random.default_rng(seed))])
         out["scope"] = "trap, Coulomb, repeat and exchange only"
+    elif inst["model"] in I.SOLID_MODELS:
+        from . import solids
+        out["checks"].extend([solids.coulomb_gate(system, system.coulomb(), x), *CT.state_gates(lp, system, x, seed=seed)])
     elif inst["model"] in I.ATOM_MODELS:
         from . import atoms
         out["checks"].extend([atoms.coulomb_gate(system, x), *MOL.state_gates(lp, system, x, seed=seed)])

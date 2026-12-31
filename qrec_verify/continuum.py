@@ -97,6 +97,13 @@ class Cell:
     def ks(self) -> np.ndarray:
         return self.twist @ self.B
 
+    def coulomb(self) -> "Ewald":
+        return Ewald.build(self.A)
+
+    def fd_step(self):
+        """(v1.12) Step of the finite-difference Laplacian: a number, or a function of the configurations (solids.py)."""
+        return fd_step(self)
+
 
 def make_cell(dim: int, lattice: str, n_up: int, n_dn: int, rs: float, twist=None) -> Cell:
     unit = unit_cell(dim, lattice)
@@ -296,7 +303,7 @@ def local_energy_parts_fn(model, variables, cell: Cell, ewald: Ewald, method: st
     molecule.kinetic_parts_batched (v1.12: also 'revrev' and 'fdpsi', which exported states need)."""
     import jax
     from .molecule import kinetic_parts_batched
-    kin = kinetic_parts_batched(logpsi_fn(model, variables), cell.n * cell.dim, method, fd_step(cell))
+    kin = kinetic_parts_batched(logpsi_fn(model, variables), cell.n * cell.dim, method, cell.fd_step())
     pe = jax.vmap(ewald.energy_fn(cell.n))
 
     def f(x):
@@ -581,9 +588,13 @@ def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cel
                 y[:, i] = r[:, j] + cc * dr
                 yield f"electron {i} to {j} x {cc:g}", y, dim * math.log(cc)
         for i, a in towards:
-            for cc in ANCHOR_C:
+            dr = r[:, i] - a
+            if cell is not None:                    # nearest image, and only maps that stay one to one on the cell
+                fa = dr @ Ainv
+                dr = (fa - np.round(fa)) @ cell.A
+            for cc in ANCHOR_C if cell is None else [c for c in ANCHOR_C if c < 1]:
                 y = r.copy()
-                y[:, i] = a + cc * (r[:, i] - a)
+                y[:, i] = a + cc * dr
                 yield f"electron {i} to the point {np.round(a, 3).tolist()} x {cc:g}", y, dim * math.log(cc)
 
     def logabs(z):
@@ -730,7 +741,7 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         raise ValueError("multiple HEG workers require the CPU backend")
     if kernel is not None and refresh_burnin:
         raise ValueError("a compiled kernel does not go with the burn-in redraw")
-    ewald = Ewald.build(cell.A)
+    ewald = cell.coulomb()
     lp = jax.jit(logpsi_fn(model, variables))
     eloc = jax.jit(local_energy_parts_fn(model, variables, cell, ewald, method))
 

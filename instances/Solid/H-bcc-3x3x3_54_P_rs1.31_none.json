@@ -1,0 +1,784 @@
+{
+  "model": "Solid",
+  "lattice": "bcc",
+  "n_sites": 54,
+  "boundary": "P",
+  "n_electrons": 54,
+  "params": {
+    "formula": "H",
+    "structure": "bcc",
+    "supercell": "3x3x3",
+    "rs": 1.31,
+    "N_up": 27,
+    "N_dn": 27,
+    "basis": "none",
+    "twist": "Gamma",
+    "cell": [
+      [
+        7.981761598847219,
+        0,
+        0
+      ],
+      [
+        0,
+        7.981761598847219,
+        0
+      ],
+      [
+        0,
+        0,
+        7.981761598847219
+      ]
+    ],
+    "geometry": [
+      {
+        "el": "H",
+        "r": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.3302935998078698,
+          1.3302935998078698,
+          1.3302935998078698
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0,
+          0,
+          2.6605871996157395
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.3302935998078698,
+          1.3302935998078698,
+          3.9908807994236093
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0,
+          0,
+          5.321174399231479
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.3302935998078698,
+          1.3302935998078698,
+          6.651467999039349
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0,
+          2.6605871996157395,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.3302935998078698,
+          3.9908807994236093,
+          1.3302935998078698
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0,
+          2.6605871996157395,
+          2.6605871996157395
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.3302935998078698,
+          3.9908807994236093,
+          3.9908807994236093
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0,
+          2.6605871996157395,
+          5.321174399231479
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.3302935998078698,
+          3.9908807994236093,
+          6.651467999039349
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0,
+          5.321174399231479,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.3302935998078698,
+          6.651467999039349,
+          1.3302935998078698
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0,
+          5.321174399231479,
+          2.6605871996157395
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.3302935998078698,
+          6.651467999039349,
+          3.9908807994236093
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0,
+          5.321174399231479,
+          5.321174399231479
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.3302935998078698,
+          6.651467999039349,
+          6.651467999039349
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          2.6605871996157395,
+          0,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          3.9908807994236093,
+          1.3302935998078698,
+          1.3302935998078698
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          2.6605871996157395,
+          0,
+          2.6605871996157395
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          3.9908807994236093,
+          1.3302935998078698,
+          3.9908807994236093
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          2.6605871996157395,
+          0,
+          5.321174399231479
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          3.9908807994236093,
+          1.3302935998078698,
+          6.651467999039349
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          2.6605871996157395,
+          2.6605871996157395,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          3.9908807994236093,
+          3.9908807994236093,
+          1.3302935998078698
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          2.6605871996157395,
+          2.6605871996157395,
+          2.6605871996157395
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          3.9908807994236093,
+          3.9908807994236093,
+          3.9908807994236093
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          2.6605871996157395,
+          2.6605871996157395,
+          5.321174399231479
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          3.9908807994236093,
+          3.9908807994236093,
+          6.651467999039349
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          2.6605871996157395,
+          5.321174399231479,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          3.9908807994236093,
+          6.651467999039349,
+          1.3302935998078698
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          2.6605871996157395,
+          5.321174399231479,
+          2.6605871996157395
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          3.9908807994236093,
+          6.651467999039349,
+          3.9908807994236093
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          2.6605871996157395,
+          5.321174399231479,
+          5.321174399231479
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          3.9908807994236093,
+          6.651467999039349,
+          6.651467999039349
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          5.321174399231479,
+          0,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          6.651467999039349,
+          1.3302935998078698,
+          1.3302935998078698
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          5.321174399231479,
+          0,
+          2.6605871996157395
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          6.651467999039349,
+          1.3302935998078698,
+          3.9908807994236093
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          5.321174399231479,
+          0,
+          5.321174399231479
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          6.651467999039349,
+          1.3302935998078698,
+          6.651467999039349
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          5.321174399231479,
+          2.6605871996157395,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          6.651467999039349,
+          3.9908807994236093,
+          1.3302935998078698
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          5.321174399231479,
+          2.6605871996157395,
+          2.6605871996157395
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          6.651467999039349,
+          3.9908807994236093,
+          3.9908807994236093
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          5.321174399231479,
+          2.6605871996157395,
+          5.321174399231479
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          6.651467999039349,
+          3.9908807994236093,
+          6.651467999039349
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          5.321174399231479,
+          5.321174399231479,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          6.651467999039349,
+          6.651467999039349,
+          1.3302935998078698
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          5.321174399231479,
+          5.321174399231479,
+          2.6605871996157395
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          6.651467999039349,
+          6.651467999039349,
+          3.9908807994236093
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          5.321174399231479,
+          5.321174399231479,
+          5.321174399231479
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          6.651467999039349,
+          6.651467999039349,
+          6.651467999039349
+        ]
+      }
+    ],
+    "geometry_source": "3x3x3 conventional cubic cells of bcc hydrogen in a cube of side L = (4πN/3)^(1/3) rs = 7.981761599 bohr (RULES.md 13.1); the source gives the structure, N and rs"
+  },
+  "instance_id": "Solid/H-bcc-3x3x3_54_P_rs1.31_none",
+  "rows": [
+    {
+      "energy": -28.3014,
+      "sigma": 0.0162,
+      "energy_variance": 3.4668,
+      "dof": 54,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "SJ",
+      "method_detail": "plane-wave orbitals, optimized Jastrow factor (SJ-PW)",
+      "method_as_published": "VMC [plane-wave orbitals, optimized Jastrow factor (SJ-PW)]",
+      "family": "classic VMC",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "M. Holzmann, D. M. Ceperley, C. Pierleoni, K. Esler, Backflow correlations for the electron gas and metallic hydrogen, Physical Review E 68, 046707 (2003), arXiv:cond-mat/0304165, doi:10.1103/PhysRevE.68.046707",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-29",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-29",
+        "method": "source text of arXiv:cond-mat/0304165 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; reader 2026-11-29 and a journal-version reading from the page images 2026-11-29",
+        "reported_as": "−0.5241(3), σ² = 0.0642(9) (hartree per atom)",
+        "note": "Table III, N = 54, SJ-PW, column E_v (sources/cond-mat-0304165.txt line 681); the σ² column, stored as Var(H)/N in hartree² per atom: the caption says 'σ is the variance per electron' with no unit, and Linteau et al., Phys. Rev. Research 8, L022007 (2026), Table 1, reprint these numbers as σ²/N in hartree units (ruled 2026-12-01); version read: arXiv text (sources/cond-mat-0304165.txt); journal version read 2026-11-29 (publisher PDF, page images), the same digits: Phys. Rev. E 68, 046707 (2003), Table III | Table III caption: 'Energies for bcc hydrogen at rs=1.31 ... Energies are given in hartrees per atom. Periodic boundary conditions (Γ point) and Ewald sums were used'; protons classical and fixed on the lattice (λ_p = 0, Sec. I). Sec. I says 'Energies of the QMC calculations are given in Rydbergs per electron'; the Table III caption's hartrees per atom is the unit of the table itself, and arXiv:2504.07062 (Table 1, 'in units of hartree') and arXiv:2601.02508 (Table S2, 'energies per atom (Ha)') print the same numbers as Ha per atom. E/N x N stored.",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -28.7766,
+      "sigma": 0.0054,
+      "energy_variance": null,
+      "dof": 54,
+      "einf": null,
+      "v_score": null,
+      "method": "FN-DMC",
+      "ansatz": "SJ",
+      "method_detail": "plane-wave orbitals, optimized Jastrow factor (SJ-PW)",
+      "method_as_published": "FN-DMC (trial state) [trial state: Slater-Jastrow, plane-wave orbitals, optimized Jastrow factor (SJ-PW)]",
+      "family": "DMC",
+      "bound_type": "projected",
+      "bound_type_reason": "AFQMC, fixed-node or lattice-regularised DMC, coupled cluster, MRCI+Q or an embedding method; not a bound (RULES.md 13.4; assigned during source reading)",
+      "reference": "M. Holzmann, D. M. Ceperley, C. Pierleoni, K. Esler, Backflow correlations for the electron gas and metallic hydrogen, Physical Review E 68, 046707 (2003), arXiv:cond-mat/0304165, doi:10.1103/PhysRevE.68.046707",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-29",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-29",
+        "method": "source text of arXiv:cond-mat/0304165 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; reader 2026-11-29 and a journal-version reading from the page images 2026-11-29",
+        "reported_as": "−0.5329(1) (hartree per atom)",
+        "note": "Table III, N = 54, SJ-PW, column E_DMC (sources/cond-mat-0304165.txt line 681); version read: arXiv text (sources/cond-mat-0304165.txt); journal version read 2026-11-29 (publisher PDF, page images), the same digits: Phys. Rev. E 68, 046707 (2003), Table III | Table III caption: 'Energies for bcc hydrogen at rs=1.31 ... Energies are given in hartrees per atom. Periodic boundary conditions (Γ point) and Ewald sums were used'; protons classical and fixed on the lattice (λ_p = 0, Sec. I). Sec. I says 'Energies of the QMC calculations are given in Rydbergs per electron'; the Table III caption's hartrees per atom is the unit of the table itself, and arXiv:2504.07062 (Table 1, 'in units of hartree') and arXiv:2601.02508 (Table S2, 'energies per atom (Ha)') print the same numbers as Ha per atom. E/N x N stored.",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -28.971,
+      "sigma": 0.027,
+      "energy_variance": null,
+      "dof": 54,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "SJ",
+      "method_detail": "LDA orbitals, optimized 1-body factor and Jastrow factor (LDA)",
+      "method_as_published": "VMC [LDA orbitals, optimized 1-body factor and Jastrow factor (LDA)]",
+      "family": "classic VMC",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "M. Holzmann, D. M. Ceperley, C. Pierleoni, K. Esler, Backflow correlations for the electron gas and metallic hydrogen, Physical Review E 68, 046707 (2003), arXiv:cond-mat/0304165, doi:10.1103/PhysRevE.68.046707",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-29",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-29",
+        "method": "source text of arXiv:cond-mat/0304165 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; reader 2026-11-29 and a journal-version reading from the page images 2026-11-29",
+        "reported_as": "−0.5365(5) (hartree per atom)",
+        "note": "Table III, N = 54, LDA, column E_v (sources/cond-mat-0304165.txt line 682); version read: arXiv text (sources/cond-mat-0304165.txt); journal version read 2026-11-29 (publisher PDF, page images), the same digits: Phys. Rev. E 68, 046707 (2003), Table III | Table III caption: 'Energies for bcc hydrogen at rs=1.31 ... Energies are given in hartrees per atom. Periodic boundary conditions (Γ point) and Ewald sums were used'; protons classical and fixed on the lattice (λ_p = 0, Sec. I). Sec. I says 'Energies of the QMC calculations are given in Rydbergs per electron'; the Table III caption's hartrees per atom is the unit of the table itself, and arXiv:2504.07062 (Table 1, 'in units of hartree') and arXiv:2601.02508 (Table S2, 'energies per atom (Ha)') print the same numbers as Ha per atom. E/N x N stored.",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -29.106,
+      "sigma": 0.027,
+      "energy_variance": null,
+      "dof": 54,
+      "einf": null,
+      "v_score": null,
+      "method": "FN-DMC",
+      "ansatz": "SJ",
+      "method_detail": "LDA orbitals, optimized 1-body factor and Jastrow factor (LDA)",
+      "method_as_published": "FN-DMC (trial state) [trial state: Slater-Jastrow, LDA orbitals, optimized 1-body factor and Jastrow factor (LDA)]",
+      "family": "DMC",
+      "bound_type": "projected",
+      "bound_type_reason": "AFQMC, fixed-node or lattice-regularised DMC, coupled cluster, MRCI+Q or an embedding method; not a bound (RULES.md 13.4; assigned during source reading)",
+      "reference": "M. Holzmann, D. M. Ceperley, C. Pierleoni, K. Esler, Backflow correlations for the electron gas and metallic hydrogen, Physical Review E 68, 046707 (2003), arXiv:cond-mat/0304165, doi:10.1103/PhysRevE.68.046707",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-29",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-29",
+        "method": "source text of arXiv:cond-mat/0304165 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; reader 2026-11-29 and a journal-version reading from the page images 2026-11-29",
+        "reported_as": "−0.5390(5) (hartree per atom)",
+        "note": "Table III, N = 54, LDA, column E_DMC (sources/cond-mat-0304165.txt line 682); version read: arXiv text (sources/cond-mat-0304165.txt); journal version read 2026-11-29 (publisher PDF, page images), the same digits: Phys. Rev. E 68, 046707 (2003), Table III | Table III caption: 'Energies for bcc hydrogen at rs=1.31 ... Energies are given in hartrees per atom. Periodic boundary conditions (Γ point) and Ewald sums were used'; protons classical and fixed on the lattice (λ_p = 0, Sec. I). Sec. I says 'Energies of the QMC calculations are given in Rydbergs per electron'; the Table III caption's hartrees per atom is the unit of the table itself, and arXiv:2504.07062 (Table 1, 'in units of hartree') and arXiv:2601.02508 (Table S2, 'energies per atom (Ha)') print the same numbers as Ha per atom. E/N x N stored.",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -28.7874,
+      "sigma": 0.0324,
+      "energy_variance": 1.782,
+      "dof": 54,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "SJB",
+      "method_detail": "optimized e-p backflow, e-p polarization and Jastrow (BF3-O ep)",
+      "method_as_published": "VMC (backflow) [optimized e-p backflow, e-p polarization and Jastrow (BF3-O ep)]",
+      "family": "backflow / Pfaffian",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "M. Holzmann, D. M. Ceperley, C. Pierleoni, K. Esler, Backflow correlations for the electron gas and metallic hydrogen, Physical Review E 68, 046707 (2003), arXiv:cond-mat/0304165, doi:10.1103/PhysRevE.68.046707",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-29",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-29",
+        "method": "source text of arXiv:cond-mat/0304165 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; reader 2026-11-29 and a journal-version reading from the page images 2026-11-29",
+        "reported_as": "−0.5331(6), σ² = 0.033(1) (hartree per atom)",
+        "note": "Table III, N = 54, BF3-O ep, column E_v (sources/cond-mat-0304165.txt line 683); the σ² column, stored as Var(H)/N in hartree² per atom: the caption says 'σ is the variance per electron' with no unit, and Linteau et al., Phys. Rev. Research 8, L022007 (2026), Table 1, reprint these numbers as σ²/N in hartree units (ruled 2026-12-01); version read: arXiv text (sources/cond-mat-0304165.txt); journal version read 2026-11-29 (publisher PDF, page images), the same digits: Phys. Rev. E 68, 046707 (2003), Table III | Table III caption: 'Energies for bcc hydrogen at rs=1.31 ... Energies are given in hartrees per atom. Periodic boundary conditions (Γ point) and Ewald sums were used'; protons classical and fixed on the lattice (λ_p = 0, Sec. I). Sec. I says 'Energies of the QMC calculations are given in Rydbergs per electron'; the Table III caption's hartrees per atom is the unit of the table itself, and arXiv:2504.07062 (Table 1, 'in units of hartree') and arXiv:2601.02508 (Table S2, 'energies per atom (Ha)') print the same numbers as Ha per atom. E/N x N stored.",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -29.0574,
+      "sigma": 0.0054,
+      "energy_variance": null,
+      "dof": 54,
+      "einf": null,
+      "v_score": null,
+      "method": "FN-DMC",
+      "ansatz": "SJB",
+      "method_detail": "optimized e-p backflow, e-p polarization and Jastrow (BF3-O ep)",
+      "method_as_published": "FN-DMC (trial state) [trial state: Slater-Jastrow-backflow, optimized e-p backflow, e-p polarization and Jastrow (BF3-O ep)]",
+      "family": "DMC",
+      "bound_type": "projected",
+      "bound_type_reason": "AFQMC, fixed-node or lattice-regularised DMC, coupled cluster, MRCI+Q or an embedding method; not a bound (RULES.md 13.4; assigned during source reading)",
+      "reference": "M. Holzmann, D. M. Ceperley, C. Pierleoni, K. Esler, Backflow correlations for the electron gas and metallic hydrogen, Physical Review E 68, 046707 (2003), arXiv:cond-mat/0304165, doi:10.1103/PhysRevE.68.046707",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-29",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-29",
+        "method": "source text of arXiv:cond-mat/0304165 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; reader 2026-11-29 and a journal-version reading from the page images 2026-11-29",
+        "reported_as": "−0.5381(1) (hartree per atom)",
+        "note": "Table III, N = 54, BF3-O ep, column E_DMC (sources/cond-mat-0304165.txt line 683); version read: arXiv text (sources/cond-mat-0304165.txt); journal version read 2026-11-29 (publisher PDF, page images), the same digits: Phys. Rev. E 68, 046707 (2003), Table III | Table III caption: 'Energies for bcc hydrogen at rs=1.31 ... Energies are given in hartrees per atom. Periodic boundary conditions (Γ point) and Ewald sums were used'; protons classical and fixed on the lattice (λ_p = 0, Sec. I). Sec. I says 'Energies of the QMC calculations are given in Rydbergs per electron'; the Table III caption's hartrees per atom is the unit of the table itself, and arXiv:2504.07062 (Table 1, 'in units of hartree') and arXiv:2601.02508 (Table S2, 'energies per atom (Ha)') print the same numbers as Ha per atom. E/N x N stored.",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -28.4094,
+      "sigma": 0.0054,
+      "energy_variance": 2.7864,
+      "dof": 54,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "SJB",
+      "method_detail": "analytical e-p backflow-3body only (BF3-A ep)",
+      "method_as_published": "VMC (backflow) [analytical e-p backflow-3body only (BF3-A ep)]",
+      "family": "backflow / Pfaffian",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "M. Holzmann, D. M. Ceperley, C. Pierleoni, K. Esler, Backflow correlations for the electron gas and metallic hydrogen, Physical Review E 68, 046707 (2003), arXiv:cond-mat/0304165, doi:10.1103/PhysRevE.68.046707",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-29",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-29",
+        "method": "source text of arXiv:cond-mat/0304165 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; reader 2026-11-29 and a journal-version reading from the page images 2026-11-29",
+        "reported_as": "−0.5261(1), σ² = 0.0516(3) (hartree per atom)",
+        "note": "Table III, N = 54, BF3-A ep, column E_v (sources/cond-mat-0304165.txt line 684); the σ² column, stored as Var(H)/N in hartree² per atom: the caption says 'σ is the variance per electron' with no unit, and Linteau et al., Phys. Rev. Research 8, L022007 (2026), Table 1, reprint these numbers as σ²/N in hartree units (ruled 2026-12-01); version read: arXiv text (sources/cond-mat-0304165.txt); journal version read 2026-11-29 (publisher PDF, page images), the same digits: Phys. Rev. E 68, 046707 (2003), Table III | Table III caption: 'Energies for bcc hydrogen at rs=1.31 ... Energies are given in hartrees per atom. Periodic boundary conditions (Γ point) and Ewald sums were used'; protons classical and fixed on the lattice (λ_p = 0, Sec. I). Sec. I says 'Energies of the QMC calculations are given in Rydbergs per electron'; the Table III caption's hartrees per atom is the unit of the table itself, and arXiv:2504.07062 (Table 1, 'in units of hartree') and arXiv:2601.02508 (Table S2, 'energies per atom (Ha)') print the same numbers as Ha per atom. E/N x N stored.",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -28.7442,
+      "sigma": 0.0054,
+      "energy_variance": 1.1988,
+      "dof": 54,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "SJB",
+      "method_detail": "analytical ee and ep backflow (BF-A ee+ep)",
+      "method_as_published": "VMC (backflow) [analytical ee and ep backflow (BF-A ee+ep)]",
+      "family": "backflow / Pfaffian",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "M. Holzmann, D. M. Ceperley, C. Pierleoni, K. Esler, Backflow correlations for the electron gas and metallic hydrogen, Physical Review E 68, 046707 (2003), arXiv:cond-mat/0304165, doi:10.1103/PhysRevE.68.046707",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-29",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-29",
+        "method": "source text of arXiv:cond-mat/0304165 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; reader 2026-11-29 and a journal-version reading from the page images 2026-11-29",
+        "reported_as": "−0.5323(1), σ² = 0.0222(2) (hartree per atom)",
+        "note": "Table III, N = 54, BF-A ee+ep, column E_v (sources/cond-mat-0304165.txt line 685); the σ² column, stored as Var(H)/N in hartree² per atom: the caption says 'σ is the variance per electron' with no unit, and Linteau et al., Phys. Rev. Research 8, L022007 (2026), Table 1, reprint these numbers as σ²/N in hartree units (ruled 2026-12-01); version read: arXiv text (sources/cond-mat-0304165.txt); journal version read 2026-11-29 (publisher PDF, page images), the same digits: Phys. Rev. E 68, 046707 (2003), Table III | Table III caption: 'Energies for bcc hydrogen at rs=1.31 ... Energies are given in hartrees per atom. Periodic boundary conditions (Γ point) and Ewald sums were used'; protons classical and fixed on the lattice (λ_p = 0, Sec. I). Sec. I says 'Energies of the QMC calculations are given in Rydbergs per electron'; the Table III caption's hartrees per atom is the unit of the table itself, and arXiv:2504.07062 (Table 1, 'in units of hartree') and arXiv:2601.02508 (Table S2, 'energies per atom (Ha)') print the same numbers as Ha per atom. E/N x N stored.",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -29.0628,
+      "sigma": 0.0054,
+      "energy_variance": null,
+      "dof": 54,
+      "einf": null,
+      "v_score": null,
+      "method": "FN-DMC",
+      "ansatz": "SJB",
+      "method_detail": "analytical ee and ep backflow (BF-A ee+ep)",
+      "method_as_published": "FN-DMC (trial state) [trial state: Slater-Jastrow-backflow, analytical ee and ep backflow (BF-A ee+ep)]",
+      "family": "DMC",
+      "bound_type": "projected",
+      "bound_type_reason": "AFQMC, fixed-node or lattice-regularised DMC, coupled cluster, MRCI+Q or an embedding method; not a bound (RULES.md 13.4; assigned during source reading)",
+      "reference": "M. Holzmann, D. M. Ceperley, C. Pierleoni, K. Esler, Backflow correlations for the electron gas and metallic hydrogen, Physical Review E 68, 046707 (2003), arXiv:cond-mat/0304165, doi:10.1103/PhysRevE.68.046707",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-29",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-29",
+        "method": "source text of arXiv:cond-mat/0304165 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; reader 2026-11-29 and a journal-version reading from the page images 2026-11-29",
+        "reported_as": "−0.5382(1) (hartree per atom)",
+        "note": "Table III, N = 54, BF-A ee+ep, column E_DMC (sources/cond-mat-0304165.txt line 685); version read: arXiv text (sources/cond-mat-0304165.txt); journal version read 2026-11-29 (publisher PDF, page images), the same digits: Phys. Rev. E 68, 046707 (2003), Table III | Table III caption: 'Energies for bcc hydrogen at rs=1.31 ... Energies are given in hartrees per atom. Periodic boundary conditions (Γ point) and Ewald sums were used'; protons classical and fixed on the lattice (λ_p = 0, Sec. I). Sec. I says 'Energies of the QMC calculations are given in Rydbergs per electron'; the Table III caption's hartrees per atom is the unit of the table itself, and arXiv:2504.07062 (Table 1, 'in units of hartree') and arXiv:2601.02508 (Table S2, 'energies per atom (Ha)') print the same numbers as Ha per atom. E/N x N stored.",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -28.755,
+      "sigma": 0.0054,
+      "energy_variance": 1.1556,
+      "dof": 54,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "SJB",
+      "method_detail": "analytical ee and ep backflow with ee and ep 3body (BF3-A ee+ep)",
+      "method_as_published": "VMC (backflow) [analytical ee and ep backflow with ee and ep 3body (BF3-A ee+ep)]",
+      "family": "backflow / Pfaffian",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "M. Holzmann, D. M. Ceperley, C. Pierleoni, K. Esler, Backflow correlations for the electron gas and metallic hydrogen, Physical Review E 68, 046707 (2003), arXiv:cond-mat/0304165, doi:10.1103/PhysRevE.68.046707",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-29",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-29",
+        "method": "source text of arXiv:cond-mat/0304165 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; reader 2026-11-29 and a journal-version reading from the page images 2026-11-29",
+        "reported_as": "−0.5325(1), σ² = 0.0214(1) (hartree per atom)",
+        "note": "Table III, N = 54, BF3-A ee+ep, column E_v (sources/cond-mat-0304165.txt line 686); the σ² column, stored as Var(H)/N in hartree² per atom: the caption says 'σ is the variance per electron' with no unit, and Linteau et al., Phys. Rev. Research 8, L022007 (2026), Table 1, reprint these numbers as σ²/N in hartree units (ruled 2026-12-01); version read: arXiv text (sources/cond-mat-0304165.txt); journal version read 2026-11-29 (publisher PDF, page images), the same digits: Phys. Rev. E 68, 046707 (2003), Table III | Table III caption: 'Energies for bcc hydrogen at rs=1.31 ... Energies are given in hartrees per atom. Periodic boundary conditions (Γ point) and Ewald sums were used'; protons classical and fixed on the lattice (λ_p = 0, Sec. I). Sec. I says 'Energies of the QMC calculations are given in Rydbergs per electron'; the Table III caption's hartrees per atom is the unit of the table itself, and arXiv:2504.07062 (Table 1, 'in units of hartree') and arXiv:2601.02508 (Table S2, 'energies per atom (Ha)') print the same numbers as Ha per atom. E/N x N stored.",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -28.9062,
+      "sigma": 0.0108,
+      "energy_variance": 0.9612,
+      "dof": 54,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "SJB",
+      "method_detail": "analytical ee and ep backflow, e-p Jastrow and backflow with the bound state (BF-A ee+ep+b)",
+      "method_as_published": "VMC (backflow) [analytical ee and ep backflow, e-p Jastrow and backflow with the bound state (BF-A ee+ep+b)]",
+      "family": "backflow / Pfaffian",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "M. Holzmann, D. M. Ceperley, C. Pierleoni, K. Esler, Backflow correlations for the electron gas and metallic hydrogen, Physical Review E 68, 046707 (2003), arXiv:cond-mat/0304165, doi:10.1103/PhysRevE.68.046707",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-29",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-29",
+        "method": "source text of arXiv:cond-mat/0304165 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; reader 2026-11-29 and a journal-version reading from the page images 2026-11-29",
+        "reported_as": "−0.5353(2), σ² = 0.0178(2) (hartree per atom)",
+        "note": "Table III, N = 54, BF-A ee+ep+b, column E_v (sources/cond-mat-0304165.txt line 687); the σ² column, stored as Var(H)/N in hartree² per atom: the caption says 'σ is the variance per electron' with no unit, and Linteau et al., Phys. Rev. Research 8, L022007 (2026), Table 1, reprint these numbers as σ²/N in hartree units (ruled 2026-12-01); version read: arXiv text (sources/cond-mat-0304165.txt); journal version read 2026-11-29 (publisher PDF, page images), the same digits: Phys. Rev. E 68, 046707 (2003), Table III | Table III caption: 'Energies for bcc hydrogen at rs=1.31 ... Energies are given in hartrees per atom. Periodic boundary conditions (Γ point) and Ewald sums were used'; protons classical and fixed on the lattice (λ_p = 0, Sec. I). Sec. I says 'Energies of the QMC calculations are given in Rydbergs per electron'; the Table III caption's hartrees per atom is the unit of the table itself, and arXiv:2504.07062 (Table 1, 'in units of hartree') and arXiv:2601.02508 (Table S2, 'energies per atom (Ha)') print the same numbers as Ha per atom. E/N x N stored.",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -29.16486,
+      "sigma": 0.00108,
+      "energy_variance": 0.24894,
+      "dof": 54,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "MPNN backflow",
+      "method_detail": "neural-network backflow with a message-passing network (MPNN), 2889 parameters, Γ point",
+      "method_as_published": "NQS (message-passing backflow) [neural-network backflow with a message-passing network (MPNN), 2889 parameters, Γ point]",
+      "family": "other NQS",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "David Linteau, Saverio Moroni, Giuseppe Carleo, Markus Holzmann, Neural wave functions for high-pressure atomic hydrogen, Physical Review Research 8, L022007 (2026), arXiv:2504.07062, doi:10.1103/t72h-tkcx",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-29",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-29",
+        "method": "source text of arXiv:2504.07062 read locally (arXiv HTML, tags stripped; the generator finds every value again on its line), no LLM transcription of numbers; reader 2026-11-29 and a journal-version reading from the page images 2026-11-29",
+        "reported_as": "−0.54009(2), σ²/N = 0.00461(3) (hartree per atom)",
+        "note": "Table 1, N = 54, NQS (VMC) (the printed E/N and σ²/N cells); version read: arXiv v3 HTML (sources/2504.07062.html); journal version read 2026-11-29 (publisher PDF, page images), the same digits: Phys. Rev. Research 8, L022007 (2026) | Eq. (1): H = −Σ_a (1/2m_a) ∇² + ½ Σ_n Σ'_{a,b} q_a q_b / |x_a − x_b + nL|, the prime omitting n = 0 for a = b, Ewald-summed; static protons (Born-Oppenheimer, Eq. 7); 'N hydrogen atoms in a simulation cell of volume V = 4πN rs³ a0³/3 ... cubic box'; Table 1 caption: 'The energy per atom, E/N, is given in units of hartree'; PBC is the trivial twist (Γ). Table 3 prints no unit; its PBC energies are filed in Ha per atom as Table 1, the same quantity for the same method (E/N, σ²/N columns). E/N x N stored; σ²/N x N stored as Var(H).",
+        "secondary_of": null
+      }
+    }
+  ]
+}

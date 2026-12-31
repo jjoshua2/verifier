@@ -428,6 +428,11 @@ def main(argv=None):
         report = QD.info(inst) if a.cmd == "info" else QD.determinant_check(inst)
         print(SC.to_json(report))
         return 0 if a.cmd == "info" or report["pass"] else 1
+    if inst["model"] in I.SOLID_MODELS and a.cmd in ("info", "neel-check"):
+        from qrec_verify import solids
+        report = solids.info(inst) if a.cmd == "info" else solids.check(inst)
+        print(SC.to_json(report))
+        return 0 if a.cmd == "info" or report["pass"] else 1
     if inst["model"] in I.ATOM_MODELS and a.cmd in ("info", "neel-check"):
         from qrec_verify import atoms
         report = atoms.info(inst) if a.cmd == "info" else atoms.uhf_check(inst)
@@ -703,7 +708,8 @@ def main(argv=None):
     if EX.continuous(inst):
         ev, unit = ((CT.evaluate, "E/electron") if inst["model"] in I.HEG_MODELS else
                     (QD.evaluate, "E (total)") if inst["model"] == "QDot2D" else
-                    (R.AT.evaluate, "E (total)") if inst["model"] in I.ATOM_MODELS else (MOL.evaluate, "E/atom"))
+                    (R.AT.evaluate, "E (total)") if inst["model"] in I.ATOM_MODELS else
+                    (R.SO.evaluate, "E/atom") if inst["model"] in I.SOLID_MODELS else (MOL.evaluate, "E/atom"))
         card = ev(inst, model, variables, seed=a.seed, max_hours=a.max_hours,
                   min_samples=a.min_samples, state_id=str(pathlib.Path(a.params or a.state)), second=a.second,
                   chunk=a.chunk_size or 64,    # (v1.14.2) --chunk-size bounds the local-energy batches here too

@@ -11,7 +11,7 @@ import platform
 import subprocess
 
 from .resume import MODELS as CHECKPOINT_MODELS
-from . import atoms as AT, continuum as CT, instance as I, molecule as MOL, quantum_dot as QD, score as SC
+from . import atoms as AT, continuum as CT, instance as I, molecule as MOL, quantum_dot as QD, score as SC, solids as SO
 
 VERSION = "research 2.10.0 (based on QMBL v1.14.3)"
 ROOT = Path(__file__).resolve().parent.parent
@@ -134,7 +134,7 @@ def budget(inst):
         return AT.budget_of(AT.molecule_of(inst))
     if inst["model"] == "QDot2D":
         return QD.budget_of(QD.dot_of(inst))
-    if inst["model"] in I.HEG_MODELS:
+    if inst["model"] in I.HEG_MODELS | I.SOLID_MODELS:
         return CT.HEG["min_samples"]
     if MOL.is_continuum_hydrogen(inst):
         return MOL.MOLECULE["min_samples"]
@@ -188,7 +188,7 @@ def burn_floor(inst, variant):
         return AT.burn_of(AT.molecule_of(inst), variant == "second")
     if inst["model"] == "QDot2D":
         return max(QD.QDOT["n_burn"], (1000 if variant == "second" else 100) * QD.dot_of(inst).n)
-    if inst["model"] in I.HEG_MODELS:
+    if inst["model"] in I.HEG_MODELS | I.SOLID_MODELS:
         n = int(inst["n_sites"])
         return max(CT.HEG["n_burn"], 20 * n) * (n if variant == "second" else 1)
     if MOL.is_continuum_hydrogen(inst):
@@ -197,7 +197,7 @@ def burn_floor(inst, variant):
 
 
 def standard_chains(inst, variant):
-    if inst["model"] in I.HEG_MODELS:
+    if inst["model"] in I.HEG_MODELS | I.SOLID_MODELS:
         return (CT.HEG["n_chains"],)
     if inst["model"] == "QDot2D" or inst["model"] in I.ATOM_MODELS or MOL.is_continuum_hydrogen(inst):
         return tuple(MOL.CHAINS.values())
@@ -279,9 +279,11 @@ def gate_evidence(inst, c):
         return None
     dot = inst["model"] == "QDot2D"
     atoms = inst["model"] in I.ATOM_MODELS
-    if gas or dot or atoms or MOL.is_continuum_hydrogen(inst):
+    solid = inst["model"] in I.SOLID_MODELS
+    if gas or dot or atoms or solid or MOL.is_continuum_hydrogen(inst):
         required = {"kinetic_paths", "kinetic_estimators", "continuity", "gradient", "compression", "antisymmetry"}
         required.update({"madelung", "twist", "repeat"} if gas else
+                        {"coulomb", "twist", "repeat", "floor", "crowded_starts"} if solid else
                         {"potential", "decay", "floor"} if dot else {"coulomb", "decay", "floor"} if atoms else
                         {"coulomb", "decay"})
         checks = c.get("physics_gates")
@@ -306,11 +308,11 @@ def gate_evidence(inst, c):
                 return "missing or invalid step"
             if c.get("thin") != AT.thin_of(AT.molecule_of(inst)):
                 return "nonstandard thinning"
-        if gas:
+        if gas or solid:
             step = c.get("step_bohr")
             if not finite_number(step) or step <= 0:
                 return "missing or invalid HEG step"
-            cell = CT.cell_from_instance(inst)
+            cell = SO.solid_of(inst) if solid else CT.cell_from_instance(inst)
             paths = CT.HEG["burn_paths"] * (cell.n if c.get("variant") == "second" else 1)
             floor = burn_floor(inst, c.get("variant"))
             if type(c.get("n_burn")) is not int or c["n_burn"] < CT.burn_moves(cell, step, floor, paths):
