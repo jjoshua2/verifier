@@ -178,7 +178,9 @@ def shared_derivatives_problem(inst, c):
     if used.get("used") is True:
         k, off = used.get("directions"), used.get("largest_difference")
         good = type(k) is int and k == ISO.directions_for(EX.n_dof(inst)) and type(off) in (int, float) and 0 <= off <= 1e-9
-        if good and (paths[1] != {str(k)} or not paths[0] <= paths[1]):         # a compiled kernel's energies name no such route
+        old = MOL._METHOD_NAMES["revrev"]                   # what revrev was without them
+        # a compiled kernel and finite differences name no such route for the energies
+        if good and (paths[1] != {str(k)} or not paths[0] <= paths[1] or old in str(c.get("local_energy")) or old in checked):
             return "second derivatives other than those its checks name"
     else:
         good = used.get("used") is False and isinstance(used.get("why_not"), str) and bool(used["why_not"])

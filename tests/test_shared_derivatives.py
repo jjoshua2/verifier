@@ -248,8 +248,9 @@ def test_audit():
     # the routes the card names against the record
     old, few = "reverse-over-reverse Hessian trace", route.replace("32", "4")
     audit = lambda c, **names: R.shared_derivatives_problem(inst, dict(c, **named(ok, **names)))              # noqa: E731
-    assert audit(card(True, ok)) is audit(card(True, ok), energy="compiled kernel") is audit(card(False, None), energy=old, paths=old) is None
-    for names in (dict(energy=few), dict(paths=few), dict(energy=few, paths=few), dict(paths=old), dict(energy=old, paths=old)):
+    assert audit(card(True, ok)) is audit(card(True, ok), energy="finite differences of psi") is audit(card(False, None), energy=old, paths=old) is None
+    for names in (dict(energy=few), dict(paths=few), dict(energy=few, paths=few), dict(paths=old), dict(energy=old, paths=old),
+                  dict(energy=old), dict(paths=f"{route} vs {old}")):
         assert audit(card(True, ok), **names), names
     for c in (card(None, None), card(False, None), card(True, dict(used=False, why_not="x"))):
         assert audit(c) and audit(c, energy=old) and audit(c, paths=old)
