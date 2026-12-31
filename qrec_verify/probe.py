@@ -160,14 +160,14 @@ def _sampled(inst, st, seed, out):
 
 
 def run(inst, args):
+    from . import chem
     start = time.perf_counter()
     out = dict(instance_id=inst["instance_id"], instance_sha256=R.fingerprint(inst),
                verifier=R.VERSION, diagnostic_only=True, qualified=False, seed=args.seed, checks=[])
     try:
         if args.mps:
             _mps(inst, args.mps, out)
-        elif (inst["model"] in I.MOLECULE_MODELS and not MOL.is_continuum_hydrogen(inst)
-              and _basis(inst, args.state, out)):
+        elif chem.is_chem(inst) and _basis(inst, args.state, out):              # a Gaussian basis, not electrons in space
             pass
         else:
             import jax
