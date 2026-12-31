@@ -32,6 +32,7 @@ def source_digest():
     h = hashlib.sha256()
     files = [ROOT / "op_verify.py", ROOT / "qrec_verify/guide.cpp"]
     files.extend(sorted(p for p in (ROOT / "qrec_verify/heg_kernels").rglob("*") if p.suffix in (".cpp", ".hpp")))
+    files.extend(sorted((ROOT / "qrec_verify/basis").glob("*.nw")))
     for directory in ("qrec_verify", "adapters"):
         files.extend(sorted((ROOT / directory).rglob("*.py")))
     for path in files:
@@ -130,7 +131,7 @@ def provenance(inst, args):
 
 
 def budget(inst):
-    if inst["model"] in I.ATOM_MODELS:
+    if I.in_space(inst):
         return AT.budget_of(AT.molecule_of(inst))
     if inst["model"] == "QDot2D":
         return QD.budget_of(QD.dot_of(inst))
@@ -184,7 +185,7 @@ def full_budget(inst, card):
 
 
 def burn_floor(inst, variant):
-    if inst["model"] in I.ATOM_MODELS:
+    if I.in_space(inst):
         return AT.burn_of(AT.molecule_of(inst), variant == "second")
     if inst["model"] == "QDot2D":
         return max(QD.QDOT["n_burn"], (1000 if variant == "second" else 100) * QD.dot_of(inst).n)
@@ -199,7 +200,7 @@ def burn_floor(inst, variant):
 def standard_chains(inst, variant):
     if inst["model"] in I.HEG_MODELS | I.SOLID_MODELS:
         return (CT.HEG["n_chains"],)
-    if inst["model"] == "QDot2D" or inst["model"] in I.ATOM_MODELS or MOL.is_continuum_hydrogen(inst):
+    if inst["model"] == "QDot2D" or I.in_space(inst) or MOL.is_continuum_hydrogen(inst):
         return tuple(MOL.CHAINS.values())
     if inst["model"] in I.BOSON_MODELS and variant == "second":
         return (SC.settings(inst)["second_chains"],)
@@ -278,7 +279,7 @@ def gate_evidence(inst, c):
     if mps:
         return None
     dot = inst["model"] == "QDot2D"
-    atoms = inst["model"] in I.ATOM_MODELS
+    atoms = I.in_space(inst)
     solid = inst["model"] in I.SOLID_MODELS
     if gas or dot or atoms or solid or MOL.is_continuum_hydrogen(inst):
         required = {"kinetic_paths", "kinetic_estimators", "continuity", "gradient", "compression", "antisymmetry"}
@@ -628,7 +629,7 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
             "full budget not established")
     if c.get("kind") == "mps":
         require(c.get("state_hash") == meta.get("checkpoint_sha256"), "MPS checksum mismatch")
-        if inst["model"] in ("Hchain", "Hsheet"):
+        if inst["model"] in I.MOLECULE_MODELS:
             from .chem import MAX_ORBITALS, is_chem
             frame = c.get("orbitals")
             gates = c.get("gates")

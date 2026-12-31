@@ -1398,6 +1398,8 @@ def determinant_check(inst: dict) -> dict:
     n, nu, nd = system.n_sites, system.meta["n_up"], system.meta["n_dn"]
     labels = ints["ao_labels"]
     first = [k for k, lab in enumerate(labels) if k == 0 or labels[k].split()[0] != labels[k - 1].split()[0]]
+    if inst["model"] in I.ATOM_MODELS:              # more electrons than nuclei: the first orbitals of the list
+        first = list(range(n))
     occ_up, occ_dn = first[:nu], first[:nd]
     if getattr(system.hamiltonian, "factorised", False):
         # (v1.10) above chem.MAX_ORBITALS: the Slater-Condon energy from the density matrices (chem_large.det_energy)
@@ -1480,7 +1482,7 @@ def known_state(inst: dict) -> dict:
         return bosons.known_state(inst)
     if inst["model"] == "tJ":
         return tj_check(inst)
-    if inst["model"] in ("Hchain", "Hsheet"):
+    if inst["model"] in I.MOLECULE_MODELS:
         from . import molecule
         if molecule.is_continuum_hydrogen(inst):          # (v1.10) Monte Carlo of the RHF determinant
             return molecule.rhf_check(inst)

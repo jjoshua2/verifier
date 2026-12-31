@@ -179,7 +179,7 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         p.error("--heg-residuals requires a research HEG pair")
     if a.no_heg_crowding and (upstream or inst["model"] not in R.I.HEG_MODELS):
         p.error("--no-heg-crowding requires a research HEG pair")
-    if a.orbitals and (upstream or a.mps or inst["model"] not in ("Hchain", "Hsheet")):
+    if a.orbitals and (upstream or a.mps or inst["model"] not in R.I.MOLECULE_MODELS):
         p.error("--orbitals requires a research pair of a sampled hydrogen state in a Gaussian basis")
     if not (upstream or a.mps):
         R.automatic(inst, a)
