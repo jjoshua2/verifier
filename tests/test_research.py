@@ -266,6 +266,7 @@ def test_spacing_of_second_spin_samples():
     assert OV.combine(inst, a, b)["verified"]
     old = {k: v for k, v in b.items() if k != "sweeps_per_sample"}
     assert any("spacing" in p for p in OV.combine(inst, a, old)["problems"])
+    assert not OV.combine(inst, dict(a, sweeps_per_sample=4), b)["verified"]
     for plain, sweeps, ok in ((False, 4, True), (True, 1, True), (False, 1, False), (True, 4, False), (False, 2, False)):
         b["sweeps_per_sample"] = sweeps
         a["research"]["plain"] = b["research"]["plain"] = plain

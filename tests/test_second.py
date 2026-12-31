@@ -192,6 +192,7 @@ def test_spaced_samples_are_every_fourth_draw():
     assert kept["e_loc"].shape == (16, 32) and full["e_loc"].shape == (16, 128)
     for key in ("e_loc", "logabs"):
         assert np.allclose(full[key][:, 3::4], kept[key], rtol=0, atol=1e-10), key
+    assert np.array_equal(full["acc"], kept["acc"])                  # movement is counted on every sweep in both
     with pytest.raises(ValueError):
         SC.collect_adaptive(system, model, variables, SC.spin_sampler(system, 16, 4), seed=5, n_burn=50, block=8,
                             min_samples=512, sigma_target_total=None, max_seconds=3600, log=_quiet, sweeps=4)

@@ -29,8 +29,8 @@ the full warm-up, and applies the verifier's own gates. Passed means no failed g
 | Ising pair .10 | 100%, R-hat 1.011 | 100%, 1.003 | 98%, 1.001 |
 | Ising pair .16 | 95%, 1.046 | 100%, 1.012 | 98%, 1.005 |
 | Ising pair .20 | **0%, 1.068** | 98%, 1.017 | **100%, 1.009** |
-| Ising pair .24 | 0%, 1.061 | 98%, 1.015 | 52%, 1.008 |
-| Ising pair .28 | 0%, 1.045 | 92%, 1.011 | 0%, 1.005 |
+| Ising pair .24 | 0%, 1.061 | 98%, 1.015 | 100%, 1.008 |
+| Ising pair .28 | 0%, 1.045 | 92%, 1.011 | 55%, 1.005 |
 | Ising pair .32 | 0%, 1.033 | 0%, 1.008 | 0%, 1.003 |
 | Heisenberg pair .15 | **0%, 1.059** | 100%, 1.015 | **100%, 1.008** |
 | Heisenberg pair .25 | 0%, 1.113 | 0%, 1.028 | 0%, 1.019 |
@@ -44,12 +44,11 @@ the full warm-up, and applies the verifier's own gates. Passed means no failed g
 - R-hat no longer rejects a settled state, and every stuck state still fails on R-hat.
 - The energies agree with the full sum: the root mean square of (energy - exact) / sigma is 0.8 to 1.3 in every spaced row,
   and no run with a pass is more than 4 sigma off.
-- The strongly ordered 4 x 4 states (Ising .24 to .32, Heisenberg .25) still fail, on the gate for frozen chains: with
-  16 sites a chain can keep its configuration for a quarter of the samples. That is as before and not changed here.
-
-- One change is not about R-hat. Ising .24 goes from 0% to 52% because the gate for frozen chains now sees whether a chain
-  moved within 4 sweeps instead of 1, so it is about four times milder per sweep. The energies of those runs agree with the full
-  sum, and a chain that never moves still fails.
+- Movement is still counted from sweep to sweep, so the lower limit on it means the same as before. The test for frozen
+  chains looks at the last quarter of the run, which is now 64 sweeps and was 16. A chain that rests for a while is no
+  longer called frozen. That, and not R-hat alone, is why Ising .24 and part of .28 pass now.
+- The most ordered 4 x 4 states (part of Ising .28, .32 and Heisenberg .25) still fail that test. With 16 sites a chain can
+  keep its configuration for 64 sweeps.
 
 ## Why not fewer chains
 
@@ -67,6 +66,6 @@ A run that misses the well passes with a wrong energy in every layout, which no 
 ## Checks of the code
 
 `tests/test_second.py` and `tests/test_resume.py`: the kept samples are exactly every fourth draw of the full run with the
-same seed, a stopped and continued run is identical, `--plain` and pilots with `--spin-chains` keep every sweep, and a
-settled state passes while a stuck one fails. `tests/test_research.py`: a pair refuses another spacing and a card
-without the field.
+same seed, movement is counted on every sweep, a stopped and continued run is identical, `--plain` and pilots with
+`--spin-chains` keep every sweep, a settled state passes while a stuck one fails, and no other sampler takes a spacing.
+`tests/test_research.py`: a pair refuses a second spin card without the field or with another spacing.
