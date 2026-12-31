@@ -17,6 +17,7 @@ import pytest
 
 import op_verify
 import run_pair
+import test_heg_kernels as T
 from test_heg_kernels import DATA, FORMS, instance
 from qrec_verify import heg_resume, resume
 from qrec_verify.heg_resume import GasCheckpoint
@@ -156,12 +157,13 @@ def test_another_state_or_seed_is_refused(tmp_path, monkeypatch, capfd):
         op_verify.main(args)
     path = resume.beside(cut / "card.json")
     before = path.read_bytes()
+    original = (cut / "params.npz").read_bytes()
     p = dict(np.load(cut / "params.npz"))
     p["u"] = p["u"] * 1.5
     np.savez(cut / "params.npz", **p)
     assert op_verify.main(args) == resume.CANNOT_CONTINUE
     assert "checkpoint_sha256" in capfd.readouterr().err
-    np.savez(cut / "params.npz", **{k: v / 1.5 if k == "u" else v for k, v in p.items()})
+    (cut / "params.npz").write_bytes(original)                  # the same bytes again, so the same hash
     other = list(args)
     other[other.index("--seed") + 1] = "4"
     assert op_verify.main(other) == resume.CANNOT_CONTINUE
@@ -174,7 +176,11 @@ def test_another_state_or_seed_is_refused(tmp_path, monkeypatch, capfd):
 def test_compiled_kernel_continues_exactly(tmp_path, monkeypatch):
     whole, cut = tmp_path / "whole", tmp_path / "cut"
     for d in (whole, cut):
-        fixture(d, "capped3d-both-spins")
+        d.mkdir()
+        # 16 electrons: from here on the compiled kernel is chosen
+        (d / "instance.json").write_text(json.dumps(instance("HEG3D", 9, 7, 10)))
+        np.savez(d / "params.npz", **T.capped3d(9, 7))
+        shutil.copy(DATA / "capped3d_state.py", d / "state.py")
     def args(d):
         return ["score", "--instance-file", str(d / "instance.json"), "--state", f"jax:{d / 'state.py'}:build",
                 "--params", str(d / "params.npz"), "--min-samples", "4096", "--seed", "3", "--out", str(d / "card.json")]
