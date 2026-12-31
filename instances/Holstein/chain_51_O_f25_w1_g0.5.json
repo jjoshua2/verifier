@@ -1,0 +1,52 @@
+{
+  "model": "Holstein",
+  "lattice": "chain",
+  "n_sites": 51,
+  "boundary": "O",
+  "params": {
+    "t": 1,
+    "w": 1,
+    "g": 0.5,
+    "spinless": true,
+    "N": 25
+  },
+  "instance_id": "Holstein/chain_51_O_f25_w1_g0.5",
+  "rows": [
+    {
+      "energy": -36.159999563,
+      "sigma": null,
+      "energy_variance": null,
+      "dof": 25,
+      "einf": null,
+      "v_score": null,
+      "method": "DMRG",
+      "ansatz": null,
+      "method_detail": "projected purification, two-site update, 63 phonons per site",
+      "method_as_published": "PP-2DMRG, n_ph = 63",
+      "family": "tensor network",
+      "bound_type": "variational",
+      "bound_type_reason": "variational ansatz at a stated size; energy is an upper bound (assigned during source reading)",
+      "reference": "Stolpp, Köhler, Manmana, Jeckelmann, Heidrich-Meisner & Paeckel, Comparative study of state-of-the-art matrix-product-state methods for lattice models with large local Hilbert spaces without U(1) symmetry, Comput. Phys. Commun. 269, 108106 (2021), doi:10.1016/j.cpc.2021.108106, arXiv:2011.07412",
+      "peer_reviewed": true,
+      "source": "sweep-allresults-2026-11-16",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-16",
+        "method": "source text of arXiv:2011.07412 read locally (arXiv HTML or pypdf layout text); value copied from the harvested cell and the text, no LLM transcription of numbers; first reading and an adversarial second reading (2026-11-16)",
+        "reported_as": "−36.15999956298296",
+        "note": "text: Emin/t0 for γ/t0 = 0.5, L = 51, N = 25 (line 851); version read: arXiv text (sources/2011.07412.txt); the journal version was not reached from this session, to be read on the verification pass (RULES.md 8) | Eqs. (1)-(4), lines 125-132: H = -t0 sum (c+_j c_j+1 + h.c.) + ω0 sum b+b + γ sum n_j (b+_j + b_j), spinless fermions; open boundaries (line 142); t0 = 1 (line 147), ω0/t0 = 1 and γ/t0 = 0.5, 1.5, 2.0 (lines 149-153); L = 51 sites with N = 25 fermions (lines 795-797); total energies Emin/t0. γ is the instance's g.",
+        "secondary_of": null,
+        "journal_read": {
+          "checked_on": "2026-11-18",
+          "scope": "value",
+          "method": "arXiv:2011.07412v4 (qmbl sources/2011.07412.txt) and journal Comput. Phys. Commun. 269, 108106 (2021), ScienceDirect HTML in Safari from the ETH network (Safari Find matched each full energy string once; Fig. 12/13 legends read on screen)",
+          "location": "Sec. 3.1, paragraph on parameter set (P.1) (arXiv line 851)",
+          "reported_as": "Emin/t0 = −36.15999956298296 (L = 51, N = 25, ω0/t0 = 1.0, γ/t0 = 0.5)",
+          "conversion": "total in units of t0, no shift (Eqs. (1)-(4): γ Σ n_j (b†+b), ω0 Σ b†b, no zero point); stored -36.159999563 is the printed value at 12 significant digits",
+          "note": "Same digits in arXiv v4 and the journal (Safari Find matched the full string). Open boundaries (arXiv line 142: 'We investigate the Holstein model with open boundary conditions'). Emin is the lowest ⟨ψ|H|ψ⟩ of all runs, not the variance extrapolation the paper also discusses → variational. PP-2DMRG with n_ph = 63: Fig. 12 legend 'PP-2DMRG m_max/3, n_ph = 63' and Sec. 2.4.5 'the number of phonons is bound by nph = 63'.",
+          "source_entry": "SP1-holstein#27 (qmbl-verify 2026-11-18)"
+        }
+      }
+    }
+  ]
+}

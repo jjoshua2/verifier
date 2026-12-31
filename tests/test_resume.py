@@ -86,6 +86,13 @@ def make(tmp_path, kind, second, shift=0.0, fn=None):
         variables = model.init(jax.random.key(3), np.ones((1, 20)))
         return (system, model, variables, SC.second_sampler(system, inst) if second else SC.default_sampler(system, inst),
                 {})
+    if kind in ("phonons", "bosons"):
+        from qrec_verify import bosons
+        inst = bosons.small_instance("HubbardHolstein/chain_4_A_e4_U2_w2_g1" if kind == "phonons" else "BoseHubbard/square_9_P_b9_U8")
+        system, d = Hm.build(inst), bosons.n_dof(inst)
+        host = EX.HostLogPsi(lambda x: -0.4 * np.abs(x[:, :4] * x[:, -4:] - 0.6).sum(-1) - 0.2 * x[:, -4:].sum(-1) + 0j, d)
+        return (system, EX._host_module()(host), {"params": {}},
+                SC.second_sampler(system, inst) if second else SC.default_sampler(system, inst), {})
     inst = json.loads((tmp_path / "instance.json").read_text())
     system = Hm.build(inst)
     if kind == "host":
@@ -152,7 +159,8 @@ WHERE = [dict(burn=512, blocks=0), dict(burn=600, blocks=0), dict(burn=600, bloc
 
 @pytest.mark.parametrize("kind,second", [("jax", False), ("jax", True), ("host", False), ("host", True),
                                          ("tj", False), ("tj", True), ("spin", False), ("spin", True), ("spin-compact", True),
-                                         ("spin-dedup", False)])
+                                         ("spin-dedup", False), ("phonons", False), ("phonons", True), ("bosons", False),
+                                         ("bosons", True)])
 def test_continued_run_is_the_unbroken_run(tmp_path, kind, second):
     plain, _ = series(tmp_path, kind, second)
     whole, _ = series(tmp_path, kind, second, "whole.json")
@@ -427,3 +435,12 @@ def test_killed_pair_equals_unbroken_pair(tmp_path):
     one, two = (json.loads((x / "summary.json").read_text()) for x in (tmp_path / "a" / "pair", d))
     same(one, two)
     assert not list(d.glob("*.npz*"))
+
+
+@pytest.mark.parametrize("kind", ["spin", "spin-compact"])
+def test_spaced_samples_continue_exactly(tmp_path, kind):
+    """The second spin sampler keeps one draw in four. A stopped and continued run gives the same series."""
+    want, _ = series(tmp_path, kind, True, sweeps=4)
+    got, _ = series(tmp_path, kind, True, "spaced", stops=(2, 3), sweeps=4)
+    same(want, got)
+    assert want["e_loc"].shape == (8, 64)

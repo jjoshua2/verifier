@@ -1,0 +1,81 @@
+{
+  "model": "J1J2",
+  "lattice": "triangular-XC6x24",
+  "n_sites": 144,
+  "boundary": "PO",
+  "params": {
+    "J2": 0.12
+  },
+  "cluster": "triangular-lattice XC6 cylinder: 6 sites around the periodic circumference, 24 along the open length, a nearest-neighbour bond direction along the cylinder axis. arXiv:2611.19801, Sec. III: 'Cylinders are open along their length and periodic around the circumference. They are labelled by the number of sites around the circumference and by the orientation of the lattice, with a nearest-neighbour bond direction along the circumference (YC) or along the axis (XC)'; Table III: 'Triangular XC6 cylinder (N = 144)'. The length 24 = 144 / 6 follows from the two printed facts (RULES.md 8, implied facts)",
+  "instance_id": "J1J2/triangular-XC6x24_144_PO_0.12",
+  "rows": [
+    {
+      "energy": -292.718584,
+      "sigma": null,
+      "energy_variance": null,
+      "dof": 144,
+      "einf": 0,
+      "v_score": null,
+      "method": "DMRG",
+      "ansatz": null,
+      "method_detail": "two-site, checkpointed environments, Davidson-4 solver",
+      "method_as_published": "DMRG, D = 3072, checkpointed environments, single H200",
+      "family": "tensor network",
+      "bound_type": "variational",
+      "bound_type_reason": "variational ansatz at a stated size; energy is an upper bound (assigned during source reading)",
+      "reference": "Shrivastava & Basu, Exact environment checkpointing for memory-limited DMRG and TDVP, arXiv:2611.19801 (2026)",
+      "peer_reviewed": false,
+      "source": "sweep-allresults-2026-12-15",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-12-15",
+        "method": "source text of arXiv:2611.19801 read locally (arXiv HTML or pypdf layout text); value copied from the harvested cell and the text, no LLM transcription of numbers; the qmbl-watch daily reader and the weekly review grouping (2026-12-15), then a reading of the cited passage, the Hamiltonian, boundary and cluster (or geometry, basis and charge) in the paper's text (2026-12-15)",
+        "reported_as": "−73.179646",
+        "note": "Sec. V, p. 10: 'For the triangular XC6 cylinder the energy converges to -73.179646 at D = 3072' (two-site DMRG, Davidson-4 solver, one H200, Fig. 5); sources/2611.19801.txt line 704; version read: arXiv v1 text (sources/2611.19801.txt), the only version; arXiv lists no journal reference (2026-12-15) | Sec. III: H = J1 sum_<i,j> S_i.S_j + J2 sum_<<i,j>> S_i.S_j with spin operators, nearest and next-nearest neighbours, 'we set J1 = 1', 'on the triangular lattice J2/J1 = 0.12'; 'Cylinders are open along their length and periodic around the circumference', labelled 'by the number of sites around the circumference', XC with 'a nearest-neighbour bond direction ... along the axis'; Table III: 'Triangular XC6 cylinder (N = 144)'; energies are totals in the S.S form (the square YC8 total -63.43 of the same section gives 'a bulk energy of -0.4985 per site')",
+        "secondary_of": null
+      },
+      "compute": {
+        "parameters": null,
+        "gpu_hours": null,
+        "device": null,
+        "n_devices": null,
+        "samples": null,
+        "wall_clock": null,
+        "cpu_core_hours": null,
+        "bond_dimension": 3072,
+        "iterations": null,
+        "reported_as": "method string: \"DMRG, D = 3072, checkpointed environments, single H200\"",
+        "source": "the row's published method string (scripts/method_names.mjs, 2026-09-17)",
+        "scope": "row",
+        "confidence": "high",
+        "note": "Only the numbers the method string states; nothing else about this run's cost is recorded."
+      }
+    },
+    {
+      "energy": -292.728,
+      "sigma": null,
+      "energy_variance": null,
+      "dof": 144,
+      "einf": 0,
+      "v_score": null,
+      "method": "DMRG",
+      "ansatz": null,
+      "method_detail": "checkpointed environments; extrapolated: truncation error → 0 (linear, four largest D up to 3072)",
+      "method_as_published": "DMRG, extrapolation in the summed truncation error (linear fit, four largest D up to 3072)",
+      "family": "tensor network",
+      "bound_type": "extrapolated",
+      "bound_type_reason": "zero-variance or bond-dimension extrapolation; not an upper bound (assigned during source reading)",
+      "reference": "Shrivastava & Basu, Exact environment checkpointing for memory-limited DMRG and TDVP, arXiv:2611.19801 (2026)",
+      "peer_reviewed": false,
+      "source": "sweep-allresults-2026-12-15",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-12-15",
+        "method": "source text of arXiv:2611.19801 read locally (arXiv HTML or pypdf layout text); value copied from the harvested cell and the text, no LLM transcription of numbers; the qmbl-watch daily reader and the weekly review grouping (2026-12-15), then a reading of the cited passage, the Hamiltonian, boundary and cluster (or geometry, basis and charge) in the paper's text (2026-12-15)",
+        "reported_as": "−73.182",
+        "note": "Sec. V, p. 10: 'with an extrapolated E0 ≈ -73.182'; Fig. 5 caption: 'a linear fit through the four largest D (dashed) and its intercept (diamond)'; sources/2611.19801.txt line 705; version read: arXiv v1 text (sources/2611.19801.txt), the only version; arXiv lists no journal reference (2026-12-15) | Sec. III: H = J1 sum_<i,j> S_i.S_j + J2 sum_<<i,j>> S_i.S_j with spin operators, nearest and next-nearest neighbours, 'we set J1 = 1', 'on the triangular lattice J2/J1 = 0.12'; 'Cylinders are open along their length and periodic around the circumference', labelled 'by the number of sites around the circumference', XC with 'a nearest-neighbour bond direction ... along the axis'; Table III: 'Triangular XC6 cylinder (N = 144)'; energies are totals in the S.S form (the square YC8 total -63.43 of the same section gives 'a bulk energy of -0.4985 per site')",
+        "secondary_of": null
+      }
+    }
+  ]
+}
