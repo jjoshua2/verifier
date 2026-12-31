@@ -1,0 +1,322 @@
+{
+  "model": "Solid",
+  "lattice": "fcc",
+  "n_sites": 32,
+  "boundary": "P",
+  "n_electrons": 32,
+  "params": {
+    "formula": "H",
+    "structure": "fcc",
+    "supercell": "2x2x2",
+    "rs": 1.4,
+    "N_up": 16,
+    "N_dn": 16,
+    "basis": "none",
+    "twist": "Gamma",
+    "cell": [
+      [
+        7.1648576259960475,
+        0,
+        0
+      ],
+      [
+        0,
+        7.1648576259960475,
+        0
+      ],
+      [
+        0,
+        0,
+        7.1648576259960475
+      ]
+    ],
+    "geometry": [
+      {
+        "el": "H",
+        "r": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0,
+          1.7912144064990119,
+          1.7912144064990119
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.7912144064990119,
+          0,
+          1.7912144064990119
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.7912144064990119,
+          1.7912144064990119,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0,
+          0,
+          3.5824288129980237
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0,
+          1.7912144064990119,
+          5.373643219497035
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.7912144064990119,
+          0,
+          5.373643219497035
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.7912144064990119,
+          1.7912144064990119,
+          3.5824288129980237
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0,
+          3.5824288129980237,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0,
+          5.373643219497035,
+          1.7912144064990119
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.7912144064990119,
+          3.5824288129980237,
+          1.7912144064990119
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.7912144064990119,
+          5.373643219497035,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0,
+          3.5824288129980237,
+          3.5824288129980237
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0,
+          5.373643219497035,
+          5.373643219497035
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.7912144064990119,
+          3.5824288129980237,
+          5.373643219497035
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.7912144064990119,
+          5.373643219497035,
+          3.5824288129980237
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          3.5824288129980237,
+          0,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          3.5824288129980237,
+          1.7912144064990119,
+          1.7912144064990119
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          5.373643219497035,
+          0,
+          1.7912144064990119
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          5.373643219497035,
+          1.7912144064990119,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          3.5824288129980237,
+          0,
+          3.5824288129980237
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          3.5824288129980237,
+          1.7912144064990119,
+          5.373643219497035
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          5.373643219497035,
+          0,
+          5.373643219497035
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          5.373643219497035,
+          1.7912144064990119,
+          3.5824288129980237
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          3.5824288129980237,
+          3.5824288129980237,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          3.5824288129980237,
+          5.373643219497035,
+          1.7912144064990119
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          5.373643219497035,
+          3.5824288129980237,
+          1.7912144064990119
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          5.373643219497035,
+          5.373643219497035,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          3.5824288129980237,
+          3.5824288129980237,
+          3.5824288129980237
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          3.5824288129980237,
+          5.373643219497035,
+          5.373643219497035
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          5.373643219497035,
+          3.5824288129980237,
+          5.373643219497035
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          5.373643219497035,
+          5.373643219497035,
+          3.5824288129980237
+        ]
+      }
+    ],
+    "geometry_source": "2x2x2 conventional cubic cells of fcc hydrogen in a cube of side L = (4πN/3)^(1/3) rs = 7.164857626 bohr (RULES.md 13.1); the source gives the structure, N and rs"
+  },
+  "instance_id": "Solid/H-fcc-2x2x2_32_P_rs1.4_none",
+  "rows": [
+    {
+      "energy": -16.62592,
+      "sigma": 0.00224,
+      "energy_variance": 0.1168,
+      "dof": 32,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "MPNN backflow",
+      "method_detail": "neural-network backflow with a message-passing network (MPNN), Γ point",
+      "method_as_published": "NQS (message-passing backflow) [neural-network backflow with a message-passing network (MPNN), Γ point]",
+      "family": "other NQS",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "David Linteau, Saverio Moroni, Giuseppe Carleo, Markus Holzmann, Neural wave functions for high-pressure atomic hydrogen, Physical Review Research 8, L022007 (2026), arXiv:2504.07062, doi:10.1103/t72h-tkcx",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-29",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-29",
+        "method": "source text of arXiv:2504.07062 read locally (arXiv HTML, tags stripped; the generator finds every value again on its line), no LLM transcription of numbers; reader 2026-11-29 and a journal-version reading from the page images 2026-11-29",
+        "reported_as": "−0.51956(7), σ²/N = 0.00365(2) (hartree per atom)",
+        "note": "Table 3, N = 32, FCC, PBC, NQS (VMC), rs = 1.4 (the printed E/N and σ²/N cells); version read: arXiv v3 HTML (sources/2504.07062.html); journal version read 2026-11-29 (publisher PDF, page images), the same digits: Phys. Rev. Research 8, L022007 (2026) | Eq. (1): H = −Σ_a (1/2m_a) ∇² + ½ Σ_n Σ'_{a,b} q_a q_b / |x_a − x_b + nL|, the prime omitting n = 0 for a = b, Ewald-summed; static protons (Born-Oppenheimer, Eq. 7); 'N hydrogen atoms in a simulation cell of volume V = 4πN rs³ a0³/3 ... cubic box'; Table 1 caption: 'The energy per atom, E/N, is given in units of hartree'; PBC is the trivial twist (Γ). Table 3 prints no unit; its PBC energies are filed in Ha per atom as Table 1, the same quantity for the same method (E/N, σ²/N columns). E/N x N stored; σ²/N x N stored as Var(H).",
+        "secondary_of": null
+      }
+    }
+  ]
+}

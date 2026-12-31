@@ -1,0 +1,161 @@
+{
+  "model": "J1J2",
+  "lattice": "chain",
+  "n_sites": 100,
+  "boundary": "P",
+  "params": {
+    "J2": 0.4
+  },
+  "instance_id": "J1J2/chain_100_P_0.4",
+  "rows": [
+    {
+      "energy": -152.154948,
+      "sigma": null,
+      "energy_variance": null,
+      "dof": 100,
+      "einf": 0,
+      "v_score": null,
+      "method": "DMRG",
+      "ansatz": null,
+      "method_detail": "bond dimension up to 1000",
+      "method_as_published": "DMRG (bond dimension up to 10^3)",
+      "family": "tensor network",
+      "bound_type": "variational",
+      "bound_type_reason": "variational ansatz at a stated size; energy is an upper bound (assigned during source reading)",
+      "reference": "Rende, Goldt, Becca & Viteritti, Fine-tuning Neural Network Quantum States, Phys. Rev. Research 6, 043280 (2024), doi:10.1103/PhysRevResearch.6.043280, arXiv:2403.07795",
+      "peer_reviewed": true,
+      "source": "sweep-allresults-2026-11-26",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-26",
+        "method": "source text of arXiv:2403.07795 read locally (arXiv HTML or pypdf layout text); value copied from the harvested cell and the text, no LLM transcription of numbers; single reading (2026-11-26)",
+        "reported_as": "-0.380387370",
+        "note": "Table I, row J2/J1 = 0.4, column DMRG; sources/2403.07795.txt line 302; version read: arXiv v3 text (sources/2403.07795.txt); journal version Phys. Rev. Research 6, 043280 (2024) read 2026-11-27: same digits | Eq. (4): H = J1 sum_<i,j> S_i.S_j + J2 sum_<<i,j>> S_i.S_j, spin-1/2 operators; Table I caption: 'Variational ground-state energies for the J1-J2 Heisenberg chain with system size N = 100 ... periodic boundary conditions'. per site implied, not stated (RULES.md 8, 2026-11-26): the table prints no normalisation, and only the per-site reading fits the printed numbers: a total for N = 100 would be about -42 and a Pauli-form value about -1.7, so the printed -0.38 to -0.43 are S.S energies per site.",
+        "secondary_of": null,
+        "journal_read": {
+          "checked_on": "2026-11-27",
+          "scope": "value",
+          "method": "Phys. Rev. Research 6, 043280 (2024) publisher PDF (journals.aps.org, fetched 2026-11-27), pypdf layout mode, Table I p. 043280-4; cross-read arXiv:2403.07795v3 and v1 PDFs (layout mode): Table I identical in all three",
+          "location": "Table I, row J2/J1 = 0.40, column DMRG",
+          "reported_as": "−0.380387370 (per site, S.S units, J1 = 1)",
+          "conversion": "-0.380387370 x 400 = -152.154948",
+          "note": "Eq. (4) H = J1 sum S_i.S_j + J2 sum S_i.S_j, spin-1/2 operators, no constant; Table I caption: N = 100, DMRG bond dimension up to chi = 10^3, periodic boundary conditions; per-site S.S energies (the only reading consistent with the numbers; Majumdar-Ghosh scale -0.375); stored = 4N x E/N. DMRG is the authors' own (ITensor, Acknowledgments: 'The DMRG calculations have been performed within the ITensor library [53]'); energy of a finite-chi MPS, variational; record row: lattice, PBC, J2, normalisation, bound_type all agree; no error bar (none applies). ViT values sit at or above it within their last digit, so the DMRG is converged to ~1e-7 per site.",
+          "source_entry": "RP3-j1j2-hubbard-tfising#8 (qmbl-verify 2026-11-27)"
+        }
+      }
+    },
+    {
+      "energy": -152.14904,
+      "sigma": null,
+      "energy_variance": null,
+      "dof": 100,
+      "einf": 0,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "ViT",
+      "method_detail": "trained from scratch",
+      "method_as_published": "ViT, trained from scratch",
+      "family": "transformer / ViT",
+      "bound_type": "variational",
+      "bound_type_reason": "variational ansatz at a stated size; energy is an upper bound (assigned during source reading)",
+      "reference": "Rende, Goldt, Becca & Viteritti, Fine-tuning Neural Network Quantum States, Phys. Rev. Research 6, 043280 (2024), doi:10.1103/PhysRevResearch.6.043280, arXiv:2403.07795",
+      "peer_reviewed": true,
+      "source": "sweep-allresults-2026-11-26",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-26",
+        "method": "source text of arXiv:2403.07795 read locally (arXiv HTML or pypdf layout text); value copied from the harvested cell and the text, no LLM transcription of numbers; single reading (2026-11-26)",
+        "reported_as": "-0.3803726",
+        "note": "Table I, row J2/J1 = 0.4, column ViT; sources/2403.07795.txt line 302; the caption says the Monte Carlo error affects the last printed digit; no error bar printed; version read: arXiv v3 text (sources/2403.07795.txt); journal version Phys. Rev. Research 6, 043280 (2024) read 2026-11-27: same digits | Eq. (4): H = J1 sum_<i,j> S_i.S_j + J2 sum_<<i,j>> S_i.S_j, spin-1/2 operators; Table I caption: 'Variational ground-state energies for the J1-J2 Heisenberg chain with system size N = 100 ... periodic boundary conditions'. per site implied, not stated (RULES.md 8, 2026-11-26): the table prints no normalisation, and only the per-site reading fits the printed numbers: a total for N = 100 would be about -42 and a Pauli-form value about -1.7, so the printed -0.38 to -0.43 are S.S energies per site.",
+        "secondary_of": null,
+        "journal_read": {
+          "checked_on": "2026-11-27",
+          "scope": "value",
+          "method": "Phys. Rev. Research 6, 043280 (2024) publisher PDF (journals.aps.org, fetched 2026-11-27), pypdf layout mode, Table I p. 043280-4; cross-read arXiv:2403.07795v3 and v1 PDFs (layout mode): Table I identical in all three",
+          "location": "Table I, row J2/J1 = 0.40, column ViT",
+          "reported_as": "−0.3803726 (per site)",
+          "conversion": "-0.3803726 x 400 = -152.14904",
+          "note": "Eq. (4) H = J1 sum S_i.S_j + J2 sum S_i.S_j, spin-1/2 operators, no constant; Table I caption: N = 100, DMRG bond dimension up to chi = 10^3, periodic boundary conditions; per-site S.S energies (the only reading consistent with the numbers; Majumdar-Ghosh scale -0.375); stored = 4N x E/N. Caption: 'the Monte Carlo error attributed to finite sampling effects affects the last digit of the reported results' (no numeric bar printed; sigma stays null; the caption bounds it at about 1e-7 per site = 4e-5 total).",
+          "source_entry": "RP3-j1j2-hubbard-tfising#9 (qmbl-verify 2026-11-27)"
+        }
+      }
+    },
+    {
+      "energy": -152.148,
+      "sigma": null,
+      "energy_variance": null,
+      "dof": 100,
+      "einf": 0,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "ViT",
+      "method_detail": "pretrained at J2/J1 = 0.4, fine-tuned",
+      "method_as_published": "ViT, pretrained at J2/J1 = 0.4 and fine-tuned",
+      "family": "transformer / ViT",
+      "bound_type": "variational",
+      "bound_type_reason": "variational ansatz at a stated size; energy is an upper bound (assigned during source reading)",
+      "reference": "Rende, Goldt, Becca & Viteritti, Fine-tuning Neural Network Quantum States, Phys. Rev. Research 6, 043280 (2024), doi:10.1103/PhysRevResearch.6.043280, arXiv:2403.07795",
+      "peer_reviewed": true,
+      "source": "sweep-allresults-2026-11-26",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-26",
+        "method": "source text of arXiv:2403.07795 read locally (arXiv HTML or pypdf layout text); value copied from the harvested cell and the text, no LLM transcription of numbers; single reading (2026-11-26)",
+        "reported_as": "-0.380370",
+        "note": "Table I, row J2/J1 = 0.4, column Fine-tuning; sources/2403.07795.txt line 302; the caption says the Monte Carlo error affects the last printed digit; no error bar printed; version read: arXiv v3 text (sources/2403.07795.txt); journal version Phys. Rev. Research 6, 043280 (2024) read 2026-11-27: same digits | Eq. (4): H = J1 sum_<i,j> S_i.S_j + J2 sum_<<i,j>> S_i.S_j, spin-1/2 operators; Table I caption: 'Variational ground-state energies for the J1-J2 Heisenberg chain with system size N = 100 ... periodic boundary conditions'. per site implied, not stated (RULES.md 8, 2026-11-26): the table prints no normalisation, and only the per-site reading fits the printed numbers: a total for N = 100 would be about -42 and a Pauli-form value about -1.7, so the printed -0.38 to -0.43 are S.S energies per site.",
+        "secondary_of": null,
+        "journal_read": {
+          "checked_on": "2026-11-27",
+          "scope": "value",
+          "method": "Phys. Rev. Research 6, 043280 (2024) publisher PDF (journals.aps.org, fetched 2026-11-27), pypdf layout mode, Table I p. 043280-4; cross-read arXiv:2403.07795v3 and v1 PDFs (layout mode): Table I identical in all three",
+          "location": "Table I, row J2/J1 = 0.40, column Fine-tuning",
+          "reported_as": "−0.380370 (per site)",
+          "conversion": "-0.380370 x 400 = -152.148",
+          "note": "Eq. (4) H = J1 sum S_i.S_j + J2 sum S_i.S_j, spin-1/2 operators, no constant; Table I caption: N = 100, DMRG bond dimension up to chi = 10^3, periodic boundary conditions; per-site S.S energies (the only reading consistent with the numbers; Majumdar-Ghosh scale -0.375); stored = 4N x E/N. Fine-tuning = ViT pretrained at J2/J1 = 0.4, only the output layer re-optimised (text p. 4); at J2 = 0.4 it is the output-layer optimisation at the pretraining point. Same Monte Carlo caveat as the ViT column; sigma null.",
+          "source_entry": "RP3-j1j2-hubbard-tfising#10 (qmbl-verify 2026-11-27)"
+        }
+      }
+    },
+    {
+      "energy": -152.15528,
+      "sigma": null,
+      "energy_variance": null,
+      "dof": 100,
+      "einf": 0,
+      "v_score": null,
+      "method": "DMRG",
+      "ansatz": null,
+      "method_detail": "χ up to 600",
+      "method_as_published": "DMRG (bond dimension chi up to 600)",
+      "family": "tensor network",
+      "bound_type": "variational",
+      "bound_type_reason": "variational ansatz at a stated size; energy is an upper bound (assigned during source reading)",
+      "reference": "arXiv:2211.05504",
+      "peer_reviewed": false,
+      "source": "sweep-allresults-2026-12-02",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-12-02",
+        "method": "source text of arXiv:2211.05504 read locally (arXiv HTML or pypdf layout text); value copied from the harvested cell and the text, no LLM transcription of numbers; single reading (2026-11-29), convention resolved by a second reading of the source text (2026-12-02)",
+        "reported_as": "-0.3803882",
+        "note": "Fig. 2 caption: reference energies E/J1 = -0.4432295 (J2/J1=0), -0.3803882 (0.4), -0.4216664 (0.8), DMRG chi up to 600, L=100 PBC | Eq. 1: spin-1/2 S.S, J1 = 1; L = 100 with periodic boundary conditions (text); E/J1 = -0.4432295 at J2 = 0 is the energy per site of the 100-site periodic Heisenberg chain (a total would be -44.3), so all three printed values are per site; no conversion",
+        "secondary_of": null
+      }
+    }
+  ],
+  "coverage": [
+    {
+      "checked_on": "2026-11-26",
+      "method": "table harvest of cached arXiv sources (match_tables.mjs --all), every matched paper read for this instance",
+      "screened": [
+        "arXiv:2403.07795",
+        "arXiv:2608.18065",
+        "arXiv:2211.07749",
+        "arXiv:2110.06390",
+        "arXiv:2308.09664"
+      ],
+      "found": 1,
+      "note": "Only papers whose tables matched the instance by size were read; not a citation screen. Energies from: arXiv:2403.07795."
+    }
+  ]
+}
