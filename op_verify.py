@@ -488,6 +488,8 @@ def main(argv=None):
         info["known_state"] = SC.known_state(inst)
         print(SC.to_json(info))
         return 0
+    if a.cmd == "neel-check" and inst["model"] == "Hubbard":        # no known state with a pass or fail on this lattice size
+        ap.error("neel-check has no known state for Hubbard. fermi-sea gives the free electrons' exact energy")
     if a.cmd == "neel-check":
         r = SC.known_state(inst) if inst["model"] in I.BOSON_MODELS | {"tJ", "Hchain", "Hsheet", "Impurity"} else SC.neel_check(inst)
         print(SC.to_json(r))
