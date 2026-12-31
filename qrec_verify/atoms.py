@@ -303,7 +303,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     def through(rng):                    # a random direction, long enough to cross the molecule from any electron
         u = rng.standard_normal(3)
         return 2 * (reach + 3.0) * u / np.linalg.norm(u)
-    card = Me.scorecard(inst, ser, state_id=state_id or Me.state_hash(variables), sampler_desc=desc)
+    note = not_comparable(inst)                  # another Hamiltonian: no margin, no record and no reference on the card
+    card = Me.scorecard(dict(inst, rows=[]) if note else inst, ser, state_id=state_id or Me.state_hash(variables), sampler_desc=desc)
     low, rng, base = floor(mol), np.random.default_rng(seed), np.asarray(lp(gx))
     gates = [
         coulomb_gate(mol, gx),
@@ -336,6 +337,9 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     card["qualified"] = bool(card["status"] != "fail" and card["stop"] == "budget")
     card["__METRIC__"] = card["energy_per_site"]
     card["scorer"] = "qrec_verify.atoms research"
+    if note:
+        card["listed_energies"] = note
+        log(f"[atoms] {note}")
     return card
 
 
@@ -455,6 +459,19 @@ def uhf_check(inst: dict, *, seed: int = 7, max_hours: float = 1.0, min_samples:
             "physics_gates": card.get("physics_gates"), "pass": bool(abs(z) < 4 and card["status"] != "fail")}
 
 
+def not_comparable(inst: dict) -> str | None:
+    """Why the listed energies of an instance and a score belong to different Hamiltonians, or None."""
+    from . import instance as I
+    if not I.in_space(inst) or not inst["params"].get("variant"):
+        return None
+    mol = molecule_of(inst)
+    if mol.n < 2 or not any("polarization" in t for _, t in getattr(mol, "potentials", ())):
+        return None
+    return ("The listed energies and this score cannot be compared. The source of the listed ones shows core polarization without "
+            "the part that couples electrons. This verifier uses the whole term, which is higher, for Be by about 1.1 millihartree "
+            "(RESEARCH.md)")
+
+
 def info(inst: dict) -> dict:
     from . import instance as I
     mol = molecule_of(inst)
@@ -467,6 +484,4 @@ def info(inst: dict) -> dict:
             "estimated_lower_bound" if getattr(mol, "potentials", ()) else "lower_bound": floor(mol),
             "budget_samples": budget_of(mol), "sampler": dict(ATOMS, n_chains=MOL.CHAINS),
             "known_state": "neel-check scores the UHF determinant (6-31G) against pyscf's UHF energy",
-            **({"note": "The source of the listed energy shows core polarization without the part that couples electrons. The whole term is "
-                        "used here, for Be about 1.1 millihartree higher (RESEARCH.md)"}
-               if any("polarization" in t for _, t in getattr(mol, "potentials", ())) and mol.n > 1 else {})}
+            **({"note": note} if (note := not_comparable(inst)) else {})}

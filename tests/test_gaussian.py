@@ -142,3 +142,50 @@ def test_a_large_set(tmp_path):
     phi = np.linalg.solve(ints["X"], mf.mo_coeff[:, :2])
     assert chem_large.det_energy(ints, phi, phi) == pytest.approx(mf.e_tot, abs=1e-7)
     assert mf.e_tot == pytest.approx(-7.98737, abs=2e-4)                   # close to the Hartree-Fock limit of LiH at 3.015 bohr
+
+
+@pytest.mark.parametrize("second", [False, True])
+def test_two_electrons_move_at_once(second):
+    """A state on a few determinants two hops apart, with nothing in between, and one on all of them: every chain visits
+    them all, in proportion to |psi|^2. With single hops alone a chain never leaves the determinant where it starts."""
+    import jax.numpy as jnp
+    d = BY["Be_q0_s0_sto3g"]
+    system = Hm.build(d)
+    x = np.asarray(system.hilbert.all_states())
+    n = system.n_sites
+
+    def row(dn, up):
+        v = np.zeros(2 * n)
+        v[list(dn)] = v[[n + u for u in up]] = 1
+        return int(np.nonzero((x == v).all(1))[0][0])
+    few = [row((0, 1), (0, 1)), row((0, 2), (0, 3)), row((0, 3), (0, 4)), row((1, 4), (0, 2))]
+    p = np.zeros(len(x))
+    p[few] = [4, 1, 2, 3]
+    make = SC.second_sampler if second else SC.default_sampler
+
+    def visits(sampler, prob, block=2000):
+        table = jnp.asarray(0.5 * np.log(np.maximum(prob, 1e-300)))
+        f = lambda _, s: table[system.hilbert.states_to_numbers(s)]                    # noqa: E731
+        start = jnp.asarray(x[np.resize(np.nonzero(prob)[0], sampler.n_chains)], dtype=sampler.dtype)
+        s = sampler.init_state(f, {}, seed=5).replace(σ=start)
+        out, _ = sampler.sample(f, {}, state=sampler.reset(f, {}, state=s), chain_length=block)
+        ix = np.asarray(system.hilbert.states_to_numbers(np.asarray(out).reshape(-1, 2 * n))).reshape(sampler.n_chains, block)
+        return np.stack([(ix == k).mean(1) for k in range(len(x))], 1)
+    v = visits(make(system, d), p)
+    assert (v[:, few] > 0).all()
+    np.testing.assert_allclose(v.mean(0), p / p.sum(), atol=0.01)
+    old = visits(SC.fermion_sampler(system, d_max=2 if second else 1), p)
+    assert (old > 0).sum(1).max() == 1
+    q = np.random.default_rng(1).random(len(x)) ** 2
+    np.testing.assert_allclose(visits(make(system, d), q).mean(0), q / q.sum(), atol=0.002)
+
+
+@pytest.mark.parametrize("second", [False, True])
+def test_one_orbital_has_no_two_electron_move(second):
+    """Hydrogen in STO-3G has one function and no other orbital to go to, so the sampler is built without that move."""
+    d = json.loads(json.dumps(BY["B_q0_s1_sto3g"]))
+    d.update(instance_id="test/H", n_electrons=1, rows=[])
+    d["params"].update(element="H", Z=1, N_up=1, N_dn=0)
+    system = Hm.build(d)
+    sampler = SC.second_sampler(system, d) if second else SC.default_sampler(system, d)
+    assert len(sampler.rule.rules) == 2

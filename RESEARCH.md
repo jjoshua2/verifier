@@ -393,8 +393,9 @@ energy must be just below them. It is, for 15 of 16 rows with one or two valence
   that couples the two electrons the program gives -1.01317. The source of the listed value (arXiv 2403.08287, Eq. 11) also shows the one-electron part
   only.
   The verifier keeps the whole term, as the potential's authors describe it, and its energy is
-  0.2 millihartree from the two measured ionisation energies of beryllium (NIST, together 1.01185 hartree). For the 13 rows with core
-  polarization and more than one electron, a listed energy is then not comparable with a score.
+  0.2 millihartree from the two measured ionisation energies of beryllium (NIST, together 1.01185 hartree). **For the 13 rows with core
+  polarization and more than one electron, a listed energy and a score cannot be compared: they belong to two Hamiltonians.** The score card, the
+  pair's `summary.json` and `info` say so, and `combine` gives no gap and no record mark there.
 
 ## Hydrogen solids
 
@@ -453,6 +454,10 @@ Hydrogen has no core functions: its aug-cc-pCVnZ is aug-cc-pVnZ.
 The Exchange has no aug-cc-pCV5Z for Li and Be. Those functions (Prascher and others, Theor. Chem. Acc. 128, 69 (2011)) come from Psi4's
 copy. They give the listed Hartree-Fock energies, -7.432747 and -14.57301. pyscf's own Hartree-Fock misses them by up to 0.2 mhartree,
 because it drops a nearly dependent combination of functions, which the verifier keeps.
+
+**Samplers.** Half of the proposals move two electrons at once, and a sample is taken every 8 sweeps. In Hartree-Fock or natural orbitals the state
+between two hops often has amplitude zero by symmetry, and with single hops 22 of 64 chains of a full-CI beryllium state never moved. The first
+sampler takes any two empty orbitals, the second prefers orbitals close in the file's order. Hydrogen chains and sheets keep QMBL's sampler.
 
 **What the listed energies show.** They are checked against pyscf where the basis is small:
 
