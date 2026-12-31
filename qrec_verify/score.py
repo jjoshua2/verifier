@@ -769,8 +769,9 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         tb = time.perf_counter()
         if production is None:
             samples = vs.sample(chain_length=block * sweeps, n_discard_per_chain=0)
+            draws = np.asarray(samples).reshape(nc, block * sweeps, -1)
             if sweeps > 1:                                 # the last draw stays the sampler's present state
-                samples = np.asarray(samples).reshape(nc, block, sweeps, -1)[:, :, -1]
+                samples = draws[:, sweeps - 1::sweeps]
         else:
             try:
                 samples, sampled_logp = production.sample(block)
@@ -783,6 +784,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
                 f"physical exchanges accepted {production.report['physical_exchanges']}/"
                 f"{production.report['physical_attempts']} cumulative")
         samples = np.asarray(samples).reshape(nc, block, -1)
+        if production is not None:
+            draws = samples
         flat = samples.reshape(nc * block, -1)
         if energy_host is not None:
             energy_vs._samples = vs.samples
@@ -865,8 +868,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         rep_l = lp_all[pick] if rep_l is None else np.concatenate([rep_l, lp_all[pick]])[-REPEAT_CHECK["keep"]:]
         e_b.append(e)
         l_b.append(np.real(lp))
-        prev = samples[:, :1] if prev_last is None else prev_last[:, None]
-        seq = np.concatenate([prev, samples], axis=1)
+        prev = draws[:, :1] if prev_last is None else prev_last[:, None]
+        seq = np.concatenate([prev, draws], axis=1)         # movement is counted from sweep to sweep, whatever the spacing
         a_b.append(np.any(seq[:, 1:] != seq[:, :-1], axis=-1).mean(axis=1))
         prev_last = samples[:, -1]
         b += 1
@@ -977,6 +980,9 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     if spin_chains is not None and (not spin or not second or spin_chains < 2):
         raise ValueError("custom chain count is only for a second spin sampler with at least two chains")
     sampler = second_sampler(system, inst, spin_chains=spin_chains) if second else default_sampler(system, inst)
+    if spin_sweeps is not None and not (type(spin_sweeps) is int and spin_sweeps >= 1
+                                        and (spin_sweeps == 1 or (spin and second))):
+        raise ValueError("skipped sweeps are only for the second spin sampler")
     if spin_sweeps is None:                                # a pilot with its own chain count keeps every sweep
         spin_sweeps = SECOND_SWEEPS if spin and second and spin_chains is None else 1
     desc = sampler_description(inst, second, spin_chains=spin_chains)

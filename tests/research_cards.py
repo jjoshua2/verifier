@@ -29,5 +29,7 @@ def card(inst, fields, *, mps=False):
             block = (R.SC.SPIN if R.SC.is_spin(inst) else R.SC.FERMION)["block"]
             c["kernel_checks"] = [{"when": f"block {i}", "pass": True} for i in range(c["n_steps"] // block)]
             c["repeat_check"] = {"pass": True, "n": 8}
+            if R.SC.is_spin(inst) and c["variant"] == "second":
+                c["sweeps_per_sample"] = R.SC.SECOND_SWEEPS
     R.stamp(inst, c, meta)
     return c

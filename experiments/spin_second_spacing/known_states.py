@@ -21,9 +21,9 @@ R = int(sys.argv[1]); out = []
 for k, (l, mode, ham) in states.items():
     l = l - l.max(); p = np.exp(2 * l); p /= p.sum(); e = ham(l); e = np.where(p > 0, np.nan_to_num(e), 0); E = (p * e).sum(); l.tofile('t.bin'); sd = np.sqrt((p * (e - E) ** 2).sum())
     for nc, ns, th in ((1024, 64, 1), (256, 256, 1), (1024, 64, 4)):
-        subprocess.run(['./tab', 't.bin', str(N), str(mode), str(nc), '4096', str(ns), str(R), str(len(out) + 77), 'o.bin', str(th)], check=True); o = np.fromfile('o.bin', np.int32).reshape(R, nc, ns); r = []
-        for s in o:
-            pv = np.concatenate([s[:, :1], s[:, :-1]], 1); acc = (s != pv).reshape(nc, -1, 16).mean(2); d = diagnose(e[s], l[s], acc); g = {q.name: q.status for q in d.gates}
+        subprocess.run(['./tab', 't.bin', str(N), str(mode), str(nc), '4096', str(ns), str(R), str(len(out) + 77), 'o.bin', str(th)], check=True); o, moved = np.fromfile('o.bin', np.int32).reshape(2, R, nc, ns); r = []
+        for s, w in zip(o, moved):
+            acc = w.reshape(nc, -1, 16).mean(2) / th; d = diagnose(e[s], l[s], acc); g = {q.name: q.status for q in d.gates}
             r.append((d.status != 'fail', g.get('rhat'), max(d.values.get('e_rhat', 1), d.values.get('logabs_rhat', 1)), (d.mean - E) / max(d.sigma, 1e-12), (d.mean - E) / N, '+'.join(q for q, v in g.items() if v == 'fail')))
         z_ = np.array([q[3] for q in r]); row = dict(state=k, chains=nc, samples=ns, sweeps_between=th, repeats=R, exact=E / N, sd=sd / N, passed=float(np.mean([q[0] for q in r])), rhat=float(np.mean([q[2] for q in r])), rhat_max=float(max(q[2] for q in r)), z_rms=float(np.sqrt((z_ ** 2).mean())), wrong_but_passed=int(sum(q[0] and abs(q[3]) > 4 for q in r)), max_err=float(max(abs(q[4]) for q in r)), failed=sorted({q[5] for q in r if q[5]}))
         out.append(row); print(f"{k:36s} {nc:5d}x{ns:<4d}/{th} pass {row['passed']:.2f}  R-hat {row['rhat']:.4f} (max {row['rhat_max']:.4f})  rms z {row['z_rms']:.2f}  wrong and passed {row['wrong_but_passed']}  largest error/site {row['max_err']:.1e}  {row['failed']}", flush=True)

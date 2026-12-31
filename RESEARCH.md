@@ -37,7 +37,10 @@ What leaves every number as it is happens by itself, for `pair` and `score` alik
 One more thing happens by itself and does draw other samples. The second spin sampler keeps a sample every
 4 sweeps instead of every sweep. Its 1,024 chains hold only 64 samples each, and one sweep apart, chains that have
 settled fail the R-hat test on near-critical states. The warm-up, the 65,536 samples and every limit are
-the same, and the run needs about 5% more sweeps. The card says `sweeps_per_sample`. See the
+the same, and the run needs about 5% more sweeps. The card says `sweeps_per_sample`, and the audit
+refuses a second spin card without it. The acceptance gate still counts movement from sweep to sweep, so its lower
+limit means the same. Its test for frozen chains looks at the last quarter of the run, which is now 64 sweeps
+instead of 16, so a chain that rests for a short while no longer counts as frozen. See the
 [test on states with known energies](experiments/spin_second_spacing/README.md).
 
 `--plain` turns all of them off. An option given by hand still counts next to it.
