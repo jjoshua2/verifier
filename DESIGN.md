@@ -361,7 +361,8 @@ Opposite minus same spin neighbours within 2 rs, 128 chains, mean +- 1.8 without
 An exchange of a random up and a random down electron has a symmetric proposal, so accepting it with the ratio of |psi|^2
 leaves |psi|^2 invariant, like the moves, and any sequence of the two does. The warm-up takes one for each move of all
 electrons (one for N moves of one electron), the measurement 16 between two samples. Random numbers for them come from a
-stream of their own.
+stream of their own. They cost an evaluation of log|psi| each: twice the warm-up and an eighth more between two samples of 130
+electrons, a fifth more in all for the first measurement of that entry.
 
 From settled starts, 128 chains, 160 samples each:
 
