@@ -404,6 +404,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     summary["nonfinite_fields_by_sampler"] = [c.get("nonfinite_fields", {}) for c in cards]
     if "sampling_warning" in plan:
         summary["sampling_warning"] = plan["sampling_warning"]
+    if "listed_energies" in result:
+        summary["listed_energies"] = result["listed_energies"]
     if "exact_check" in result:
         summary["exact_check"] = result["exact_check"]
     text = Me.to_json(summary, indent=2)

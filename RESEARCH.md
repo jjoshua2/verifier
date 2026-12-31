@@ -381,8 +381,9 @@ energy must be just below them. It is, for 15 of 16 rows with one or two valence
   that couples the two electrons the program gives -1.01317. The source of the listed value (arXiv 2403.08287, Eq. 11) also shows the one-electron part
   only.
   The verifier keeps the whole term, as the potential's authors describe it, and its energy is
-  0.2 millihartree from the two measured ionisation energies of beryllium (NIST, together 1.01185 hartree). For the 13 rows with core
-  polarization and more than one electron, a listed energy is then not comparable with a score.
+  0.2 millihartree from the two measured ionisation energies of beryllium (NIST, together 1.01185 hartree). **For the 13 rows with core
+  polarization and more than one electron, a listed energy and a score cannot be compared: they belong to two Hamiltonians.** The score card, the
+  pair's `summary.json` and `info` say so, and `combine` gives no gap and no record mark there.
 
 ## Hydrogen solids
 

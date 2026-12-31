@@ -195,7 +195,11 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
                                 "method": r.get("method")}
                                for r in inst["rows"] if r.get("bound_type") in ("projected", "extrapolated")
                                and not r.get("defect") and out["energy_total"] < r["energy"]]
-    ex = I.exact_record(inst)
+    from qrec_verify import atoms
+    note = atoms.not_comparable(inst)
+    if note:                                # another Hamiltonian: no gap, no record and no check against listed values
+        out.update(listed_energies=note, gap=None, new_record=False, below_estimates=[])
+    ex = None if note else I.exact_record(inst)
     if ex is not None:
         out["exact_check"] = I.exact_check(ex, out["energy_total"], out["sigma_total"])
         if out["exact_check"]["below"]:

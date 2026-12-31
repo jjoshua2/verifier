@@ -164,3 +164,15 @@ def test_leaving_the_core_polarization_out_is_seen():
 def test_the_note_on_listed_energies():
     assert "core polarization" in A.info(BY["Be_q0_s0_none_ecepp"])["note"]
     assert not any("note" in A.info(BY[k]) for k in ("Li_q0_s1_none_ecepp", "Be_q0_s0_none_eceppnocpp"))
+
+
+def test_no_record_where_the_listed_energy_has_another_hamiltonian():
+    """A pair of a beryllium row with core polarization says so and claims nothing. The same numbers do get a gap without it."""
+    import op_verify as OV
+    for v, other in (("ecepp", True), ("eceppnocpp", False)):
+        inst = BY[f"Be_q0_s0_none_{v}"]
+        a, b = (dict(seed=k, energy_per_site=-1.02, sigma_per_site=1e-4, status="pass", state_hash="x", variant=n)
+                for k, n in ((1, "first"), (2, "second")))
+        r = OV.combine(inst, a, b)
+        assert ("cannot be compared" in r.get("listed_energies", "")) == other == (r["gap"] is None)
+        assert not (other and r["new_record"])

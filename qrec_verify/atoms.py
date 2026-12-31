@@ -331,6 +331,9 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     card["qualified"] = bool(card["status"] != "fail" and card["stop"] == "budget")
     card["__METRIC__"] = card["energy_per_site"]
     card["scorer"] = "qrec_verify.atoms research"
+    if note := not_comparable(inst):
+        card["listed_energies"] = note
+        log(f"[atoms] {note}")
     return card
 
 
@@ -450,6 +453,18 @@ def uhf_check(inst: dict, *, seed: int = 7, max_hours: float = 1.0, min_samples:
             "physics_gates": card.get("physics_gates"), "pass": bool(abs(z) < 4 and card["status"] != "fail")}
 
 
+def not_comparable(inst: dict) -> str | None:
+    """Why the listed energies of an instance and a score belong to different Hamiltonians, or None."""
+    if inst.get("model") not in ("Atom", "Molecule") or "core-polarization term, " not in str(inst["params"].get("variant")):
+        return None
+    mol = molecule_of(inst)
+    if mol.n < 2 or not any("polarization" in t for _, t in getattr(mol, "potentials", ())):
+        return None
+    return ("The listed energies and this score cannot be compared. The source of the listed ones shows core polarization without "
+            "the part that couples electrons. This verifier uses the whole term, which is higher, for Be by about 1.1 millihartree "
+            "(RESEARCH.md)")
+
+
 def info(inst: dict) -> dict:
     from . import instance as I
     mol = molecule_of(inst)
@@ -461,6 +476,4 @@ def info(inst: dict) -> dict:
             "units": "hartree, total energy with the nuclear repulsion", **rows, "lower_bound": floor(mol),
             "budget_samples": budget_of(mol), "sampler": dict(ATOMS, n_chains=MOL.CHAINS),
             "known_state": "neel-check scores the UHF determinant (6-31G) against pyscf's UHF energy",
-            **({"note": "The source of the listed energy shows core polarization without the part that couples electrons. The whole term is "
-                        "used here, for Be about 1.1 millihartree higher (RESEARCH.md)"}
-               if any("polarization" in t for _, t in getattr(mol, "potentials", ())) and mol.n > 1 else {})}
+            **({"note": note} if (note := not_comparable(inst)) else {})}
