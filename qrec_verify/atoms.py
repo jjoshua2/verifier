@@ -22,7 +22,8 @@ The potential, the kinetic energies, the chains and most gates are molecule.py's
   - compression also pulls single electrons towards each kind of nucleus and away from it;
   - floor: a proven lower bound. The repulsion of the electrons is positive, and the N lowest levels of the nuclei's
     field sum to at least those of one nucleus with the whole charge, because the field is an average of such atoms
-    centred on each nucleus and the sum of the lowest levels is concave.
+    centred on each nucleus and the sum of the lowest levels is concave. With a pseudopotential (ecp.py) the same steps hold,
+    but the levels are numbers from a grid with a margin, not proven bounds.
 
 Known states: one electron with exp(-Z r), whose energy -Z^2 / 2 holds at every point; two electrons in
 exp(-a (r1 + r2)), E = a^2 - 2 Z a + 5 a / 8; and pyscf's UHF determinant of any instance (`uhf_check`).
@@ -31,6 +32,7 @@ exp(-a (r1 + r2)), E = a^2 - 2 Z a + 5 a / 8; and pyscf's UHF determinant of any
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from typing import Callable
 
 import numpy as np
@@ -43,6 +45,7 @@ ATOMS = dict(n_chains=None, n_burn=4000, thin=50, block=16, target_acc=0.5, max_
 BUDGET = {30: 2 ** 20, None: 2 ** 18}                             # samples up to 30 electrons, and above
 MODELS = {"Atom", "Molecule"}
 KNOWN = {"element", "Z", "charge", "N_up", "N_dn", "basis", "formula", "name", "geometry", "geometry_source", "geometry_label"}
+PSEUDO = {"variant", "variant_note", "core_electrons"}                 # ecp.py
 
 
 def molecule_of(inst: dict) -> MOL.Molecule:
@@ -51,9 +54,9 @@ def molecule_of(inst: dict) -> MOL.Molecule:
         raise ValueError(f"{iid}: not an atom or molecule in free space")
     if not isinstance(p.get("basis"), str) or p["basis"].lower() != "none":
         raise ValueError(f"{iid}: basis {p.get('basis')!r}. Only instances without a basis set (basis none) are supported")
-    if set(p) - KNOWN:
-        raise ValueError(f"{iid}: {sorted(set(p) - KNOWN)} change the Hamiltonian (a pseudopotential, a frozen core). This "
-                         "verifier builds the all-electron one only")
+    if set(p) - KNOWN - PSEUDO or ("core_electrons" in p and not p.get("variant")) or "frozen" in str(p.get("variant")).lower():
+        raise ValueError(f"{iid}: {sorted(set(p) - KNOWN)} change the Hamiltonian (a frozen core, for one). This "
+                         "verifier builds the all-electron one and pseudopotentials")
     geometry = [{"el": p.get("element"), "r": [0.0, 0.0, 0.0]}] if inst["model"] == "Atom" else p.get("geometry") or []
     if len(geometry) != inst.get("n_sites") or (inst["model"] == "Molecule" and len(geometry) < 2):
         raise ValueError(f"{iid}: {len(geometry)} nuclei, n_sites {inst.get('n_sites')}")
@@ -71,8 +74,19 @@ def molecule_of(inst: dict) -> MOL.Molecule:
     n_up, n_dn, q = p.get("N_up"), p.get("N_dn"), p.get("charge")
     if any(type(v) is not int for v in (n_up, n_dn, q)) or min(n_up, n_dn) < 0 or n_up + n_dn < 1:
         raise ValueError(f"{iid}: charge {q!r}, N_up {n_up!r}, N_dn {n_dn!r}")
-    if n_up + n_dn != int(Z.sum()) - q or inst.get("n_electrons", n_up + n_dn) != n_up + n_dn or p.get("Z", Z[0]) != Z[0]:
+    tables, whole = {}, Z
+    if p.get("variant"):
+        from . import ecp
+        tables = ecp.assignment(p, [a["el"] for a in geometry])
+        cores = np.array([tables[a["el"]]["core"] if a["el"] in tables else 0 for a in geometry])
+        if "core_electrons" in p and p["core_electrons"] != cores.sum():
+            raise ValueError(f"{iid}: the tables take off {cores.sum()} electrons, the instance says {p['core_electrons']}")
+        Z = Z - cores
+    if n_up + n_dn != int(Z.sum()) - q or inst.get("n_electrons", n_up + n_dn) != n_up + n_dn or p.get("Z", whole[0]) != whole[0]:
         raise ValueError(f"{iid}: the electrons, the charge {q} and the nuclei do not add up")
+    if tables:
+        return ecp.PseudoMolecule(R, Z, n_up, n_dn, potentials=tuple((k, tables[a["el"]]) for k, a in enumerate(geometry) if a["el"] in tables),
+                                  all_electron=tuple(whole))
     return MOL.Molecule(R, Z, n_up, n_dn)
 
 
@@ -194,7 +208,17 @@ def fd_step(mol: MOL.Molecule) -> Callable:
 
 def local_energy_fn(model, variables, mol: MOL.Molecule, method: str = "fwdlap") -> Callable:
     """Batched x (batch, N * 3) -> (E_loc complex, T_lap complex, T_grad real)."""
-    return MOL.local_energy_fn(model, variables, mol, method, fd_step(mol))
+    plain = MOL.local_energy_fn(model, variables, mol, method, fd_step(mol))
+    if not getattr(mol, "potentials", ()):
+        return plain
+    from . import ecp
+    from .continuum import logpsi_fn
+    pseudo = ecp.energy_fn(mol, logpsi_fn(model, variables))
+
+    def f(x):
+        e, tl, tg = plain(x)
+        return e + pseudo(x), tl, tg
+    return f
 
 
 # ------------------------------------------------------------------ checks
@@ -212,6 +236,9 @@ def united_levels(Z: float, n_up: int, n_dn: int) -> float:
 
 
 def floor(mol: MOL.Molecule) -> float:
+    if getattr(mol, "potentials", ()):
+        from . import ecp
+        return ecp.floor(mol)
     return united_levels(float(mol.charges.sum()), mol.n_up, mol.n_dn) + MOL.nuclear_repulsion(mol)
 
 
@@ -245,6 +272,9 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     from . import measure as Me
     from .continuum import compression_gate, continuity_gates, spread_pick
     mol = molecule_of(inst)
+    pseudo = bool(getattr(mol, "potentials", ()))
+    if pseudo:
+        mol = replace(mol, salt=int(seed), second=bool(second))
     moves = "one" if second else "all"
     cfg = dict(ATOMS, first_step=1.0 if second else 0.5, start_width=1.0, n_burn=burn_of(mol, second), thin=thin_of(mol))
     cfg.update(overrides)
@@ -290,7 +320,12 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                        detail="log|psi| falls as one electron moves 20, 40, 80 bohr beyond the molecule (8 samples)"),
         {"name": "floor", "value": card["energy_total"] - low,
          "pass": bool(card["energy_total"] >= low - 3 * card["sigma_total"] - 1e-8 * abs(low)),
-         "detail": f"energy minus the lower bound {low:.10g} (independent electrons around the united nucleus)"}]
+         "detail": f"energy minus {low:.10g}, " + ("a numerical estimate of a lower bound, not a proven one: independent electrons, their "
+                                                    "levels from a grid with a margin" if pseudo else
+                                                    "a lower bound: independent electrons around the united nucleus")}]
+    if pseudo:
+        from . import ecp
+        gates.append(ecp.gate(mol, lp, gx))
     card.update(state_hash=Me.state_hash(variables), physics_gates=gates, stop=ser["stop"], step_bohr=ser["step"],
                 local_energy=f"verifier Coulomb pair sums + kinetic by {method} ({MOL._METHOD_NAMES.get(method, method)})",
                 variant="second" if second else "first", moves=moves, thin=cfg["thin"], budget_samples=budget)
@@ -348,8 +383,10 @@ def uhf_model(inst: dict, basis: str = "6-31g"):
     import jax.numpy as jnp
     from pyscf import gto, scf
     mol = molecule_of(inst)
-    names = [SYMBOLS[int(z) - 1] for z in mol.charges]
-    pm = gto.M(atom=[(s, tuple(a)) for s, a in zip(names, mol.atoms)], unit="Bohr", basis=basis, spin=mol.n_up - mol.n_dn,
+    names = [SYMBOLS[int(z) - 1] for z in getattr(mol, "all_electron", mol.charges)]
+    tables = {f"{names[a]}{a}": [t["core"], [[-1 if l == "local" else int(l), [[[z, c] for p, z, c in terms if p == k - 2] for k in range(7)]]
+                                             for l, terms in t["channels"].items()]] for a, t in getattr(mol, "potentials", ())}
+    pm = gto.M(atom=[(f"{s}{k}", tuple(a)) for k, (s, a) in enumerate(zip(names, mol.atoms))], unit="Bohr", basis=basis, ecp=tables, spin=mol.n_up - mol.n_dn,
                charge=int(inst["params"]["charge"]), verbose=0)
     mf = scf.UHF(pm)
     mf.conv_tol, mf.max_cycle = 1e-11, 300
@@ -370,7 +407,36 @@ def uhf_model(inst: dict, basis: str = "6-31g"):
                     s, la = jnp.linalg.slogdet(p @ C)
                     out = out + la + jnp.log(s.astype(jnp.complex128))
             return out
-    return UHFDeterminant(), {}, float(mf.e_tot), {"basis": basis, "converged": bool(mf.converged)}
+    return UHFDeterminant(), {}, float(mf.e_tot) + _polarization(mol, pm, cu, cd), {"basis": basis, "converged": bool(mf.converged)}
+
+
+def _polarization(mol, pm, cu, cd) -> float:
+    """The mean core polarization (ecp.py) of a determinant, which pyscf has no integrals for: one-electron integrals on pyscf's grid, and
+    <|F|^2> = tr(a^2) + (tr a - ion)^2 - tr(a a) of each spin, with a the field of one electron."""
+    from . import ecp
+    out = 0.0
+    for k, t in getattr(mol, "potentials", ()):
+        if "polarization" not in t:
+            continue
+        from pyscf import dft
+        grid = dft.gen_grid.Grids(pm)
+        grid.level = 7
+        grid.build()
+        phi = pm.eval_gto("GTOval", grid.coords)
+        alpha, w = t["polarization"]
+        d = grid.coords - mol.atoms[k]
+        s = np.maximum(np.linalg.norm(d, axis=1), 1e-9)
+        g = np.expm1(-(s / w) ** 2) ** 2 / s ** 3
+        total, square = -ecp.ion_field(mol, k), 0.0
+        for C in (np.asarray(cu), np.asarray(cd)):
+            if not C.shape[1]:
+                continue
+            u = phi @ C
+            a = np.einsum("g,gx,gi,gj->xij", grid.weights * g, d, u, u, optimize=True)
+            total = total + np.einsum("xii->x", a)
+            square += float(np.sum(grid.weights * (g * s) ** 2 * np.sum(u * u, axis=1)) - np.sum(a * a))
+        out -= alpha / 2 * (square + float(total @ total))
+    return out
 
 
 def uhf_check(inst: dict, *, seed: int = 7, max_hours: float = 1.0, min_samples: int = 2 ** 16, basis: str = "6-31g",
@@ -397,6 +463,10 @@ def info(inst: dict) -> dict:
     return {"instance_id": inst["instance_id"], "model": inst["model"], "charges": mol.charges.tolist(),
             "nuclei_bohr": mol.atoms.tolist(), "n_electrons": mol.n, "n_up": mol.n_up, "n_dn": mol.n_dn,
             "nuclear_repulsion": MOL.nuclear_repulsion(mol), "per_site_divisor": I.per_site_divisor(inst),
-            "units": "hartree, total energy with the nuclear repulsion", **rows, "lower_bound": floor(mol),
+            "units": "hartree, total energy with the nuclear repulsion", **rows,
+            "estimated_lower_bound" if getattr(mol, "potentials", ()) else "lower_bound": floor(mol),
             "budget_samples": budget_of(mol), "sampler": dict(ATOMS, n_chains=MOL.CHAINS),
-            "known_state": "neel-check scores the UHF determinant (6-31G) against pyscf's UHF energy"}
+            "known_state": "neel-check scores the UHF determinant (6-31G) against pyscf's UHF energy",
+            **({"note": "The source of the listed energy shows core polarization without the part that couples electrons. The whole term is "
+                        "used here, for Be about 1.1 millihartree higher (RESEARCH.md)"}
+               if any("polarization" in t for _, t in getattr(mol, "potentials", ())) and mol.n > 1 else {})}

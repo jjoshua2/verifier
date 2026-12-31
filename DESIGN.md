@@ -374,6 +374,19 @@ no other region exists.
   lattice and count bonds by brute force over images. The XC cylinder is counted the same way.
 - The chain is compared with a matrix from bit patterns, and at J2 = 1/2 with the exact dimer state.
 
+## Research fork (2026-12-30): pseudopotentials (`qrec_verify/ecp.py`)
+
+- **No locality approximation.** The projector is an integral over a sphere. A quadrature rule turned uniformly at random has the integral
+  as its mean for every psi, so the local energy is unbiased, at the price of noise where psi has angular momentum above the rule's
+  degree (5 and 7).
+- **Turns from a hash.** They depend on the bits of the configuration and on the seed, so energies can be repeated and a state cannot
+  know them in advance.
+- **Cost.** Pairs of an electron and a core are sorted by the size of their term, and blocks below 1e-10 hartree are skipped.
+- **Core polarization.** Part of the local potential, since eCEPP's cutoff is the same for all angular momenta. It couples electrons, so the
+  floor bounds the square of the summed fields by the number of fields times the sum of their squares.
+- **Which nuclei.** The row's `variant` text is matched as a whole and the cores must add up to `core_electrons`. Any other
+  wording is refused.
+
 ## Research fork (2026-12-30): atoms and molecules in a Gaussian basis
 
 - **Open shells.** NetKet's `from_pyscf_molecule` puts pyscf's (N_up, N_dn) into a space whose order is (down, up). With unequal

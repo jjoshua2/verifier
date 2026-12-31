@@ -330,8 +330,8 @@ Not covered: matrix product states, phonons on other lattices than a chain, and 
 ## Atoms and molecules with all electrons
 
 `score`, `pair` and `probe` now take QMBL's `Atom` (33 rows) and `Molecule` (253 rows) instances with basis `none` and all electrons,
-from 2 to 116 electrons. QMBL's verifier has no such route yet, so a pair is research evidence only. An instance with a
-pseudopotential, a frozen core or a basis set has another Hamiltonian and is refused by name.
+from 2 to 116 electrons. QMBL's verifier has no such route yet, so a pair is research evidence only. Rows with a pseudopotential
+or a basis set have sections of their own below.
 
 A state takes x of shape (batch, 3 N), positions in bohr in the frame of the instance's geometry (an atom sits at the origin),
 the N_up spin-up electrons first, and returns log psi or (sign, log|psi|), as for hydrogen in open space. The energy is the total
@@ -349,7 +349,45 @@ in hartree, with the nuclear repulsion.
   been measured with all electrons yet, so call such a result provisional until one has. There is no saved progress in continuous space yet, so set `--max-hours`
   for the whole run.
 
-Not covered: pseudopotentials, frozen cores, basis sets and elements beyond krypton.
+Not covered: frozen cores and elements beyond krypton.
+
+## Pseudopotentials
+
+QMBL's 146 `Atom` and `Molecule` rows with a pseudopotential are scored like the all-electron ones: ccECP, BFD and Stuttgart (without
+its core-polarization term) with the tables that pyscf ships, as the rows ask for, and eCEPP with the authors' tables. A state is a function of the valence electrons only.
+Nuclei without a potential in the row, usually hydrogen, keep all their electrons.
+
+A pseudopotential acts differently on s, p and d waves. For each electron near a core the verifier turns the electron around the
+nucleus and averages psi over the directions, 12 in the first measurement and 26 in the second, at a random angle that depends on the
+configuration and the seed. One such average is a random estimate of the
+exact one. Over all angles it has no error for any psi, so a pair's energy is an estimate of the state's true energy, with the usual
+error bars and no bias from the angles. The two measurements use other angles and other sets of directions, and their agreement
+tests this. The locality approximation of other codes is not used. It costs up to 12 or 26 more evaluations of psi per electron close to a core.
+
+- **Checks.** Every score recomputes the potential on 4 samples with plain loops. The lower bound uses the potential itself, with levels from a
+  fine grid and a margin of 0.2 percent. For one electron it is the exact energy up to that margin.
+- **Known states** (`neel-check`): pyscf's Hartree-Fock determinant with the same potential.
+
+- **eCEPP** (28 rows). The tables are those of J. R. Trail and R. J. Needs, J. Chem. Phys. 146, 204107 (2017), CC BY 4.0, as copied by the
+  [QMCPACK pseudopotential library](https://github.com/QMCPACK/pseudopotentiallibrary). 14 rows add core polarization: every core
+  gains `-alpha |F|^2 / 2` in the field F of all electrons and of the other nuclei, which couples the electrons in pairs. With one
+  electron, lithium, the exact levels are -0.19785 with it and -0.19586 without, just below the listed -0.19783 and -0.19585.
+  The electrons' field is cut off near the core as the paper says. The field of the other nuclei is not, which the paper leaves open;
+  with the same cut-off LiH changes by less than 1e-6 hartree.
+
+**Checked against numbers that need no sampling.** The listed energies are neural-network VMC, upper bounds of the row's Hamiltonian, so the exact
+energy must be just below them. It is, for 15 of 16 rows with one or two valence electrons:
+
+- One electron: the radial equation gives -0.196326 (BFD), -0.196853 (ccECP), -0.196037 (Stuttgart), -0.197850 and -0.195864 (eCEPP with and
+  without core polarization) for Li, and -0.182144, -0.186206 and -0.182127 for Na. All are 1e-5 to 5e-5 below the listed values.
+- Two electrons: partial waves in B-splines, extrapolated to about 1e-5, give -1.01019 (BFD), -1.01017 (ccECP), -1.01099 (Stuttgart) and -1.00771
+  (eCEPP without core polarization) for Be, and -0.81981, -0.82349 and -0.82074 for Mg. The same program gives -2.90372 for helium.
+- **Beryllium with core polarization does not fit: -1.01206 here, -1.01315 listed, 1.1 millihartree lower.** Without the part of the term
+  that couples the two electrons the program gives -1.01317. The source of the listed value (arXiv 2403.08287, Eq. 11) also shows the one-electron part
+  only.
+  The verifier keeps the whole term, as the potential's authors describe it, and its energy is
+  0.2 millihartree from the two measured ionisation energies of beryllium (NIST, together 1.01185 hartree). For the 13 rows with core
+  polarization and more than one electron, a listed energy is then not comparable with a score.
 
 ## Hydrogen solids
 

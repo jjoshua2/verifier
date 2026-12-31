@@ -138,7 +138,7 @@ Every lattice state sees `x` as above: `int8` of shape `(n_conf, n_dof)`. What a
 | tJ | square (L x L, or the tilted square torus), `rectangular-WxL`, `ladder-WxL`, `honeycomb-flake24` | `qrec_verify/tj.py` | 2N | occupations as Hubbard, never two on a site |
 | Holstein, HubbardHolstein (research fork) | chain, boundary P, A or O | position on the chain | 2N spinless, 3N with spin | electrons (down, then up), then phonon numbers up to 127 (`qrec_verify/bosons.py`) |
 | BoseHubbard (research fork) | chain, square L x L | `x * L + y` | N | boson numbers |
-| Atom, Molecule (all electrons, basis none; research fork) | open space | the instance's geometry, spin-up electrons first | 3N | x, y, z of each electron in bohr (`qrec_verify/atoms.py`) |
+| Atom, Molecule (basis none, all electrons or ccECP, BFD, Stuttgart, eCEPP; research fork) | open space | the instance's geometry, spin-up electrons first | 3N | x, y, z of each electron in bohr (`qrec_verify/atoms.py`, `ecp.py`) |
 | Solid (hydrogen, basis none; research fork) | the instance's periodic cell, Gamma point | the instance's geometry, spin-up electrons first | 3N | x, y, z of each electron in bohr (`qrec_verify/solids.py`) |
 | Hchain, Hsheet (Gaussian basis) | open chain, square sheet | Loewdin orbitals in pyscf's AO order (below) | 2 n_orb | occupations as Hubbard |
 | Atom, Molecule (Gaussian basis; research fork) | open space | Loewdin orbitals in pyscf's AO order of the instance's nuclei | 2 n_orb | occupations as Hubbard; N_up and N_dn may differ |

@@ -33,6 +33,7 @@ def source_digest():
     files = [ROOT / "op_verify.py", ROOT / "qrec_verify/guide.cpp"]
     files.extend(sorted(p for p in (ROOT / "qrec_verify/heg_kernels").rglob("*") if p.suffix in (".cpp", ".hpp")))
     files.extend(sorted((ROOT / "qrec_verify/basis").glob("*.nw")))
+    files.append(ROOT / "qrec_verify/ecp_tables/tables.json")
     for directory in ("qrec_verify", "adapters"):
         files.extend(sorted((ROOT / directory).rglob("*.py")))
     for path in files:
@@ -302,6 +303,8 @@ def gate_evidence(inst, c):
         if not isinstance(checks, list) or not all(isinstance(g, dict) and isinstance(g.get("name"), str)
                                                    and g.get("pass") is True for g in checks):
             return "missing, malformed or failed physics gates"
+        if atoms and (inst.get("params") or {}).get("variant"):
+            required.add("pseudopotential")
         if not required.issubset(g["name"] for g in checks):
             return "incomplete continuum physics gates"
         if c.get("moves") != ("one" if c.get("variant") == "second" else "all"):
