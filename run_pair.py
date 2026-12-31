@@ -367,7 +367,7 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     for i, c in enumerate(cards):
         problems.extend(check_score(inst, c, seeds[i], ("first", "second")[i], a.mps, meta, upstream))
     accelerated = not upstream and any(map(R.accelerated, cards))
-    if not result.get("claim_ready") and not accelerated:
+    if not result.get("claim_ready") and not accelerated and "provisional" not in result:      # there: a sound pair, no claim
         problems.append("claim_ready is false")
     if cards[0].get("verifier") != cards[1].get("verifier"):
         problems.append("different verifier versions")
@@ -404,6 +404,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     summary["nonfinite_fields_by_sampler"] = [c.get("nonfinite_fields", {}) for c in cards]
     if "sampling_warning" in plan:
         summary["sampling_warning"] = plan["sampling_warning"]
+    if "provisional" in result:
+        summary.update(provisional=result["provisional"], claim_ready=False)
     if "exact_check" in result:
         summary["exact_check"] = result["exact_check"]
     text = Me.to_json(summary, indent=2)
