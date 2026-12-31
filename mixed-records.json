@@ -1,0 +1,30 @@
+{
+  "16": {
+    "instance": "HEG2D/square_21_P_21_0_75",
+    "reference": {
+      "instance_id": "HEG2D/square_21_P_21_0_75",
+      "pr": "16",
+      "energy": "-0.013496412806969",
+      "sigma": "2.722667e-07",
+      "beat": "-0.013457",
+      "beat_sigma": "1e-06",
+      "record": "yes",
+      "measured": "2026-12-26",
+      "entry": "submissions/HEG2D/square_21_P_21_0_75/2026-12-18_jjoshua2_extended-sjb-capped"
+    },
+    "source": {
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/ceb592c3e95a776b70c512b3f20e4aa0903efb81/qmbl-heg2d-sjb/capped/state_ext_nbf.py",
+        "099ff14f1b44c4c5fcca61b3e2933afefecd9fdf116095de983b05d91ecf48e7"
+      ],
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/ceb592c3e95a776b70c512b3f20e4aa0903efb81/qmbl-heg2d-sjb/capped/states/square_21_P_21_0_75/params.npz",
+        "07dee3a83fc1122abbfa8412a0ac1c5614829dba7ec493d8e2f2630be2678aff"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/HEG2D/square_21_P_21_0_75.json",
+        "6700eac5576e67e7da27c7e4e4fbde43e2fdb8d1fb419169360899a04c329bca"
+      ]
+    }
+  }
+}

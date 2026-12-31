@@ -1,0 +1,46 @@
+name: Fully polarized record control
+on:
+  push:
+    branches: [audit/dec31-heg-control]
+    paths: ['.github/workflows/frozen-energy.yml', 'mixed-records.json', 'frozen_pair.py']
+permissions:
+  contents: read
+concurrency:
+  group: frozen-polarized-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  replay:
+    name: Verify submission ${{ matrix.pr }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 354
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        pr: [16]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: python -m pip install -r requirements.txt
+      - run: python -u frozen_pair.py ${{ matrix.pr }}
+        timeout-minutes: 335
+        env:
+          OPENBLAS_NUM_THREADS: 1
+          MKL_NUM_THREADS: 1
+          OMP_NUM_THREADS: 1
+          NUMBA_NUM_THREADS: 1
+          JAX_ENABLE_X64: 1
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: record-${{ matrix.pr }}
+          path: receipt
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 45
