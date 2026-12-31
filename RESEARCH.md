@@ -377,8 +377,9 @@ energy must be just below them. It is, for 15 of 16 rows with one or two valence
 - Two electrons: partial waves in B-splines, extrapolated to about 1e-5, give -1.01019 (BFD), -1.01017 (ccECP), -1.01099 (Stuttgart) and -1.00771
   (eCEPP without core polarization) for Be, and -0.81981, -0.82349 and -0.82074 for Mg. The same program gives -2.90372 for helium.
 - **Beryllium with core polarization does not fit: -1.01206 here, -1.01315 listed, 1.1 millihartree lower.** Without the part of the term
-  that couples the two electrons the program gives -1.01317. So the source of the listed value seems to have used the one-electron part only.
-  The verifier keeps the whole term, as the potential's authors define it, and its energy is
+  that couples the two electrons the program gives -1.01317. The source of the listed value (arXiv 2403.08287, Eq. 11) also shows the one-electron part
+  only.
+  The verifier keeps the whole term, as the potential's authors describe it, and its energy is
   0.2 millihartree from the two measured ionisation energies of beryllium (NIST, together 1.01185 hartree). For the 13 rows with core
   polarization and more than one electron, a listed energy is then not comparable with a score.
 
