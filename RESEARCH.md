@@ -244,8 +244,8 @@ clock. A checkpoint saves the selected batch size and any reason growth stopped.
 A sampled state over all functions of a larger basis, `--state flax:FILE.py --params PARAMS` as for a small one, is now scored. Before, only
 determinants and states with at most 128 orbitals of their own were. Nothing has to be switched on.
 
-A sample of 10 electrons in 300 functions is connected with 2 million configurations, too many to ask a state for. The verifier draws 512
-double excitations for each sample, and 512 single ones where there are more, with known probabilities, and divides by them
+A sample of 10 electrons in 300 functions is connected with 2 million configurations, too many to ask a state for. The verifier draws 1024
+double excitations for each sample, and 1024 single ones where there are more, with known probabilities, and divides by them
 (`qrec_verify/chem_sampled.py` has the formulas). The average over the draws is the exact local energy for every state and sample, so the
 energy means the same as below 128 orbitals. The draws add noise to every sample:
 
@@ -253,7 +253,11 @@ energy means the same as below 128 orbitals. The draws add noise to every sample
   and that the error bar would miss.
 - `variance_total` contains it too, so it is above the state's own variance. The card says so in `sampled_doubles`.
 
-The second measurement draws with other probabilities. A few samples of every block are repeated by plain loops on the same draws.
+How well the draws are aimed depends on the state's mean occupations, which two short pilot runs count. The sampler uses them too: electrons
+go to orbitals that the state occupies, where uniform moves would mostly try empty ones. Both corrections are exact whatever the pilot runs
+gave. For a determinant of 10 electrons in 140 functions the noise is about three times the state's own variance.
+
+The second measurement draws with other probabilities, from pilot runs of its own, and also moves electrons to near orbitals at random. A few samples of every block are repeated by plain loops on the same draws.
 Tests compare the average over many draws with the sum over all configurations, and a full score of a state whose energy is known.
 Above about 900 functions two tables of integrals would pass 6 GB, and the verifier says so and stops. Determinants go on as before.
 

@@ -169,7 +169,7 @@ Above 128 orbitals (v1.10; `qrec_verify/chem_large.py`) the verifier stores the 
 vectors and scores Slater determinants of all its orbitals: `--state det:state.npz` with `phi_dn` (n_orb x N_dn) and `phi_up`
 (n_orb x N_up), real, in the Loewdin orbitals above; the local energy is the verifier's own determinant kernel. Any
 other state of all orbitals, up to about 900, is scored with random excitations (`qrec_verify/chem_sampled.py`), because each sample
-is connected with up to millions of configurations. Every sample asks psi for at most 1025 of them, drawn with known
+is connected with up to millions of configurations. Every sample asks psi for at most 2049 of them, drawn with known
 probabilities, so the energy is right on average and the error bar contains the draws' noise. The variance on the card does too:
 it is above the variance of the state. A state
 that lives in at most 128 orthonormal orbitals of the basis, all others empty, is scored like one of a small basis: as an

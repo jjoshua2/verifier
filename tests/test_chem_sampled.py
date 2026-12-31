@@ -66,14 +66,15 @@ def test_the_average_over_the_draws_is_the_local_energy(monkeypatch, n_up, n_dn,
     d, system = small(monkeypatch, n_up, n_dn)
     model, x = Rough(2 * system.n_sites), some(system, 3)
     want = exact(system, model, x)
-    kernel, got = CS.LocalEnergy(system, model, seed=0, second=second, doubles=1024, singles=singles), []
+    kernel, got = CS.LocalEnergy(system, model, seed=0, second=second, doubles=1024, singles=singles,
+                                   occupation=None if singles == 1024 else np.random.default_rng(5).random((2, system.n_sites)) ** 4), []
     for kernel.seed in range(40):
         got.append(kernel({}, x))
     got = np.array(got)
     err = got.std(0, ddof=1) / np.sqrt(len(got))
     assert np.all(np.abs(got.mean(0) - want) <= 4.5 * err + 1e-9), (got.mean(0) - want, err)
     if n_up + n_dn > 1 or kernel.drawn_singles:
-        assert np.all(err > 0) and np.all(err < 0.1 * np.maximum(1, np.abs(want)))
+        assert np.all(err > 0) and np.all(err < (0.1 if singles == 1024 else 0.3) * np.maximum(1, np.abs(want)))          # occupations that do not fit add noise and no bias
     else:
         assert np.allclose(got, want, rtol=1e-10)
 
@@ -82,7 +83,8 @@ def test_the_average_over_the_draws_is_the_local_energy(monkeypatch, n_up, n_dn,
 def test_plain_loops_agree_and_errors_are_seen(monkeypatch, second):
     d, system = small(monkeypatch, 3, 2)
     model, x = Rough(2 * system.n_sites), some(system, 2, seed=4)
-    k = CS.LocalEnergy(system, model, seed=9, second=second, doubles=64, singles=30 if second else 1024)
+    k = CS.LocalEnergy(system, model, seed=9, second=second, doubles=64, singles=30 if second else 1024,
+                       occupation=np.random.default_rng(6).random((2, system.n_sites)) if second else None)
     assert bool(k.drawn_singles) == second
     e = k({}, x)
     assert CS.kernel_check(k, {}, x, 1e-9, ek=e)["pass"]
@@ -106,6 +108,7 @@ def test_a_full_score_above_the_limit(monkeypatch):
         assert abs(card["energy_total"] - energy) < 4.5 * card["sigma_total"] < 0.01, (card["energy_total"], energy)
         assert card["qualified"] and all(c["pass"] and c["n"] > 0 for c in card["kernel_checks"])
         assert card["sampled_doubles"]["singles_drawn"] is False and "right on average" in card["local_energy"]
+        assert "occupation" in card["sampler"] and ("near" in card["sampler"]) == second
         want = CS.standard(second)
         assert all(card["sampled_doubles"][k] == v for k, v in want.items())
 
@@ -161,3 +164,25 @@ def test_the_number_type_needs_no_integrals(monkeypatch):
     want = SC.default_sampler(system, d).dtype
     monkeypatch.setattr(CL, "factorised", lambda *a, **k: pytest.fail("built the integrals"))
     assert SC.sample_dtype(d) == want
+
+
+@pytest.mark.parametrize("second", [False, True])
+def test_the_guided_sampler_visits_the_state(monkeypatch, second):
+    """The mean occupations of a rough state on 6 orbitals against the sum over all configurations, for chances q that don't fit it."""
+    import netket as nk
+    from itertools import combinations
+    n, up, dn = 6, 2, 1
+    hi = nk.hilbert.SpinOrbitalFermions(n, s=1 / 2, n_fermions_per_spin=(dn, up))
+    model = Rough(2 * n)
+    every = np.array([[k in a or k - n in b for k in range(2 * n)] for a in combinations(range(n), dn) for b in combinations(range(n), up)], float)
+    p = np.exp(2 * np.real(np.asarray(model.apply({}, jnp.asarray(every)))))
+    want = p @ every / p.sum()
+    q = CS.chances(np.random.default_rng(3).random((2, n)) ** 3, second)
+    assert np.allclose(q.sum(1), 1) and q.min() > 0
+    for count in (1, 2):
+        rule = nk.sampler.rules.MultipleRules([CS.guided_rule(q, count), CS.guided_rule(q, 1)], [0.7, 0.3])
+        vs = nk.vqs.MCState(nk.sampler.MetropolisSampler(hi, rule, n_chains=512, sweep_size=12), model, variables={"params": {}},
+                            n_samples=512 * 128, n_discard_per_chain=32, seed=4)
+        x = np.asarray(vs.samples).reshape(512, 128, -1)
+        err = x.mean(1).std(0) / np.sqrt(512)
+        assert np.all(np.abs(x.mean((0, 1)) - want) < 4.5 * err + 1e-12)

@@ -13,8 +13,9 @@ Both averages are right for every psi and every x, so the energy keeps its meani
 A single E(x) carries extra noise. The error bar contains it, and the variance on the card is too large by it, so an exact state does
 not show zero variance here.
 
-Probabilities. |(ai|bj)| <= s_i(a) s_j(b) with s_i(a) = sqrt((ai|ai)), so p_i(a) follows s_i(a) and P(i, j) the product of the sums of
-s_i and s_j. q follows |h_x(a, i)|. Each has a small constant part, so no weight is large unless R is. The first measurement and the
+Probabilities. |(ai|bj)| <= s_i(a) s_j(b) with s_i(a) = sqrt((ai|ai)), and R is about sqrt(n(a) / n(i)) with the mean occupations n of the
+state. So p_i(a) follows s_i(a) sqrt(n(a)), P(i, j) the product of the sums of p_i and p_j before scaling, and q(a, i) follows
+|h_x(a, i)| sqrt(n(a) / n(i)). Each has a small constant part, so no weight is large unless R is. The first measurement and the
 second use other constant parts and other random numbers. Electrons (pairs) come from one draw in each of so many equal parts of the
 cumulative probabilities, which spreads the draws.
 
@@ -22,6 +23,12 @@ The random numbers come from the score's seed, a hash of all configurations of o
 the same answer, which the plain evaluation needs. A configuration that comes back, as the Hartree-Fock one does in half of all samples
 of many states, gets new draws each time. With draws fixed by the configuration alone, their error on such a one would never average
 out, and the error bar would not show it.
+
+Sampler. With uniform moves of electrons almost every proposal in a large basis goes to an orbital that is nearly empty in the state. Here an
+electron, or two at once, go to orbital a with a fixed chance q(a) that follows the occupation n(a) of the state, its square root and
+a constant part. Metropolis-Hastings corrects for q, so the sampled |psi|^2 is exact for any q. The occupations are counted in two pilot
+runs, the first of which starts from the density of free atoms. The second measurement counts its own ones with other random numbers, mixes
+the three parts otherwise and adds moves of two electrons to near orbitals that don't know q.
 
 Integrals: the Cholesky vectors of chem_large.py, and from them (pq|rr) and (pr|rq), n^2 (n + 1) / 2 numbers each.
 """
@@ -35,8 +42,12 @@ import numpy as np
 
 from . import chem_large as CL
 
-DOUBLES = 512                # draws of (pair of electrons, a, b) for each configuration
-SINGLES = 512                # single excitations counted one by one, or drawn if there are more
+DOUBLES = 1024               # draws of (pair of electrons, a, b) for each configuration
+SINGLES = 1024               # single excitations counted one by one, or drawn if there are more
+PARTS = ((0.6, 0.3, 0.1), (0.3, 0.4, 0.3))         # of n, sqrt(n) and a constant in q, first and second measurement
+NEAR = 0.2                    # share of the moves to near orbitals in the second measurement
+PROPOSALS = 8                 # for each electron between two samples
+PILOT = dict(chains=64, discard=32, samples=64)
 MAX_TABLES_GB = 6.0           # for (pq|rr) and (pr|rq)
 FLAT = (0.05, 0.3)            # constant part of the probabilities, first and second measurement
 ROWS = 1 << 15                # configurations per call of the state
@@ -45,6 +56,72 @@ ROWS = 1 << 15                # configurations per call of the state
 def standard(second: bool) -> dict:
     """The settings of a full score, which the audit asks for."""
     return dict(doubles=DOUBLES, singles=SINGLES, constant_part=FLAT[bool(second)])
+
+
+def guided_rule(q: np.ndarray, count: int):
+    """`count` times: a random electron goes to orbital a of its spin with chance q[spin block, a], and stays if that one is taken."""
+    import jax
+    import jax.numpy as jnp
+    from netket.sampler.rules import MetropolisRule
+    n, logq = q.shape[1], np.log(q)
+
+    class GuidedRule(MetropolisRule):
+        def transition(rule, sampler, machine, parameters, state, key, sigma):
+            lq, r, lpc = jnp.asarray(logq), jnp.arange(sigma.shape[0]), 0.0
+            for k in jax.random.split(key, count):
+                k1, k2 = jax.random.split(k)
+                occ = sigma > 0.5
+                i = jnp.argmax(jnp.where(occ, jax.random.uniform(k1, sigma.shape), -1.0), axis=1)
+                block = i // n
+                a = jax.random.categorical(k2, lq[block])
+                j = jnp.where(occ[r, block * n + a], i, block * n + a)
+                lpc = lpc + lq[block, i % n] - lq[block, j % n]                      # (the way back) / (the way there)
+                sigma = sigma.at[r, i].set(0).at[r, j].set(1)
+            return sigma, lpc
+    return GuidedRule()
+
+
+def chances(occupation: np.ndarray, second: bool) -> np.ndarray:
+    """q (2, n) from the mean occupations (2, n) of the two spin blocks."""
+    f, n = PARTS[bool(second)], occupation.shape[1]
+    out = []
+    for row in np.maximum(occupation, 0.0):
+        parts = [row, np.sqrt(row), np.ones(n)]
+        out.append(sum(w * p / p.sum() if p.sum() > 0 else w / n for w, p in zip(f, parts)))
+    q = np.asarray(out)
+    return q / q.sum(1, keepdims=True)
+
+
+def free_atoms(inst: dict, n_dn: int, n_up: int) -> np.ndarray:
+    """Occupations (2, n) of the Loewdin orbitals in the density of free atoms (pyscf's minao guess)."""
+    from pyscf import scf
+    from . import chem
+    mol = chem.molecule(inst)
+    w, U = np.linalg.eigh(mol.intor("int1e_ovlp"))
+    half = (U * np.sqrt(np.maximum(w, 0))) @ U.T
+    d = np.maximum(np.diag(half @ scf.hf.init_guess_by_minao(mol) @ half), 0.0)
+    return np.array([d, d]) * np.array([[n_dn], [n_up]]) / d.sum()
+
+
+def sampler(system, inst: dict, model, variables, *, seed: int, second: bool, n_chains: int):
+    """(NetKet sampler, its description, mean occupations (2, n)) for a state above chem.MAX_ORBITALS."""
+    import netket as nk
+    from . import score as SC
+    n, N, words = system.n_sites, system.meta["n_dn"] + system.meta["n_up"], np.random.SeedSequence([seed, 0x9107, int(second)]).generate_state(2)
+
+    def build(q, chains):
+        rules, share = [guided_rule(q, 1)] + [guided_rule(q, 2)] * (N > 1), [0.5, 0.5] if N > 1 else [1.0]
+        if second and N > 1:
+            rules, share = rules + [SC.two_moves_rule(system, near=True)], [s * (1 - NEAR) for s in share] + [NEAR]
+        return nk.sampler.MetropolisSampler(system.hilbert, nk.sampler.rules.MultipleRules(rules, share), n_chains=chains, sweep_size=PROPOSALS * N)
+    q = chances(free_atoms(inst, system.meta["n_dn"], system.meta["n_up"]), second)
+    for word in words:
+        vs = nk.vqs.MCState(build(q, PILOT["chains"]), model, variables=variables, n_samples=PILOT["chains"] * PILOT["samples"],
+                            n_discard_per_chain=PILOT["discard"], seed=int(word))
+        occupation = np.asarray(vs.samples).reshape(-1, 2, n).mean(0)
+        q = chances(occupation, second)
+    return build(q, n_chains), (f"{'second sampler: ' if second else ''}one or two electrons to orbitals by the state's occupation"
+                                f"{' or to near ones' if second else ''}, {n_chains} chains, {PROPOSALS} proposals per electron and sample"), occupation
 
 
 def tables(ints: dict) -> dict:
@@ -80,11 +157,13 @@ class LocalEnergy:
     description = ("random single and double excitations with known probabilities, right on average (chem_sampled.py), cross-checked "
                    "against plain loops on the same draws")
 
-    def __init__(self, system, model, *, seed: int, second: bool = False, doubles: int = DOUBLES, singles: int = SINGLES):
+    def __init__(self, system, model, *, seed: int, second: bool = False, occupation=None, doubles: int = DOUBLES, singles: int = SINGLES):
         import jax
         self.ints, self.model, self.seed, self.second = system.hamiltonian.ints, model, int(seed), bool(second)
         self.n, self.counts = self.ints["n_orb"], (system.meta["n_dn"], system.meta["n_up"])
         self.t = {k: jax.device_put(v) for k, v in tables(self.ints).items()}   # arguments, since XLA would copy constants of this size
+        root = np.ones((2, self.n)) if occupation is None else np.sqrt(np.maximum(np.asarray(occupation, float), 1e-5))
+        self.t["root"] = jax.device_put(root)
         N = sum(self.counts)
         self.pairs = np.array(list(itertools.combinations(range(N), 2)), int).reshape(-1, 2)
         self.doubles, self.singles = int(doubles) if len(self.pairs) else 0, int(singles)
@@ -140,7 +219,7 @@ class LocalEnergy:
         pa = at[a, orb[i]]
         m1 = h[a, orb[i]] + jnp.sum(J[pa][:, orb], 1) - jnp.sum(K[pa][:, orb] * same[i], 1)
         if self.drawn_singles:
-            q = mixed(jnp.abs(m1), free.astype(float))
+            q = mixed(jnp.abs(m1) * t["root"][spin[i], a] / t["root"][spin[i], orb[i]], free.astype(float))
             k = spread(q, u[:self.drawn_singles, 0])
             i, a, free, m1 = i[k], a[k], free[k], m1[k] / (q[k] * self.drawn_singles)
         mode_a = a + n * spin[i]
@@ -150,7 +229,7 @@ class LocalEnergy:
             return diag, jnp.concatenate([x8[None], y1]), jnp.concatenate([jnp.zeros(1), w1])
         # doubles
         empty = jnp.stack([~occ[:n], ~occ[n:]]).astype(float)[spin]                                # (N, n)
-        size = t["size"][orb] * empty
+        size = t["size"][orb] * t["root"][spin] * empty
         p, total, pairs = jax.vmap(mixed)(size, empty), jnp.sum(size, 1), jnp.asarray(self.pairs)
         P = mixed(total[pairs[:, 0]] * total[pairs[:, 1]], jnp.ones(len(pairs)))
         cdf = jnp.cumsum(p, 1)
@@ -192,7 +271,7 @@ class LocalEnergy:
         at, h = CL.pair_index(n), self.ints["h"]
         eri = lambda p, q, r, s: float(L[:, at[p, q]] @ L[:, at[r, s]])
         out = []
-        flat = FLAT[self.second]
+        flat, root = FLAT[self.second], np.asarray(self.t["root"])
 
         def mixed(v, allowed):
             return (1 - flat) * v / v.sum() + flat * allowed / allowed.sum()
@@ -219,7 +298,7 @@ class LocalEnergy:
                             eri(a, i % n, k % n, k % n) - (eri(a, k % n, k % n, i % n) if k // n == i // n else 0.0) for k in occ)))
             if self.drawn_singles:
                 m = np.array([s[2] for s in single])
-                q = mixed(np.abs(m) + 1e-300, np.ones(len(m)))
+                q = mixed(np.abs([s * root[a // n, a % n] / root[i // n, i % n] for i, a, s in single]) + 1e-300, np.ones(len(m)))
                 single = [(*single[k][:2], m[k] / (q[k] * self.drawn_singles)) for k in spread(q, u[:self.drawn_singles, 0])]
             for i, a, m in single:
                 y, s = hop(one, a, i)
@@ -228,7 +307,7 @@ class LocalEnergy:
             p, total = {}, {}
             for i in occ:
                 empty = (one[n * (i // n):n * (i // n) + n] < 0.5).astype(float)
-                size = np.array([np.sqrt(eri(a, i % n, a, i % n)) for a in range(n)]) * empty
+                size = np.array([np.sqrt(eri(a, i % n, a, i % n)) for a in range(n)]) * root[i // n] * empty
                 p[i], total[i] = mixed(size + 1e-300 * empty, empty), size.sum()
             if self.doubles:
                 every = [(occ[r], occ[s]) for r, s in self.pairs]
