@@ -47,7 +47,7 @@ These change the sampling, the starts, the budget or the kind of evidence, so th
   sizes can send a chain another way.
 - `--spin-trace`: keeps sampled configurations on disk. A restart verifies and preserves the earlier witnesses.
 
-## Continue a stopped lattice run
+## Continue a stopped lattice or electron-gas run
 
 On Hubbard, t-J and spin states, `pair` and `score --out FILE` save their progress after every
 burn-in chunk and each block followed by another one. If the job was killed, **give the same command again**.
@@ -85,11 +85,18 @@ differ. The scorecard lists each restart in `resumed_at`.
   warnings, history and trace witnesses. The first report appears with the first checkpoint.
   An existing trace must match the report and the replay. The diagnostics alone cannot restore
   a run. Earlier revisions and warm-start screens cannot supply a checkpoint for this code.
-- **Without progress** are HEG, quantum dots, hydrogen, impurity models and MPS runs, spin
+- **Without progress** are quantum dots, hydrogen, impurity models and MPS runs, spin
   screens (early abort or custom starts), `--upstream`, and scores without `--out`. If a save
   fails, the log says so and the measurement proceeds from memory. Keep progress files private.
   Their checksum catches accidental damage. It cannot authenticate someone else's measurement.
 - **`--plain`** on `pair` or `score` turns this off.
+- **Electron-gas runs** (HEG2D, HEG3D) keep the same file, `<out>.progress.npz`, and the same command continues them.
+  They are saved at most once an hour of wall time, and also at the end of burn-in and after the last block, so a
+  stop in the closing checks does not repeat the sampling. The file holds the random key, the walker positions and
+  their log|psi|, the step and burn-in count, the uniform-redraw counts, every completed block, the compression
+  positions, the repeat check and its generator, and the accumulated compiled-kernel checks and band probe. Both
+  samplers, the ordinary code, the compiled kernels and the worker pool continue exactly. A file saved on the other
+  route (compiled kernel or ordinary code) is left alone and the run starts again. `--upstream` pairs keep no progress.
 
 A host state (`python:`, `c:`, `julia:`) also receives integer configurations without a detour
 through floating point. The numbers are the same. On 400,000 rows of 512 occupations the

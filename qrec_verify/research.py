@@ -417,21 +417,29 @@ def valid_hybrid(inst, card, meta):
 def valid_stops(inst, card):
     """Reject impossible or reversed restart histories. A second kill can repeat the same boundary."""
     stops = card.get("resumed_at")
-    if card.get("kind") == "mps" or inst["model"] not in CHECKPOINT_MODELS or not isinstance(stops, list):
+    from .heg_resume import MODELS as HEG_CHECKPOINTS
+    gas = inst["model"] in HEG_CHECKPOINTS
+    if card.get("kind") == "mps" or not (inst["model"] in CHECKPOINT_MODELS or gas) or not isinstance(stops, list):
         return False
     if not stops:
         return True
     total, steps = card.get("n_burn"), card.get("n_steps")
     if type(total) is not int or type(steps) is not int:
         return False
-    block = (SC.SPIN if SC.is_spin(inst) else SC.FERMION)["block"]
+    if gas:
+        from . import continuum as CT
+        block = CT.HEG["block"]
+    else:
+        block = (SC.SPIN if SC.is_spin(inst) else SC.FERMION)["block"]
     prev = (0, 0)
     for row in stops:
         if not isinstance(row, dict):
             return False
         burn, blocks = row.get("burn"), row.get("blocks")
+        # an electron-gas score is also saved after its last block, before the closing checks
+        beyond = blocks * block > steps if gas else blocks * block >= steps
         if (type(burn) is not int or type(blocks) is not int or not 0 < burn <= total
-                or not 0 <= blocks * block < steps or (blocks and burn != total)
+                or blocks < 0 or beyond or (blocks and burn != total)
                 or (burn, blocks) < prev):
             return False
         prev = (burn, blocks)

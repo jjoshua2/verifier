@@ -705,11 +705,13 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
             block: int, min_samples: int, max_seconds: float, chunk: int = 64,
             method: str = "fwdlap", target_acc: float = 0.5, log: Callable = print, moves: str = "all",
             burn_paths: float = 0.0, refresh_burnin: bool = False, band_probe=None,
-            heg_workers: int | str = 1, kernel=None) -> dict:
+            heg_workers: int | str = 1, kernel=None, checkpoint=None) -> dict:
     """Chains from uniform random positions; returns e_loc, logabs (n_chains, n_steps), the
     fraction of recorded samples that moved per chain and block, the step and the gate samples.
     kernel (heg_kernels): compiled code for the moves and the recorded local energies. It is compared with the state
-    before the first move, and if they differ the ordinary code runs instead. heg_workers "auto": auto_workers."""
+    before the first move, and if they differ the ordinary code runs instead. heg_workers "auto": auto_workers.
+    checkpoint (resume.Checkpoint): saves the run at most hourly, at the end of burn-in and after the last block, and
+    continues a stopped one with the same numbers (heg_resume.py)."""
     import jax
     import jax.numpy as jnp
     jax.config.update("jax_enable_x64", True)
@@ -791,6 +793,68 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
     done = refresh_attempted = refresh_accepted = 0
     completed = 0
 
+    # Repeat check (v1.11): log|psi| of samples the sampler accepted, asked again together with samples of
+    # earlier blocks, must equal the value the sampler used (score.py's REPEAT_CHECK).
+    from .score import REPEAT_CHECK
+    rng = np.random.default_rng([int(seed), 0x51EC])
+    rep_x = np.zeros((0, n * dim))
+    rep_l = np.zeros(0)
+    rep_n, rep_worst = 0, 0.0
+
+    e_blocks, tl_blocks, tg_blocks, l_blocks, m_blocks = [], [], [], [], []
+    cols = _compression_columns(n_chains, block, min_samples)
+    comp = np.empty((n_chains, len(cols), n*dim), dtype=x.dtype)
+    prev = np.asarray(x)
+    burned = False
+    keep = None
+    if checkpoint is not None:
+        from .heg_resume import GasCheckpoint, route_of
+        keep = GasCheckpoint(checkpoint, (lambda y: logabs(y)) if kernel is None else (lambda y: kernel.logpsi(y)[1]),
+                             route_of(kernel), n_chains, block, len(range(0, block, max(block // 4, 1))), len(cols),
+                             n * dim)
+
+    def save(force=False):
+        if keep is None:
+            return
+        extra = {}
+        if band_probe is not None:
+            extra.update(band_reason=band_probe.reason, band_count=band_probe.count,
+                         band_origin=band_probe.energy_origin)
+        if check is not None:
+            extra.update(check_worst=check.worst, check_rows=check.rows, check_spared=check.spared,
+                         check_problem=check.problem)
+        keep.save(x, la, key, dict(step=float(step), done=done, b=len(e_blocks), burned=burned,
+                                  completed=completed, wall=time.perf_counter() - t0,
+                                  refresh_attempted=refresh_attempted, refresh_accepted=refresh_accepted,
+                                  rep_n=rep_n, rep_worst=rep_worst, **extra),
+                  dict(e_b=e_blocks, tl_b=tl_blocks, tg_b=tg_blocks, l_b=l_blocks, m_b=m_blocks, comp=comp,
+                       prev=prev, rep_x=rep_x, rep_l=rep_l,
+                       band_total=None if band_probe is None else band_probe.total), rng, log, force)
+
+    if keep is not None:
+        saved = keep.load(x, la, key)
+        if saved is not None:
+            (x, la, key), old, arr, rng = saved
+            step, done, burned = old["step"], old["done"], old["burned"]
+            refresh_attempted, refresh_accepted = old["refresh_attempted"], old["refresh_accepted"]
+            rep_n, rep_worst = old["rep_n"], old["rep_worst"]
+            e_blocks, tl_blocks, tg_blocks, l_blocks, m_blocks = (
+                list(arr[k]) for k in ("e_b", "tl_b", "tg_b", "l_b", "m_b"))
+            comp, prev, rep_x, rep_l = (np.asarray(arr[k]) for k in ("comp", "prev", "rep_x", "rep_l"))
+            completed = len(e_blocks) * n_chains * block
+            if old["completed"] != completed:
+                from .resume import CannotContinue
+                raise CannotContinue("inconsistent sample count")
+            t0 -= old["wall"]
+            if band_probe is not None:
+                band_probe.reason, band_probe.count = old["band_reason"], old["band_count"]
+                band_probe.energy_origin = old["band_origin"]
+                band_probe.total = None if "band_total" not in arr else np.asarray(arr["band_total"])
+            if check is not None and "check_worst" in old:
+                check.worst, check.rows = dict(old["check_worst"]), dict(old["check_rows"])
+                check.spared, check.problem = dict(old["check_spared"]), old["check_problem"]
+            log(f"[heg] continued: {done} burn-in moves and {completed} samples after {old['wall'] / 3600:.2f} h")
+
     def expired():
         return time.perf_counter() - t0 > max_seconds
 
@@ -818,24 +882,16 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         step *= float(np.exp(np.mean(np.asarray(acc)) - target_acc))
         done += 50
         if expired():
+            save()
             return incomplete("time", "burn")
+        save()
+    burned = True
+    save(force=True)                          # the end of burn-in
     log(f"[heg] burn-in {done} moves, step {step:.4g} bohr, {time.perf_counter() - t0:.1f} s")
 
     if refresh_burnin:
         log(f"[heg] burn-in uniform proposals accepted {refresh_accepted}/{refresh_attempted}")
 
-    # Repeat check (v1.11): log|psi| of samples the sampler accepted, asked again together with samples of
-    # earlier blocks, must equal the value the sampler used (score.py's REPEAT_CHECK).
-    from .score import REPEAT_CHECK
-    rng = np.random.default_rng([int(seed), 0x51EC])
-    rep_x = np.zeros((0, n * dim))
-    rep_l = np.zeros(0)
-    rep_n, rep_worst = 0, 0.0
-
-    e_blocks, tl_blocks, tg_blocks, l_blocks, m_blocks = [], [], [], [], []
-    cols = _compression_columns(n_chains, block, min_samples)
-    comp = np.empty((n_chains, len(cols), n*dim), dtype=x.dtype)
-    prev = np.asarray(x)
     stop = "budget"
     while completed < min_samples:
         xs, ls = [], []
@@ -896,7 +952,9 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         from . import progress
         progress.report(completed, min_samples, time.perf_counter() - t0)
         if expired():
+            save()
             return incomplete("time", "block")
+        save(force=completed >= min_samples)  # hourly, and always after the last block
     e = np.concatenate(e_blocks, 1)
     tl = np.concatenate(tl_blocks, 1)
     la = np.concatenate(l_blocks, 1)
@@ -930,7 +988,7 @@ def _crowded_starts(cell, ser, seed, log, kernel):
 def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0,
              min_samples: int | None = None, method: str | None = None, state_id: str = "",
              log: Callable = print, second: bool = False, chunk: int = 64,
-             heg_residuals: bool = False, kernel=None, crowding: bool = True, **overrides) -> dict:
+             heg_residuals: bool = False, kernel=None, crowding: bool = True, checkpoint=None, **overrides) -> dict:
     """Score one electron-gas state: the scorecard of measure.scorecard plus the physics gates. second (v1.12): the
     second measurement, with one-electron moves and the other Laplacian (molecule.kinetic_methods). kernel: a
     heg_kernels.Kernel for the sampler's log|psi| and the recorded local energies, which makes the card accelerated,
@@ -978,7 +1036,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                        method=method, target_acc=cfg["target_acc"], log=log, moves=moves, chunk=chunk,
                        burn_paths=cfg["burn_paths"], refresh_burnin=refresh_burnin, band_probe=band_probe,
                        # A compiled kernel owns mutable state and already uses OpenMP.
-                       heg_workers=1 if kernel is not None else workers, kernel=kernel)
+                       heg_workers=1 if kernel is not None else workers, kernel=kernel,
+                       checkpoint=checkpoint)
     ser = series(kernel, max_hours)
     problem = problem or ser.get("kernel_problem")
     if ser.get("stop") == "kernel_mismatch":
