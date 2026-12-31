@@ -30,6 +30,7 @@ exact (FCI) rows.
 from __future__ import annotations
 
 import math
+from pathlib import Path
 import re
 
 import numpy as np
@@ -39,8 +40,8 @@ CUTOFF = 1e-12               # integrals below this (absolute, hartree) are drop
 
 
 def is_chem(inst: dict) -> bool:
-    """A hydrogen chain or sheet in a Gaussian basis (basis not 'none')."""
-    return inst.get("model") in ("Hchain", "Hsheet") and str((inst.get("params") or {}).get("basis", "none")).lower() != "none"
+    """A hydrogen chain or sheet, an atom or a molecule in a Gaussian basis (basis not 'none')."""
+    return inst.get("model") in ("Hchain", "Hsheet", "Atom", "Molecule") and str((inst.get("params") or {}).get("basis", "none")).lower() != "none"
 
 
 def atoms(inst: dict) -> np.ndarray:
@@ -57,7 +58,11 @@ def atoms(inst: dict) -> np.ndarray:
 
 def params(inst: dict) -> dict:
     if not is_chem(inst):
-        raise ValueError(f"{inst.get('instance_id')}: not a hydrogen chain or sheet in a Gaussian basis")
+        raise ValueError(f"{inst.get('instance_id')}: not an atom, a molecule or hydrogen in a Gaussian basis")
+    if inst["model"] in ("Atom", "Molecule"):
+        from .atoms import molecule_of          # the same checks of nuclei, charge and electrons, any variant refused
+        mol = molecule_of(dict(inst, params=dict(inst["params"], basis="none")))
+        return {"basis": str(inst["params"]["basis"]), "n_up": mol.n_up, "n_dn": mol.n_dn}
     if inst.get("boundary", "O") != "O":
         raise ValueError("hydrogen in a Gaussian basis: only open (finite) chains and sheets")
     p = inst["params"]
@@ -68,9 +73,43 @@ def params(inst: dict) -> dict:
     return {"basis": str(p["basis"]), "R": float(p["R"]), "n_up": nu, "n_dn": nd}
 
 
+def basis_set(name: str, elements) -> dict | str:
+    """pyscf's basis set of this name, or the one of the folder basis/ (basis/make.py) for the sets that pyscf lacks.
+    Hydrogen has no core: its aug-cc-pCVnZ is aug-cc-pVnZ."""
+    from pyscf import gto
+    key = name.lower()
+    path = Path(__file__).parent / "basis" / f"{key}.nw"
+    if not path.exists():
+        return name
+    out = {}
+    for e in elements:
+        if e == "H" and "pcv" in key:
+            out[e] = gto.basis.load(key.replace("pcv", "pv"), "H")
+            continue
+        # only this element's lines: pyscf's loader returns the whole file for an element that is not in it
+        lines, use = [], False
+        for line in path.read_text().splitlines():
+            if re.match(r"[A-Z][a-z]? +[A-Z]+ *$", line):
+                use = line.split()[0] == e
+            elif not re.match(r" +[-0-9]", line):
+                use = False
+            if use:
+                lines.append(line)
+        if not lines:
+            raise ValueError(f"this verifier has no {name} functions for {e}, so it cannot build the "
+                             "Hamiltonian")
+        out[e] = gto.basis.parse("\n".join(lines))
+    return out
+
+
 def molecule(inst: dict):
     from pyscf import gto
     p = params(inst)
+    if inst["model"] in ("Atom", "Molecule"):
+        q = inst["params"]
+        nuclei = [(q["element"], (0.0, 0.0, 0.0))] if inst["model"] == "Atom" else [(a["el"], tuple(a["r"])) for a in q["geometry"]]
+        return gto.M(atom=nuclei, unit="Bohr", basis=basis_set(p["basis"], sorted({e for e, _ in nuclei})),
+                     spin=p["n_up"] - p["n_dn"], charge=q["charge"], cart=False, verbose=0)
     return gto.M(atom=[("H", tuple(a)) for a in atoms(inst)], unit="Bohr", basis=p["basis"],
                  spin=p["n_up"] - p["n_dn"], charge=0, cart=False, verbose=0)
 
@@ -127,7 +166,7 @@ def load_orbitals(path: str) -> np.ndarray:
 def attach_orbitals(inst: dict, C) -> dict:
     """A copy of the instance whose configurations are over the state's own orbitals C (orthonormal_orbitals)."""
     if not is_chem(inst):
-        raise ValueError(f"{inst.get('instance_id')}: only hydrogen in a Gaussian basis takes a state's own orbitals")
+        raise ValueError(f"{inst.get('instance_id')}: only a system in a Gaussian basis takes a state's own orbitals")
     C = orthonormal_orbitals(C, molecule(inst).intor("int1e_ovlp"))
     if C.shape[1] > MAX_ORBITALS:
         raise ValueError(f"{C.shape[1]} orbitals; a state's own orbitals can be at most {MAX_ORBITALS}")
@@ -202,7 +241,7 @@ def build(inst: dict):
     and the integrals dict is chem_large.factorised's."""
     import netket as nk
     p = params(inst)
-    if p["n_up"] != p["n_dn"]:
+    if p["n_up"] != p["n_dn"] and inst["model"] in ("Hchain", "Hsheet"):
         raise ValueError("hydrogen in a Gaussian basis: only N_up = N_dn (every open instance has an even N)")
     n = n_orbitals(inst)
     if n > MAX_ORBITALS:
@@ -213,7 +252,8 @@ def build(inst: dict):
     else:
         ints = integrals(inst)
         hi = hilbert(n, p["n_up"], p["n_dn"])
-        H = (operator(ints["mol"], ints["X"]) if inst.get(FRAME_KEY) is None
+        # from_pyscf_molecule puts pyscf's (N_up, N_dn) into NetKet's (down, up), which differ in an open shell
+        H = (operator(ints["mol"], ints["X"]) if inst.get(FRAME_KEY) is None and p["n_up"] == p["n_dn"]
              else operator_from_integrals(ints, p["n_up"], p["n_dn"]))
         if H.hilbert != hi:
             raise RuntimeError("NetKet's molecular Hilbert space differs from the verifier's")

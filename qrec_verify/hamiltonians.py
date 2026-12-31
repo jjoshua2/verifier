@@ -519,11 +519,11 @@ def build(inst: dict, **overrides) -> System:
                 "U": par["U"], "J": par["J"], "Up": par["Up"], "soc": par["soc"], "blocks": par["blocks"],
                 "M": par["M"], "Nb": par["Nb"]}
         return System(inst["instance_id"], hi, H, g, n, n, 1, meta)
-    if model in ("Hchain", "Hsheet"):               # (v1.9) qrec_verify/chem.py, Gaussian basis only
+    if model in I.MOLECULE_MODELS:               # (v1.9) qrec_verify/chem.py, Gaussian basis only
         from . import chem
         if not chem.is_chem(inst):
             raise ValueError(f"{inst['instance_id']}: basis 'none' (continuous space) has no lattice Hamiltonian; "
-                             "it is scored in continuous space by qrec_verify/molecule.py (v1.10; op_verify.py score "
+                             "it is scored in continuous space by molecule.py or atoms.py (op_verify.py score "
                              "with a state of the electron positions)")
         hi, H, g, ints, p = chem.build(inst)
         n = ints["n_orb"]

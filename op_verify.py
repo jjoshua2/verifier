@@ -436,7 +436,7 @@ def main(argv=None):
         report = solids.info(inst) if a.cmd == "info" else solids.check(inst)
         print(SC.to_json(report))
         return 0 if a.cmd == "info" or report["pass"] else 1
-    if inst["model"] in I.ATOM_MODELS and a.cmd in ("info", "neel-check"):
+    if I.in_space(inst) and a.cmd in ("info", "neel-check"):
         from qrec_verify import atoms
         report = atoms.info(inst) if a.cmd == "info" else atoms.uhf_check(inst)
         print(SC.to_json(report))
@@ -494,7 +494,7 @@ def main(argv=None):
     if a.cmd == "neel-check" and inst["model"] == "Hubbard":        # no known state with a pass or fail on this lattice size
         ap.error("neel-check has no known state for Hubbard. fermi-sea gives the free electrons' exact energy")
     if a.cmd == "neel-check":
-        r = SC.known_state(inst) if inst["model"] in I.BOSON_MODELS | {"tJ", "Hchain", "Hsheet", "Impurity"} else SC.neel_check(inst)
+        r = SC.known_state(inst) if inst["model"] in I.BOSON_MODELS | I.MOLECULE_MODELS | {"tJ", "Impurity"} else SC.neel_check(inst)
         print(SC.to_json(r))
         return 0 if r["pass"] else 1
     if a.cmd == "fermi-sea":
@@ -713,7 +713,7 @@ def main(argv=None):
     if EX.continuous(inst):
         ev, unit = ((CT.evaluate, "E/electron") if inst["model"] in I.HEG_MODELS else
                     (QD.evaluate, "E (total)") if inst["model"] == "QDot2D" else
-                    (R.AT.evaluate, "E (total)") if inst["model"] in I.ATOM_MODELS else
+                    (R.AT.evaluate, "E (total)") if I.in_space(inst) else
                     (R.SO.evaluate, "E/atom") if inst["model"] in I.SOLID_MODELS else (MOL.evaluate, "E/atom"))
         card = ev(inst, model, variables, seed=a.seed, max_hours=a.max_hours,
                   min_samples=a.min_samples, state_id=str(pathlib.Path(a.params or a.state)), second=a.second,

@@ -391,6 +391,32 @@ and be verified there, which says that its two energies agree for the cylinder a
 `op_verify.py neel-check` scores a known configuration of the spin rows at their full size, and `fermi-sea` gives the free electrons'
 energy of the Hubbard row. The tests compare the bond counts of the kagome torus and the cylinder. No full pair has been run on them.
 
+## Atoms and molecules in a Gaussian basis
+
+The routes for hydrogen in a Gaussian basis (sampled states, `det:` files, matrix product states, a state's own orbitals) now take
+QMBL's 30 `Atom` and `Molecule` rows in STO-3G, 6-311G, aug-cc-pCVQZ, aug-cc-pCV5Z and Roos-aug-DZ-ANO, with any N_up and N_dn. The file
+formats are the hydrogen ones. Energies are totals in hartree. A frozen core or a pseudopotential in a basis is refused.
+
+**What fits.** 10 of the 30 rows have at most 128 functions and take any state. The other 20 have 155 to 712. There the verifier scores
+Hartree-Fock determinants (`det:`) in the whole basis, and matrix product states or sampled states that come with their own orbitals, at
+most 128. A sampled state over all functions is refused, since the two-electron integrals alone would need gigabytes.
+
+pyscf has no aug-cc-pCVnZ and names the Roos set differently, so these come from the Basis Set Exchange as files in `qrec_verify/basis/`
+(sources and licence in its `NOTICE.md`).
+Hydrogen has no core functions: its aug-cc-pCVnZ is aug-cc-pVnZ.
+
+The Exchange has no aug-cc-pCV5Z for Li and Be. Those functions (Prascher and others, Theor. Chem. Acc. 128, 69 (2011)) come from Psi4's
+copy. They give the listed Hartree-Fock energies, -7.432747 and -14.57301. pyscf's own Hartree-Fock misses them by up to 0.2 mhartree,
+because it drops a nearly dependent combination of functions, which the verifier keeps.
+
+**What the listed energies show.** They are checked against pyscf where the basis is small:
+
+- B, Be, C+, F, Ne in STO-3G and water in 6-311G: the listed Hartree-Fock energies are reproduced.
+- C, N and O in STO-3G: the listed -37.08959, -53.5545 and -73.6618 are the energies of the low-spin state (0, 1 and 0 unpaired
+  electrons). In the rows' own spin state Hartree-Fock gives -37.19839, -53.71901 and -73.80415.
+- Water in Roos-aug-DZ-ANO: the listed -76.0672 is below Hartree-Fock in the 41 functions of that set, -76.06384. The triple-zeta set of
+  the same family gives -76.06689, so the source probably used another set.
+
 ## Research-stable 2.8.0
 
 ### Harmonic quantum dots

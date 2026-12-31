@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parent.parent
 INSTANCES = ROOT / "instances"
 SPIN_MODELS = {"Heisenberg", "J1J2", "TFIsing", "ShastrySutherland"}
 HEG_MODELS = {"HEG2D", "HEG3D"}
-ATOM_MODELS = {"Atom", "Molecule"}                                # qrec_verify/atoms.py, basis none only
+ATOM_MODELS = {"Atom", "Molecule"}                                # atoms.py without a basis set, chem.py in a Gaussian one
+MOLECULE_MODELS = {"Hchain", "Hsheet"} | ATOM_MODELS
 SOLID_MODELS = {"Solid"}                                          # qrec_verify/solids.py, hydrogen, basis none
 BOSON_MODELS = {"Holstein", "HubbardHolstein", "BoseHubbard"}      # qrec_verify/bosons.py
 
@@ -36,6 +37,11 @@ def load(instance_id: str, root: Path = INSTANCES) -> dict:
     if inst["instance_id"] != instance_id:
         raise ValueError(f"{path} holds {inst['instance_id']}")
     return inst
+
+
+def in_space(inst: dict) -> bool:
+    """An atom or molecule without a basis set: electron coordinates (atoms.py)."""
+    return inst["model"] in ATOM_MODELS and str((inst.get("params") or {}).get("basis", "none")).lower() == "none"
 
 
 def per_site_divisor(inst: dict) -> float | None:
