@@ -167,8 +167,11 @@ diagonalisation. MPS files of these models are scored exactly ("Submitting an MP
 
 Above 128 orbitals (v1.10; `qrec_verify/chem_large.py`) the verifier stores the two-electron integrals as Cholesky
 vectors and scores Slater determinants of all its orbitals: `--state det:state.npz` with `phi_dn` (n_orb x N_dn) and `phi_up`
-(n_orb x N_up), real, in the Loewdin orbitals above; the local energy is the verifier's own determinant kernel. Other
-states of all orbitals are not scored there (each sample would need psi on about 10^6 connected configurations). A state
+(n_orb x N_up), real, in the Loewdin orbitals above; the local energy is the verifier's own determinant kernel. Any
+other state of all orbitals, up to about 900, is scored with random excitations (`qrec_verify/chem_sampled.py`), because each sample
+is connected with up to millions of configurations. Every sample asks psi for at most 1025 of them, drawn with known
+probabilities, so the energy is right on average and the error bar contains the draws' noise. The variance on the card does too:
+it is above the variance of the state. A state
 that lives in at most 128 orthonormal orbitals of the basis, all others empty, is scored like one of a small basis: as an
 MPS file with a dataset `orbitals`, or sampled with `--orbitals FILE.npz` (array `orbitals`, n_ao x m, in pyscf's
 atomic orbitals; configurations are then over these m orbitals). It is a state of the whole basis, so its energy is an
@@ -255,8 +258,8 @@ By model and lattice (v1.10; `DESIGN.md` has the checks behind each):
   (periodic; not in the MPS route).
 - t-J (with the n n / 4 term): square (L x L and the tilted tori), rectangular, ladders (periodic or antiperiodic),
   the 24-site honeycomb flake.
-- Hydrogen chains and sheets in a Gaussian basis (STO-nG, cc-pVXZ, aug-cc-pVXZ): any state up to 128 orbitals;
-  Slater determinants up to 850 orbitals (v1.10) (`requirements-chem.txt`); matrix product states and sampled states in
+- Hydrogen chains and sheets in a Gaussian basis (STO-nG, cc-pVXZ, aug-cc-pVXZ): any state up to 128 orbitals, and above that
+  with random excitations; Slater determinants up to 850 orbitals (v1.10) (`requirements-chem.txt`); matrix product states and sampled states in
   at most 128 orbitals of their own out of a basis of any size.
 - Hydrogen chains and sheets in continuous space (`basis: none`, v1.10), open boundary; 4096 Markov chains on a GPU, 512 on CPU
   (a 2^20-sample score of the largest chains takes hours on CPU).
@@ -267,8 +270,8 @@ By model and lattice (v1.10; `DESIGN.md` has the checks behind each):
 - Anderson impurity models: VarBench's single-band and three-band models, with spin-orbit coupling since v1.10.
 - The electron gas (since v1.8): 2D and 3D cells.
 
-Not covered: periodic hydrogen chains and sheets in continuous space; states that occupy more than 128 orbitals, other than Slater
-determinants (up to 850 orbitals, overlap not nearly singular).
+Not covered: periodic hydrogen chains and sheets in continuous space; matrix product states of more than 128 orbitals; bases above 850
+orbitals or with a nearly singular overlap.
 
 ## Environment
 

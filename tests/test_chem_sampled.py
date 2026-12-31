@@ -1,4 +1,4 @@
-"""Sampled states above 128 orbitals: local energies with random double excitations (qrec_verify/chem_sampled.py).
+"""Sampled states above 128 orbitals: local energies with random excitations (qrec_verify/chem_sampled.py).
 
     python -m pytest tests/test_chem_sampled.py
 """
@@ -152,3 +152,12 @@ def test_a_configuration_that_comes_back_gets_new_draws(monkeypatch):
     kernel = CS.LocalEnergy(system, model, seed=1, doubles=64)
     e = np.concatenate([kernel({}, np.repeat(x, 500 + k, 0)) for k in range(4)])
     assert len(np.unique(e)) == len(e) and abs(e.mean() - want) < 4.5 * e.std() / np.sqrt(len(e))
+
+
+def test_the_number_type_needs_no_integrals(monkeypatch):
+    """The state's own process asks for it."""
+    from qrec_verify import score as SC
+    d, system = small(monkeypatch, 2, 2, "Be")
+    want = SC.default_sampler(system, d).dtype
+    monkeypatch.setattr(CL, "factorised", lambda *a, **k: pytest.fail("built the integrals"))
+    assert SC.sample_dtype(d) == want

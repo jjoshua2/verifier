@@ -35,8 +35,8 @@ import numpy as np
 
 from . import chem_large as CL
 
-DOUBLES = 1024                # draws of (pair of electrons, a, b) for each configuration
-SINGLES = 1024                # single excitations counted one by one, or drawn if there are more
+DOUBLES = 512                # draws of (pair of electrons, a, b) for each configuration
+SINGLES = 512                # single excitations counted one by one, or drawn if there are more
 MAX_TABLES_GB = 6.0           # for (pq|rr) and (pr|rq)
 FLAT = (0.05, 0.3)            # constant part of the probabilities, first and second measurement
 ROWS = 1 << 15                # configurations per call of the state
@@ -61,7 +61,7 @@ def tables(ints: dict) -> dict:
         for r in range(n):
             A = by_pair[at[r]]
             exchange[:, r] = (A @ A.T)[p, q]
-        ints["sampled"] = dict(L=by_pair, at=at, coulomb=by_pair @ Lp[:, at[np.arange(n), np.arange(n)]], exchange=exchange,
+        ints["sampled"] = dict(h=ints["h"], L=by_pair, at=at, coulomb=by_pair @ Lp[:, at[np.arange(n), np.arange(n)]], exchange=exchange,
                                size=np.sqrt(np.sum(by_pair ** 2, axis=1))[at])
     return ints["sampled"]
 
@@ -84,14 +84,14 @@ class LocalEnergy:
         import jax
         self.ints, self.model, self.seed, self.second = system.hamiltonian.ints, model, int(seed), bool(second)
         self.n, self.counts = self.ints["n_orb"], (system.meta["n_dn"], system.meta["n_up"])
-        self.t = tables(self.ints)
+        self.t = {k: jax.device_put(v) for k, v in tables(self.ints).items()}   # arguments, since XLA would copy constants of this size
         N = sum(self.counts)
         self.pairs = np.array(list(itertools.combinations(range(N), 2)), int).reshape(-1, 2)
         self.doubles, self.singles = int(doubles) if len(self.pairs) else 0, int(singles)
         self.drawn_singles = self.singles if N * self.n > self.singles else 0
         self.rows = 1 + (self.drawn_singles or N * self.n) + self.doubles       # asked of the state for each configuration
         self.last = None                                                        # (configurations, keys) of the last call
-        self._plan = jax.jit(jax.vmap(self._one))
+        self._plan = jax.jit(jax.vmap(self._one, (None, 0, 0)))
         self._sum = jax.jit(lambda logs, w: _reduce(logs, w))
         self._apply = jax.jit(lambda v, y: model.apply(v, y))
 
@@ -100,14 +100,13 @@ class LocalEnergy:
                     singles_drawn=bool(self.drawn_singles),
                     note="variance_total includes the noise of the draws, so it is above the variance of the state")
 
-    def _one(self, x, key):
+    def _one(self, t, x, key):
         """(diagonal, configurations (rows, 2 n), their factors) of one configuration."""
         import jax
         import jax.numpy as jnp
         n, (nd, nu) = self.n, self.counts
         N = nd + nu
-        t, h = self.t, jnp.asarray(self.ints["h"])
-        at, J, K, L = (jnp.asarray(t[k]) for k in ("at", "coulomb", "exchange", "L"))
+        at, J, K, L, h = (t[k] for k in ("at", "coulomb", "exchange", "L", "h"))
         occ = x > 0.5
         modes = jnp.concatenate([jnp.nonzero(occ[:n], size=nd)[0], n + jnp.nonzero(occ[n:], size=nu)[0]])
         orb, spin = modes % n, jnp.asarray(np.repeat([0, 1], [nd, nu]))
@@ -151,7 +150,7 @@ class LocalEnergy:
             return diag, jnp.concatenate([x8[None], y1]), jnp.concatenate([jnp.zeros(1), w1])
         # doubles
         empty = jnp.stack([~occ[:n], ~occ[n:]]).astype(float)[spin]                                # (N, n)
-        size = jnp.asarray(t["size"])[orb] * empty
+        size = t["size"][orb] * empty
         p, total, pairs = jax.vmap(mixed)(size, empty), jnp.sum(size, 1), jnp.asarray(self.pairs)
         P = mixed(total[pairs[:, 0]] * total[pairs[:, 1]], jnp.ones(len(pairs)))
         cdf = jnp.cumsum(p, 1)
@@ -179,7 +178,7 @@ class LocalEnergy:
         for s in range(0, len(x), per):
             part = x[s:s + per]
             full = jnp.asarray(fill(part))
-            diag, y, w = self._plan(full, jnp.asarray(fill(self.last[1][s:s + per])))
+            diag, y, w = self._plan(self.t, full, jnp.asarray(fill(self.last[1][s:s + per])))
             logs = self._apply(variables, y.reshape(-1, y.shape[-1]).astype(full.dtype)).reshape(w.shape)
             out.append(np.asarray(diag + self._sum(logs, w))[:len(part)])
         return np.concatenate(out)

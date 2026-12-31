@@ -21,7 +21,7 @@ with n_chol about 5 to 10 n vectors, and computes local energies with them:
 - `connected`: every configuration connected to x with its matrix element, from h and the Cholesky vectors (the
   generic estimator for any state, used by the gates; O(N^2 n^2) configurations per sample).
 
-States: above 128 orbitals the verifier scores determinant states (`--state det:FILE.npz`, arrays phi_up and phi_dn
+States: chem_sampled.py scores any state with random excitations. Without them the verifier scores determinant states (`--state det:FILE.npz`, arrays phi_up and phi_dn
 in the Loewdin orbitals); a general state would need its amplitude on every connected configuration (about 10^6 per
 sample for H10 in cc-pVTZ), which the verifier does not attempt.
 
@@ -103,9 +103,9 @@ def cholesky_ao(mol, tol: float = CD_TOL, span: float = 1e-2, max_batch: int = 2
                 si, sj, mu, nu = sj, si, nu, mu
             groups.setdefault((si, sj), []).append((c, mu - ao_loc[si], nu - ao_loc[sj]))
         for (si, sj), items in groups.items():
-            blk = mol.intor("int2e_sph", shls_slice=(0, mol.nbas, 0, mol.nbas, si, si + 1, sj, sj + 1))
+            blk = mol.intor("int2e_sph", aosym="s2ij", shls_slice=(0, mol.nbas, 0, mol.nbas, si, si + 1, sj, sj + 1))
             for c, a, b in items:
-                V[:, c] = blk[:, :, a, b][iu]
+                V[:, c] = blk[:, a, b]
         if k:
             V -= L[:k].T @ L[:k, cand]
         # pivoted Cholesky within the candidates

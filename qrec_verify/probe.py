@@ -41,7 +41,7 @@ def _basis(inst, spec, out):
     kind, path = EX.parse_spec(spec)
     if kind != "det":
         if n > chem.MAX_ORBITALS:
-            out["scope"] = "log psi only. A score draws double excitations at random (chem_sampled.py)"
+            out["scope"] = "log psi, and local energies with random excitations (chem_sampled.py) against plain loops"
         return False
     # Avoid _load_det here. It constructs all integrals before the shape check.
     phi = chem_large.load_det_state(path, inst)
@@ -144,6 +144,11 @@ def _sampled(inst, st, seed, out):
     elif system is None:
         out["scope"] = "basis, overlap and repeated amplitudes, no integrals or local energies"
     else:
+        if getattr(system.hamiltonian, "factorised", False) and st.kernel is None:
+            from . import chem_sampled
+            check = SC.kernel_check(system, st.model, st.variables, chem_sampled.LocalEnergy(system, st.model, seed=seed), x)
+            out["checks"].append(dict(check, name="local_energy_agreement"))
+            return
         # Bound the number of outer rows. Neither this nor a small wavefunction
         # chunk bounds all allocations inside a Hamiltonian or a model.
         width = max(1, int(getattr(system.hamiltonian, "max_conn_size", 1) or 1))

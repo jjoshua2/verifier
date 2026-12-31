@@ -266,6 +266,17 @@ def default_sampler(system, inst: dict):
     return fermion_sampler(system, pairs="any" if in_a_basis(inst) else None)
 
 
+def sample_dtype(inst: dict):
+    """The number type of default_sampler's configurations. A large Gaussian basis is asked without its integrals, which take minutes."""
+    from . import chem, hamiltonians as Hm
+    if chem.is_chem(inst) and chem.n_orbitals(inst) > chem.MAX_ORBITALS:
+        import netket as nk
+        p = chem.params(inst)
+        hi = chem.hilbert(chem.n_orbitals(inst), p["n_up"], p["n_dn"])
+        return nk.sampler.MetropolisSampler(hi, nk.sampler.rules.LocalRule()).dtype
+    return default_sampler(Hm.build(inst), inst).dtype
+
+
 def second_sampler(system, inst: dict, *, spin_chains=None):
     """(v1.12) The second measurement's sampler, sharing no rule with default_sampler but for atoms and molecules in a Gaussian
     basis: there both also move two electrons at once, the first to any empty orbital and the second to near ones. For spins plain Metropolis
