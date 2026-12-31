@@ -306,7 +306,7 @@ between the last site and the first. All state formats work (`jax:`, `flax`, `py
 
 **Nothing about a phonon cutoff has to be declared.** The verifier counts up to 127 bosons on a site and sets psi to zero above
 that, in the sampler and in the local energy alike. The number it measures is the energy of the state cut that way, and that
-is an upper bound for every state. What would break the bound is to sample below a cutoff and still count the amplitude
+is an upper bound for every state; a score is an estimate of it with an error bar. The card says `max_occupation`. What would break the bound is to sample below a cutoff and still count the amplitude
 above it in the local energy. A test has a state that lands below the exact ground state in that way, and the
 verifier's number for the same state stays above it. If your state has a cutoff of its own, return `-inf` above it.
 
