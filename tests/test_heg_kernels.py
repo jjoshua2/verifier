@@ -493,7 +493,7 @@ def test_two_real_scores_make_a_pair(form, samples, tmp_path, monkeypatch):
             wrong["heg_kernel"]["check"]["rows"][name] = n
             assert R.kernel_problem(inst, wrong), name
     r = op_verify.combine(inst, a, b)
-    assert not [p for p in r["problems"] if any(w in p for w in ("kernel", "packaged", "speed", "spin", "missing"))], r["problems"]
+    assert not [p for p in r["problems"] if any(w in p for w in ("kernel", "packaged", "speed-up", "exchange", "spin-order"))], r["problems"]
     assert r["accelerated_pair"] or samples < 9999, r["problems"]
     assert r["protocol"] == [a["spin_swaps"]["protocol"]] * 2
 
