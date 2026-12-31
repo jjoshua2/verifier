@@ -1100,6 +1100,11 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     card["scorer"] = "qrec_verify.continuum v1.14.3"
     from .heg_diagnostics import diagnose
     card["heg_diagnostics"] = diagnose(cell, ser, captured, methods, chunk, residuals=heg_residuals)
+    if isinstance(ser["logpsi"], FittingRows):
+        split = ser["logpsi"].report()
+        if split:
+            card["closing_logpsi"] = split
+            log(f"[heg] closing log psi: {split['splits']} splits, {split['allocation_retries']} allocation retries")
     if band_probe is not None:
         card["heg_diagnostics"]["bands"] = band_probe.report()
     for alert in card["heg_diagnostics"]["kinetic"]["alerts"]:

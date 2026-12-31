@@ -67,10 +67,27 @@ class FittingRows:
     """A compiled function of rows, x -> one value per row, for the checks after a measurement. They ask for up to 4096
     rows at once, which takes 15 GB for 229 electrons in 3D, and running out there ends a run that has all its samples.
     On a CPU a batch whose scratch space by XLA's own count is over half of the free memory goes in halves, or smaller.
-    A batch that fits is one call, as before. `rows` keeps the size found, None as long as every batch fitted."""
+    A batch that fits is one call, as before. If a CPU allocation fails despite the estimate, retry the
+    same rows in order and remember the smaller limit for the rest of these checks. Never retry a
+    single row, change the sampler or suppress other errors. A process killed by the OS cannot recover."""
 
     def __init__(self, f, share: float = 0.5):
         self.f, self.share, self.rows, self._need = f, share, None, {}
+        self._limit = None
+        self._largest = self._splits = self._retries = 0
+
+    def report(self):
+        if self._splits:
+            return dict(largest_request=self._largest, splits=self._splits,
+                        allocation_retries=self._retries, retry_limit=self._limit)
+        return None
+
+    def _ready(self, x):
+        # A failed asynchronous output must leave scope before we try either half.
+        result = self.f(x)
+        if hasattr(result, "block_until_ready"):
+            result.block_until_ready()
+        return result
 
     def __getattr__(self, name):                 # lower, and whatever else a jitted function has
         return getattr(self.__dict__["f"], name)
@@ -90,10 +107,23 @@ class FittingRows:
         import jax
         if isinstance(x, jax.core.Tracer) or getattr(x, "ndim", 0) < 2 or len(x) < 2 or jax.default_backend() != "cpu":
             return self.f(x)
-        need, free = self.need(x), free_memory()
-        if need is None or free is None or need <= self.share * free:
-            return self.f(x)
+        self._largest = max(self._largest, len(x))
         half = (len(x) + 1) // 2
+        if self._limit is None or len(x) <= self._limit:
+            try:
+                need = self.need(x)
+                free = free_memory() if need is not None else None
+                if free is None or need <= self.share * free:
+                    return self._ready(x)
+            except (MemoryError, RuntimeError) as exc:
+                detail = str(exc).lower()
+                if not (isinstance(exc, MemoryError) or "out of memory" in detail or
+                        ("resource_exhausted" in detail and "allocat" in detail)):
+                    raise
+                self._retries += 1
+                self._limit = half
+        # Recurse outside the exception handler to release the failed computation.
+        self._splits += 1
         self.rows = half if self.rows is None else min(self.rows, half)
         return np.concatenate([np.asarray(self(x[:half])), np.asarray(self(x[half:]))])
 
