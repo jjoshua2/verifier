@@ -1,0 +1,22 @@
+name: Deduplicate December 31 audit
+on:
+  push:
+    branches: [audit/dec31-mpo-replay]
+    paths: [.github/workflows/cancel-replay-retries.yml]
+permissions:
+  actions: write
+jobs:
+  clean-up:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Stop only the two redundant replay invocations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for run in 53055363275 53055406436; do
+            gh run cancel "$run" --repo jjoshua2/verifier || true
+          done
+          for run in $(gh run list --repo jjoshua2/verifier --branch audit/dec31-mpo-replay --commit "$GITHUB_SHA" --json databaseId,name --jq '.[]|select(.name=="Frozen MPO replay")|.databaseId'); do
+            gh run cancel "$run" --repo jjoshua2/verifier || true
+          done
