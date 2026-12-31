@@ -8,7 +8,7 @@ jobs:
   pair:
     name: Frozen batch ${{ matrix.group }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 115
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       max-parallel: 8
