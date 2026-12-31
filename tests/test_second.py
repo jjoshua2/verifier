@@ -175,3 +175,72 @@ def test_combine_records_the_second_measurement():
     assert r["verified"] and r["second_sampler"] and r["claim_ready"] and r["variants"] == ["first", "second"]
     old = {k: v for k, v in card(1, None).items() if k != "variant"}          # a v1.11 card has no variant
     assert not OV.combine(base, old, card(3, "second"))["verified"]
+
+
+def test_spaced_samples_are_every_fourth_draw():
+    """Same seed, same chains: a run that keeps one draw in four holds exactly those draws of the full run."""
+    inst, system = SC.small_system("j1j2:4x4:0.5")
+    model = nk.models.RBM(alpha=1, param_dtype=complex)
+    variables = model.init(jax.random.key(3), np.ones((1, 16)))
+
+    def run(block, sweeps):
+        kernel = SC.own_local_energy_fn(system, model, 512)
+        return SC.collect_adaptive(system, model, variables, SC.second_sampler(system, inst, spin_chains=16), seed=5,
+                                   n_burn=50, block=block, min_samples=16 * 4 * block, sigma_target_total=None,
+                                   max_seconds=3600, kernel=kernel, own=True, log=_quiet, sweeps=sweeps)
+    full, kept = run(32, 1), run(8, 4)
+    assert kept["e_loc"].shape == (16, 32) and full["e_loc"].shape == (16, 128)
+    for key in ("e_loc", "logabs"):
+        assert np.allclose(full[key][:, 3::4], kept[key], rtol=0, atol=1e-10), key
+    assert np.array_equal(full["acc"], kept["acc"])                  # movement is counted on every sweep in both
+    with pytest.raises(ValueError):
+        SC.collect_adaptive(system, model, variables, SC.spin_sampler(system, 16, 4), seed=5, n_burn=50, block=8,
+                            min_samples=512, sigma_target_total=None, max_seconds=3600, log=_quiet, sweeps=4)
+
+
+@pytest.mark.parametrize("model,second,sweeps", [("J1J2", False, 4), ("Hubbard", True, 4), ("Hubbard", False, 1), ("J1J2", True, 0),
+                                                 ("J1J2", True, 2.0), ("J1J2", True, True)])
+def test_spacing_is_only_for_the_second_spin_sampler(model, second, sweeps):
+    name = "J1J2/square_16_P_0.5" if model == "J1J2" else "Hubbard/square_16_P_4_8"
+    with pytest.raises(ValueError, match="spacing"):
+        SC.evaluate(I.load(name), None, {}, seed=1, second=second, spin_sweeps=sweeps, log=_quiet)
+
+
+@pytest.mark.parametrize("extra,sweeps", [({}, 4), ({"spin_sweeps": 1}, 1), ({"spin_chains": 64}, 1)])
+def test_spacing_on_the_card(extra, sweeps):
+    inst = I.load("TFIsing/square_36_P_3")
+    model = nk.models.Jastrow(param_dtype=float)
+    variables = model.init(jax.random.key(1), np.ones((1, 36)))
+    card = SC.evaluate(inst, model, variables, seed=2, second=True, spin_burn=64, min_samples=4096, log=_quiet, **extra)
+    assert card["sweeps_per_sample"] == sweeps and ("a sample every 4 sweeps" in card["sampler"]) is (sweeps == 4)
+    assert card["n_chains"] * card["n_steps"] == card["n_samples"] >= 4096       # the kept samples alone count
+
+
+def test_settled_chains_need_the_spacing():
+    """16 Ising spins with a pair state whose energy is known. Settled chains of 64 samples fail R-hat one sweep apart
+    and pass four sweeps apart. Two wells that the chains can't leave fail either way."""
+    from qrec_verify.stats import diagnose
+    s = np.arange(1 << 16)
+    z = 1.0 - 2 * ((s[:, None] >> np.arange(16)) & 1)
+    bonds = [(4 * x + y, q) for x in range(4) for y in range(4) for q in (4 * ((x + 1) % 4) + y, 4 * x + (y + 1) % 4)]
+    zz, m = sum(z[:, i] * z[:, j] for i, j in bonds), z.sum(1)
+
+    def run(k, tilt, sweeps, seed):
+        logpsi = k * zz + tilt * m
+        e = -zz - 3.05 * sum(np.exp(logpsi[s ^ (1 << i)] - logpsi) for i in range(16))
+        p = np.exp(2 * (logpsi - logpsi.max()))
+        rng = np.random.default_rng(seed)
+        nc, burn = SC.SECOND["spin_chains"], 400
+        x, out = rng.integers(0, 1 << 16, nc), []
+        for t in range(1, 16 * (burn + 64 * sweeps) + 1):
+            q = x ^ (1 << rng.integers(0, 16, nc))
+            x = np.where(rng.random(nc) < np.exp(np.minimum(2 * (logpsi[q] - logpsi[x]), 0)), q, x)
+            if t > 16 * burn and (t - 16 * burn) % (16 * sweeps) == 0:
+                out.append(x)
+        x = np.array(out).T
+        d = diagnose(e[x], logpsi[x])
+        return next(g.status for g in d.gates if g.name == "rhat"), d, (p * e).sum() / p.sum()
+    status, d, exact = run(0.2, 0.0, SC.SECOND_SWEEPS, 1)
+    assert status != "fail" and abs(d.mean - exact) < 4 * d.sigma
+    assert run(0.2, 0.0, 1, 2)[0] == "fail"
+    assert run(0.5, 0.02, 1, 3)[0] == run(0.5, 0.02, SC.SECOND_SWEEPS, 4)[0] == "fail"

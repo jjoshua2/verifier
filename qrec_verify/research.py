@@ -10,8 +10,8 @@ from pathlib import Path
 import platform
 import subprocess
 
-from .resume import MODELS as CHECKPOINT_MODELS
-from . import continuum as CT, instance as I, molecule as MOL, quantum_dot as QD, score as SC
+from . import external as EX, resume
+from . import atoms as AT, continuum as CT, instance as I, molecule as MOL, quantum_dot as QD, score as SC, solids as SO
 
 VERSION = "research 2.10.0 (based on QMBL v1.14.3)"
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,6 +32,8 @@ def source_digest():
     h = hashlib.sha256()
     files = [ROOT / "op_verify.py", ROOT / "qrec_verify/guide.cpp"]
     files.extend(sorted(p for p in (ROOT / "qrec_verify/heg_kernels").rglob("*") if p.suffix in (".cpp", ".hpp")))
+    files.extend(sorted((ROOT / "qrec_verify/basis").glob("*.nw")))
+    files.append(ROOT / "qrec_verify/ecp_tables/tables.json")
     for directory in ("qrec_verify", "adapters"):
         files.extend(sorted((ROOT / directory).rglob("*.py")))
     for path in files:
@@ -130,13 +132,15 @@ def provenance(inst, args):
 
 
 def budget(inst):
+    if I.in_space(inst):
+        return AT.budget_of(AT.molecule_of(inst))
     if inst["model"] == "QDot2D":
         return QD.budget_of(QD.dot_of(inst))
-    if inst["model"] in I.HEG_MODELS:
+    if inst["model"] in I.HEG_MODELS | I.SOLID_MODELS:
         return CT.HEG["min_samples"]
     if MOL.is_continuum_hydrogen(inst):
         return MOL.MOLECULE["min_samples"]
-    return (SC.SPIN if SC.is_spin(inst) else SC.FERMION)["min_samples"]
+    return SC.settings(inst)["min_samples"]
 
 
 def impurity_cross_check(card):
@@ -182,27 +186,33 @@ def full_budget(inst, card):
 
 
 def burn_floor(inst, variant):
+    if I.in_space(inst):
+        return AT.burn_of(AT.molecule_of(inst), variant == "second")
     if inst["model"] == "QDot2D":
         return max(QD.QDOT["n_burn"], (1000 if variant == "second" else 100) * QD.dot_of(inst).n)
-    if inst["model"] in I.HEG_MODELS:
+    if inst["model"] in I.HEG_MODELS | I.SOLID_MODELS:
         n = int(inst["n_sites"])
         return max(CT.HEG["n_burn"], 20 * n) * (n if variant == "second" else 1)
     if MOL.is_continuum_hydrogen(inst):
         return MOL.MOLECULE["n_burn"] * (int(inst["n_sites"]) if variant == "second" else 1)
-    return (SC.SPIN if SC.is_spin(inst) else SC.FERMION)["n_burn"]
+    return SC.settings(inst)["n_burn"]
 
 
 def standard_chains(inst, variant):
-    if inst["model"] in I.HEG_MODELS:
+    if inst["model"] in I.HEG_MODELS | I.SOLID_MODELS:
         return (CT.HEG["n_chains"],)
-    if inst["model"] == "QDot2D" or MOL.is_continuum_hydrogen(inst):
+    if inst["model"] == "QDot2D" or I.in_space(inst) or MOL.is_continuum_hydrogen(inst):
         return tuple(MOL.CHAINS.values())
+    if inst["model"] in I.BOSON_MODELS and variant == "second":
+        return (SC.settings(inst)["second_chains"],)
     if variant == "second":
         return (SC.SECOND["spin_chains" if SC.is_spin(inst) else "fermion_chains"],)
-    return ((SC.SPIN if SC.is_spin(inst) else SC.FERMION)["n_chains"],)
+    return (SC.settings(inst)["n_chains"],)
 
 
 def stamp(inst, card, meta):
+    if I.provisional(inst):
+        card["provisional"] = I.provisional(inst)
     if spin_screen(card, meta):
         card.update(spin_screen=True, qualified=False, __METRIC__=None,
                     beats_qmbl_bar=False, beats_project_bar=False)
@@ -257,6 +267,15 @@ def unreliable_sigma(card):
                 and "sigma unreliable" in str(g.get("detail", "")) for g in gates)))
 
 
+def crowded_evidence(c):
+    """The crowded-start report of a hydrogen solid and its line among the physics gates say the same, and nothing was hidden."""
+    from . import heg_crowding as HC
+    result, gates = c.get("crowded_starts"), c.get("physics_gates")
+    verdict = result.get("verdict") if isinstance(result, dict) else None
+    lines = [g for g in gates if isinstance(g, dict) and g.get("name") == "crowded_starts"] if isinstance(gates, list) else []
+    return (verdict in (HC.CLEAR, HC.BORDERLINE, HC.NOT_RUN) and "detail" in result and len(lines) == 1 and lines[0] == HC.gate(result))
+
+
 def gate_evidence(inst, c):
     """A truncated card cannot establish a full run just by keeping its verdict."""
     mps = c.get("kind") == "mps"
@@ -272,14 +291,20 @@ def gate_evidence(inst, c):
     if mps:
         return None
     dot = inst["model"] == "QDot2D"
-    if gas or dot or MOL.is_continuum_hydrogen(inst):
+    atoms = I.in_space(inst)
+    solid = inst["model"] in I.SOLID_MODELS
+    if gas or dot or atoms or solid or MOL.is_continuum_hydrogen(inst):
         required = {"kinetic_paths", "kinetic_estimators", "continuity", "gradient", "compression", "antisymmetry"}
         required.update({"madelung", "twist", "repeat"} if gas else
-                        {"potential", "decay", "floor"} if dot else {"coulomb", "decay"})
+                        {"coulomb", "twist", "repeat", "floor", "crowded_starts"} if solid else
+                        {"potential", "decay", "floor"} if dot else {"coulomb", "decay", "floor"} if atoms else
+                        {"coulomb", "decay"})
         checks = c.get("physics_gates")
         if not isinstance(checks, list) or not all(isinstance(g, dict) and isinstance(g.get("name"), str)
                                                    and g.get("pass") is True for g in checks):
             return "missing, malformed or failed physics gates"
+        if atoms and (inst.get("params") or {}).get("variant"):
+            required.add("pseudopotential")
         if not required.issubset(g["name"] for g in checks):
             return "incomplete continuum physics gates"
         if c.get("moves") != ("one" if c.get("variant") == "second" else "all"):
@@ -291,18 +316,35 @@ def gate_evidence(inst, c):
                 return "missing or invalid quantum dot step"
             if c.get("thin") != max(QD.QDOT["thin"], 8 * QD.dot_of(inst).n):
                 return "nonstandard quantum dot thinning"
-        if gas:
+        if atoms:
+            if c.get("energy_total") != c.get("energy_per_site") or c.get("sigma_total") != c.get("sigma_per_site"):
+                return "an atom or molecule requires total energy and total uncertainty"
+            if not finite_number(c.get("step_bohr")) or c["step_bohr"] <= 0:
+                return "missing or invalid step"
+            if c.get("thin") != AT.thin_of(AT.molecule_of(inst)):
+                return "nonstandard thinning"
+        if gas or solid:
             step = c.get("step_bohr")
             if not finite_number(step) or step <= 0:
                 return "missing or invalid HEG step"
-            cell = CT.cell_from_instance(inst)
+            if solid and c.get("thin") != max(CT.HEG["thin"], SO.solid_of(inst).n):
+                return "nonstandard thinning of a hydrogen solid"
+            if solid and (type(c.get("local_energy_workers")) is not int or c["local_energy_workers"] < 1):
+                return "missing number of local-energy workers"
+            if solid and not crowded_evidence(c):
+                return "missing or inconsistent crowded-start evidence"
+            cell = SO.solid_of(inst) if solid else CT.cell_from_instance(inst)
             paths = CT.HEG["burn_paths"] * (cell.n if c.get("variant") == "second" else 1)
             floor = burn_floor(inst, c.get("variant"))
             if type(c.get("n_burn")) is not int or c["n_burn"] < CT.burn_moves(cell, step, floor, paths):
                 return "short adaptive HEG burn-in"
         return None
+    if inst["model"] in I.BOSON_MODELS:
+        low = c.get("physics_gates")
+        if not isinstance(low, list) or [g.get("name") for g in low if isinstance(g, dict) and g.get("pass") is True] != ["floor"]:
+            return "missing or failed lower-bound check"
     checks = c.get("kernel_checks")
-    block = (SC.SPIN if SC.is_spin(inst) else SC.FERMION)["block"]
+    block = SC.settings(inst)["block"]
     if (not isinstance(checks, list) or not checks or len(checks) * block != c.get("n_steps")
             or not all(isinstance(g, dict) and g.get("pass") is True
                        and g.get("when") == f"block {i}" for i, g in enumerate(checks))):
@@ -417,14 +459,14 @@ def valid_hybrid(inst, card, meta):
 def valid_stops(inst, card):
     """Reject impossible or reversed restart histories. A second kill can repeat the same boundary."""
     stops = card.get("resumed_at")
-    if card.get("kind") == "mps" or inst["model"] not in CHECKPOINT_MODELS or not isinstance(stops, list):
+    if card.get("kind") == "mps" or not resume.keeps(inst) or not isinstance(stops, list):
         return False
     if not stops:
         return True
     total, steps = card.get("n_burn"), card.get("n_steps")
     if type(total) is not int or type(steps) is not int:
         return False
-    block = (SC.SPIN if SC.is_spin(inst) else SC.FERMION)["block"]
+    block = MOL.MOLECULE["block"] if EX.continuous(inst) else SC.settings(inst)["block"]
     prev = (0, 0)
     for row in stops:
         if not isinstance(row, dict):
@@ -607,7 +649,7 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
             "full budget not established")
     if c.get("kind") == "mps":
         require(c.get("state_hash") == meta.get("checkpoint_sha256"), "MPS checksum mismatch")
-        if inst["model"] in ("Hchain", "Hsheet"):
+        if inst["model"] in I.MOLECULE_MODELS:
             from .chem import MAX_ORBITALS, is_chem
             frame = c.get("orbitals")
             gates = c.get("gates")
@@ -639,6 +681,10 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
                     "accelerated HEG card, keep separate from standard pairs")
         require(c.get("n_chains") in standard_chains(inst, c.get("variant")) and meta.get("spin_chains") is None,
                 "diagnostic or nonstandard chain count")
+        # Cards from before the field carry another source digest, which is refused above.
+        want = (1 if meta.get("plain") else SC.SECOND_SWEEPS) if SC.is_spin(inst) and c.get("variant") == "second" else None
+        require(type(c.get("sweeps_per_sample")) is type(want) and c.get("sweeps_per_sample") == want,
+                "missing or nonstandard spacing of the second sampler's samples")
         require(type(c.get("n_burn")) is int and c["n_burn"] >= burn_floor(inst, c.get("variant")),
                 "missing or short burn-in")
         require(all(type(c.get(k)) is int and c[k] > 0 for k in ("n_chains", "n_steps"))

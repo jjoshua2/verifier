@@ -125,15 +125,23 @@ Every lattice state sees `x` as above: `int8` of shape `(n_conf, n_dof)`. What a
 | Heisenberg, J1-J2 | square, rectangular | `x * ly + y` | N | +-1 (spin up / down) |
 | Heisenberg, J1-J2 | triangular L x L (N = L^2, `P` or `O`) | `x * L + y` at `x a1 + y a2` (NetKet's `Triangular(extent=[L, L])`) | N | +-1 |
 | Heisenberg, J1-J2 | triangular C6v (N = 3 m^2, `P`) | three sublattice sites per cell, `hamiltonians.triangular_cluster` | N | +-1 |
+| Heisenberg, J1-J2 (research fork) | `triangular-XC<w>x<L>`, `PO`: w rows around, zigzag ends | `y * L + x` at `(x + (y mod 2) / 2, y sqrt 3 / 2)` | N | +-1 |
+| Heisenberg, J1-J2 (research fork) | chain, `P` or `O` | position on the chain | N | +-1 |
+| Heisenberg (research fork) | `kagome-2r3x2r3-LxM`, a torus of 36-site cells with edges 2 sqrt 3 | cells of `hamiltonians.FRUSTRATED["kagome-2r3x2r3"]`, 36 sites each | N | +-1 |
 | Heisenberg | `kagome-LxM` | NetKet's `Kagome(extent=[L, M])` | N | +-1 |
 | Heisenberg | `pyrochlore-AxBxC` | NetKet's `Pyrochlore(extent=[A, B, C])` (N = 4ABC), or the 16-site cubic cells (N = 16ABC) | N | +-1 |
 | Heisenberg | `shuriken` | L x L square cells of six sites (`hamiltonians.FRUSTRATED`) | N | +-1 |
 | Heisenberg, J1-J2 | `honeycomb-LxM` | NetKet's `Honeycomb(extent=[L, M])` | N | +-1 |
 | ShastrySutherland | square L x L, `P` or `O` | `x * L + y` | N | +-1 |
 | TFIsing | square, rectangular, chain | `x * ly + y` | N | +-1, no S^z constraint |
-| Hubbard | square (L x L, or the tilted square torus, sites as in `qrec_verify/tj.py`), rectangular | `x * ly + y` | 2N | occupations, NetKet's orbital order |
+| Hubbard | square (L x L, or the tilted square torus, sites as in `qrec_verify/tj.py`), rectangular, chain (research fork) | `x * ly + y` | 2N | occupations, NetKet's orbital order |
 | tJ | square (L x L, or the tilted square torus), `rectangular-WxL`, `ladder-WxL`, `honeycomb-flake24` | `qrec_verify/tj.py` | 2N | occupations as Hubbard, never two on a site |
+| Holstein, HubbardHolstein (research fork) | chain, boundary P, A or O | position on the chain | 2N spinless, 3N with spin | electrons (down, then up), then phonon numbers up to 127 (`qrec_verify/bosons.py`) |
+| BoseHubbard (research fork) | chain, square L x L | `x * L + y` | N | boson numbers |
+| Atom, Molecule (basis none, all electrons or ccECP, BFD, Stuttgart, eCEPP; research fork) | open space | the instance's geometry, spin-up electrons first | 3N | x, y, z of each electron in bohr (`qrec_verify/atoms.py`, `ecp.py`) |
+| Solid (hydrogen, basis none; research fork) | the instance's periodic cell, Gamma point | the instance's geometry, spin-up electrons first | 3N | x, y, z of each electron in bohr (`qrec_verify/solids.py`) |
 | Hchain, Hsheet (Gaussian basis) | open chain, square sheet | Loewdin orbitals in pyscf's AO order (below) | 2 n_orb | occupations as Hubbard |
+| Atom, Molecule (Gaussian basis; research fork) | open space | Loewdin orbitals in pyscf's AO order of the instance's nuclei | 2 n_orb | occupations as Hubbard; N_up and N_dn may differ |
 | Impurity | VarBench's models | per block: the impurity orbitals, then the bath orbitals (`qrec_verify/impurity.py`) | 2 n_orb | occupations as Hubbard; with spin-orbit coupling only the total N is fixed (v1.10) |
 
 Units (QMBL's, DATA.md): spin models in Pauli totals (S.S per site = E / 4N; TFIsing E / N), t-J in units of t
@@ -259,7 +267,7 @@ By model and lattice (v1.10; `DESIGN.md` has the checks behind each):
 - Anderson impurity models: VarBench's single-band and three-band models, with spin-orbit coupling since v1.10.
 - The electron gas (since v1.8): 2D and 3D cells.
 
-Not covered: periodic hydrogen cells in continuous space; states that occupy more than 128 orbitals, other than Slater
+Not covered: periodic hydrogen chains and sheets in continuous space; states that occupy more than 128 orbitals, other than Slater
 determinants (up to 850 orbitals, overlap not nearly singular).
 
 ## Environment

@@ -70,11 +70,19 @@ def n_dof(inst: dict) -> int:
         return n * (2 if inst["model"] == "HEG2D" else 3)   # electron coordinates
     if inst["model"] == "QDot2D":                           # (v1.15) electron coordinates in the plane
         return 2 * n
+    if inst["model"] in I.SOLID_MODELS:                     # electron coordinates in a periodic cell
+        return 3 * n
+    if I.in_space(inst):                      # electron coordinates in space
+        from . import atoms
+        return 3 * atoms.molecule_of(inst).n
+    if inst["model"] in I.BOSON_MODELS:                     # occupations of electrons, then phonons, or of bosons
+        from . import bosons
+        return bosons.n_dof(inst)
     if inst["model"] == "Impurity":                         # (v1.9) 2 x (impurity + bath orbitals)
         from . import impurity
         p = impurity.read(impurity.file_for(inst))
         return 2 * p["M"] * (1 + p["Nb"])
-    if inst["model"] in ("Hchain", "Hsheet"):               # (v1.9) 2 x the Gaussian basis' orbitals
+    if inst["model"] in I.MOLECULE_MODELS:               # (v1.9) 2 x the Gaussian basis' orbitals
         from . import chem, molecule
         if molecule.is_continuum_hydrogen(inst):            # (v1.10) basis none: electron coordinates
             return 3 * n
@@ -258,7 +266,7 @@ class LoadedState:
 def continuous(inst: dict) -> bool:
     """A state of electron positions: the electron gas, (v1.10) hydrogen with basis none or (v1.15) a quantum dot."""
     from . import instance as I, molecule
-    return inst["model"] in I.HEG_MODELS or inst["model"] == "QDot2D" or molecule.is_continuum_hydrogen(inst)
+    return inst["model"] in I.HEG_MODELS or inst["model"] == "QDot2D" or I.in_space(inst) or inst["model"] in I.SOLID_MODELS or molecule.is_continuum_hydrogen(inst)
 
 
 def load_state(spec: str, params: str | None, inst: dict, *, chunk: int | None = None, kernel: str | None = None,

@@ -80,6 +80,17 @@ def test_hydrogen_decay_probe(tmp_path, monkeypatch):
     assert not probe.run(inst, args)["pass"]
 
 
+@pytest.mark.parametrize("name", ["Atom/Be_q0_s0_none", "Molecule/HLi-R3.015_q0_s0_none"])
+def test_atoms_in_space_probe(name, tmp_path, monkeypatch):
+    """Atoms and molecules without a basis set take the checks in continuous space, not the ones of a Gaussian basis."""
+    from qrec_verify import atoms, instance as I
+    inst = I.load(name)
+    model, variables = atoms.exponential_model(atoms.molecule_of(inst), 2.0)[:2]
+    monkeypatch.setattr(probe.EX, "load_state", lambda *a, **kw: SimpleNamespace(model=model, variables=variables, kernel=None, close=lambda: None))
+    r = probe.run(inst, _args(tmp_path, "jax:state.py:build"))
+    assert "error" not in r and len(r["checks"]) > 3, r
+
+
 def test_gaussian_determinants(tmp_path, monkeypatch):
     pytest.importorskip("pyscf")
     from qrec_verify import chem_large
