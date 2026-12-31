@@ -9,7 +9,8 @@ Unlike the lattice, an electron-gas score is saved at most once an hour of wall 
 and after its last block, so a stop during the closing checks does not repeat the sampling. The file holds the
 random key, the walker positions and their log|psi|, the step and the burn-in count, the refresh counts, every
 completed block (local energies, both kinetic estimators, log|psi|, mobility), the compression positions, the repeat
-check and its generator, and the accumulated kernel checks and band probe. A continued run draws the same chains
+check and its generator, the exchange generator and counts, the kernel checks including shares, and the band probe.
+A continued run draws the same chains
 and reports the same numbers as an unbroken one with the same seed.
 """
 from __future__ import annotations
@@ -39,7 +40,8 @@ class GasCheckpoint:
 
     def __init__(self, checkpoint: Checkpoint, logabs, route: str, n_chains: int, block: int, quarters: int,
                  n_cols: int, width: int, min_samples: int, burn_moves, *, refresh=False,
-                 band_probe=None, check=None, energies=None, chunk=16):
+                 band_probe=None, check=None, energies=None, chunk=16, swaps=None, moves=None, seed=None,
+                 max_step=np.inf, derivatives=None):
         self.checkpoint, self.route = checkpoint, route
         self.log_value = logabs
         self.sampler = SimpleNamespace(machine_pow=1.0)
@@ -49,6 +51,8 @@ class GasCheckpoint:
         self.burn_moves = burn_moves
         self.refresh, self.probe, self.check = refresh, band_probe, check
         self.energies, self.chunk = energies, chunk
+        self.swaps, self.moves, self.seed, self.max_step = swaps, moves, seed, max_step
+        self.derivatives = derivatives
         self.last_save = None
         self.told = False
         self.saves, self.save_seconds = 0, 0.0
@@ -56,13 +60,19 @@ class GasCheckpoint:
     def reset(self):
         pass
 
+    def _generators(self, repeat):
+        generators = {"repeat": repeat}
+        if self.swaps is not None:
+            generators["exchanges"] = self.swaps.rng
+        return generators
+
     def load(self, x, la, key):
         """Load only the original route. Never silently overwrite progress with a fresh run."""
         if not self.checkpoint.path.exists():
             return None
         self.sampler_state = Position(np.asarray(x), np.asarray(la), key)
         repeat = np.random.default_rng(0)
-        saved = self.checkpoint.load(self, {"repeat": repeat}, self._validate, validate_history=self._history)
+        saved = self.checkpoint.load(self, self._generators(repeat), self._validate, validate_history=self._history)
         if saved is None:
             return None
         old, arr = saved
@@ -104,14 +114,60 @@ class GasCheckpoint:
                     raise CannotContinue("invalid gas probe totals")
             elif origin is not None or "band_total" in arr:
                 raise CannotContinue("unexpected gas probe totals")
+        if old.get("moves") != self.moves or old.get("seed") != self.seed:
+            raise CannotContinue("different gas moves or seed")
+        # Shared derivatives depend on free memory at export time. A restart
+        # may otherwise mix two methods while reporting only the second one.
+        if old.get("derivatives") != self.derivatives:
+            raise CannotContinue("different gas kinetic methods")
+        if (self.swaps is not None) != ("exchanges" in old):
+            raise CannotContinue("different gas spin exchange protocol")
+        if self.swaps is not None:
+            self._check_exchanges(old, nc)
         if self.check is not None:
+            from .heg_kernels import CHECK_ROWS, LOOSE, MAY_SPARE, SPARE, TOL
+            share = old["check_share"]
+            expected = self.check.rows.copy()
+            if b:
+                expected["scored_log_abs"] = old["completed"]
+                for k in ("log_abs", "phase"):
+                    expected[k] += old["rep_n"]
+                for k in ("energy", "t_lap", "t_grad"):
+                    expected[k] += min(CHECK_ROWS["first"], nc * self.shape["block"])
             worst, rows, spared = old["check_worst"], old["check_rows"], old["check_spared"]
-            if (not all(isinstance(t, dict) for t in (worst, rows, spared)) or old["check_problem"] is not None
-                    or rows.keys() != self.check.rows.keys() or worst.keys() != rows.keys()
-                    or not all(type(n) is int and n >= self.check.rows[k] for k, n in rows.items())
-                    or not all(type(n) is int and 0 <= n <= rows[k] for k, n in spared.items())
-                    or not all(type(v) in (int, float) and 0 <= v < np.inf for v in worst.values())):
+            if (not all(isinstance(t, dict) for t in (worst, rows, spared, share)) or old["check_problem"] is not None
+                    or rows != expected or worst.keys() != rows.keys() or share.keys() != rows.keys()
+                    or not all(type(n) is int for n in rows.values())
+                    or not set(spared) <= set(MAY_SPARE).intersection(rows)
+                    or not all(type(n) is int and 0 < n <= rows[k] // SPARE and worst[k] > TOL["atol"] for k, n in spared.items())
+                    or not all(type(v) in (int, float) and 0 <= v < np.inf for v in worst.values())
+                    or not all(type(v) in (int, float) and 0 <= v <= 1 for v in share.values())
+                    or any(share[k] > worst[k] / TOL["atol"] * (1 + 1e-9) for k in rows)
+                    or any(abs(share[k] - worst[k] / TOL["logpsi"]) > 1e-9 for k in
+                           {"log_abs", "phase", "scored_log_abs"}.intersection(rows) - set(spared))
+                    or share.get("scored_log_abs", 0.) < worst.get("scored_log_abs", 0.) / LOOSE * (1 - 1e-9)
+                    or worst.get("scored_log_abs", 0.) > (LOOSE if "scored_log_abs" in spared else TOL["logpsi"])):
                 raise CannotContinue("invalid gas kernel check history")
+
+    def _check_exchanges(self, old, nc):
+        from . import heg_spins as hs
+
+        def valid(record, tries):
+            if not isinstance(record, dict) or type(record.get("tried")) is not int or record["tried"] != tries:
+                return False
+            a = record.get("accepted")
+            return type(a) in (float, int) and 0 <= a <= tries and abs(a * nc - round(a * nc)) <= 1e-6 * nc
+
+        saved = old["exchanges"]
+        warm = hs.warm_up(old["done"], self.swaps.cell.n, self.moves)
+        production = hs.SWAPS * old["b"] * self.shape["block"]
+        if (not isinstance(saved, dict) or saved.get("protocol") != hs.PROTOCOL
+                or type(saved.get("per_sample")) is not int or saved["per_sample"] != hs.SWAPS
+                or not valid(saved.get("all"), warm + production)
+                or (old["burned"] and (not valid(saved["warm_up"], warm)
+                    or not 0 <= saved["all"]["accepted"] - saved["warm_up"]["accepted"] <= production))
+                or (not old["burned"] and saved["warm_up"] is not None)):
+            raise CannotContinue("invalid gas spin exchange history")
 
     def _replay(self, arr):
         # A changed complex phase need not change log|psi|. Replay the same route,
@@ -134,9 +190,11 @@ class GasCheckpoint:
             raise CannotContinue("invalid gas counters")
         if not all(type(old[k]) in (float, int) and np.isfinite(old[k]) for k in ("step", "wall", "rep_worst")):
             raise CannotContinue("invalid gas metrics")
-        ok = (type(b) is int and type(done) is int and 0 <= b <= self.max_blocks and done > 0 and done % 50 == 0
+        # The smallest step requires the longest warm-up, rounded to a whole batch.
+        longest = 50 * ((self.burn_moves(0.) + 49) // 50)
+        ok = (type(b) is int and type(done) is int and 0 <= b <= self.max_blocks and 0 < done <= longest and done % 50 == 0
               and old.get("completed") == b * nc * s["block"] and (not b or old.get("burned") is True)
-              and all(np.isfinite(old.get(k, np.nan)) for k in ("wall", "step")) and old["wall"] >= 0 and old["step"] > 0
+              and old["wall"] >= 0 and 0 < old["step"] <= self.max_step
               and type(old.get("burned")) is bool and (not old["burned"] or done >= self.burn_moves(old["step"])))
         if ok:
             attempted = nc * max(0, done // 50 - 1) if self.refresh else 0
@@ -155,6 +213,7 @@ class GasCheckpoint:
             ok = (ok and np.shape(arr.get("rep_x")) == (kept, s["width"]) and np.shape(arr.get("rep_l")) == (kept,)
                   and old.get("rep_n") == expected and 0 <= old["rep_worst"] <= REPEAT_CHECK["tol"]
                   and (not old["burned"] or np.array_equal(arr["prev"], self.sampler_state.σ))
+                  and (not b or np.array_equal(arr["l_b"][-1][:, -1], self.sampler_state.log_prob))
                   and all(np.all((v >= 0) & (v <= 1)) for v in arr["m_b"])
                   and all(np.isfinite(arr[k]).all() for k in ("rep_x", "rep_l", "prev", "comp", "e_b", "tl_b",
                                                                 "tg_b", "l_b", "m_b")))
@@ -173,7 +232,9 @@ class GasCheckpoint:
             return
         start = time.perf_counter()
         self.sampler_state = Position(np.asarray(x), np.asarray(la), key)
-        self.checkpoint.save(self, dict(scalars, route=self.route), arrays, {"repeat": repeat_rng})
+        self.checkpoint.save(self, dict(scalars, route=self.route, moves=self.moves, seed=self.seed,
+                                        derivatives=self.derivatives),
+                             arrays, self._generators(repeat_rng))
         self.last_save = time.perf_counter()
         self.saves += 1
         self.save_seconds += self.last_save - start

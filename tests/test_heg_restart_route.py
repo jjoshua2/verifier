@@ -68,6 +68,7 @@ def snapshot(tmp_path):
     x = np.arange(6, dtype=float).reshape(2, 3)
     args = x, x[:, 0], jax.random.PRNGKey(1)
     arr = {key: [np.zeros((2, 2))] for key in ("e_b", "tl_b", "tg_b", "l_b")}
+    arr["l_b"][0][:, -1] = x[:, 0]
     arr.update(m_b=[np.ones(2), np.ones(2)], comp=x[:, None], prev=x,
                rep_x=np.tile(x, (2, 1)), rep_l=np.tile(x[:, 0], 2))
     keep.save(*args, dict(step=.1, done=100, b=1, burned=True, completed=4, wall=8., rep_n=4,
@@ -76,7 +77,8 @@ def snapshot(tmp_path):
     return keep, args
 
 
-@pytest.mark.parametrize("field,bad", [("done", 50), ("done", 101), ("route", "kernel other"),
+@pytest.mark.parametrize("field,bad", [("done", 50), ("done", 101), ("done", 150), ("route", "kernel other"),
+                                       ("derivatives", ["forward over reverse"]), ("a.l_b.0", np.zeros((2, 2))),
                                        ("rep_n", 2), ("completed", 3), ("rep_worst", 1.),
                                        ("a.rep_x", np.zeros((2, 3))), ("a.prev", np.ones((2, 3))),
                                        ("a.e_b.0", np.full((2, 2), np.nan))])

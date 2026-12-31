@@ -55,8 +55,18 @@ SECOND_SWEEPS = 4                                  # spins: sweeps between its s
                                                    # samples, and one sweep apart settled chains fail R-hat
 OWN_CHUNK = 8192                                   # (v1.12) configurations per compiled call of own_local_energy_fn
 SIGMA_FLOOR = {"spin": 1e-5, "fermion": 3e-5}      # per site, QMBL's per-site units
+SUBMITTED = "submitted kernel, cross-checked"                       # what a card says about its local energies
+DET_KERNEL = "verifier's determinant kernel (factorised integrals)"
 KERNEL_CHECK = dict(n=32, n_block=4, rtol=1e-7)    # local energy vs generic estimator: first block, every later block
 REPEAT_CHECK = dict(n_block=8, keep=64, tol=1e-8)  # log psi of earlier samples asked again (v1.11)
+
+
+def repeat_rows(blocks: int) -> int:
+    """Rows the repeat check has asked again after so many blocks: the new ones of each block and those kept before it"""
+    new, keep = REPEAT_CHECK["n_block"], REPEAT_CHECK["keep"]
+    return sum(new + min(new * i, keep) for i in range(blocks))
+
+
 MAX_HOURS_DEFAULT = 8.0
 BURN_CHUNK = 256                                   # burn-in sweeps between progress lines
 MIN_BLOCKS = 4                                     # the statistics need 4 steps per chain (one per block in acc)
@@ -269,9 +279,21 @@ def default_sampler(system, inst: dict):
     return fermion_sampler(system, pairs="any" if in_a_basis(inst) else None)
 
 
-def second_sampler(system, inst: dict, *, spin_chains=None):
-    """(v1.12) The second measurement's sampler, sharing no rule with default_sampler but for atoms and molecules in a Gaussian
-    basis: there both also move two electrons at once, the first to any empty orbital and the second to near ones. For spins plain Metropolis
+def sample_dtype(inst: dict):
+    """The number type of default_sampler's configurations. A large Gaussian basis is asked without its integrals, which take minutes."""
+    from . import chem, hamiltonians as Hm
+    if chem.is_chem(inst) and chem.n_orbitals(inst) > chem.MAX_ORBITALS:
+        import netket as nk
+        p = chem.params(inst)
+        hi = chem.hilbert(chem.n_orbitals(inst), p["n_up"], p["n_dn"])
+        return nk.sampler.MetropolisSampler(hi, nk.sampler.rules.LocalRule()).dtype
+    return default_sampler(Hm.build(inst), inst).dtype
+
+
+def second_sampler(system, inst: dict, *, spin_chains=None, selection=None):
+    """The second sampler. Record the selected hop distance in selection, if given.
+    The two t-J samplers share the same rules with different probabilities. Atoms and molecules in a Gaussian
+    basis can move two electrons at once, the first to any empty orbital and the second to near ones. For spins plain Metropolis
     (no parallel tempering) with exchanges on the J1 and J2 bonds only (single flips for the transverse-field Ising
     model), SECOND["spin_chains"] chains; for fermions hops up to graph distance SECOND["hop_d_max"] and site
     exchanges in equal parts, SECOND["fermion_chains"] chains."""
@@ -289,33 +311,55 @@ def second_sampler(system, inst: dict, *, spin_chains=None):
         return tj.sampler(system, SECOND["fermion_chains"], SECOND["p_exchange"])
     if in_a_basis(inst):
         return fermion_sampler(system, SECOND["fermion_chains"], SECOND["p_exchange"], pairs="near")
+    distance = SECOND["hop_d_max"]
+    reason = None
     try:
-        return fermion_sampler(system, SECOND["fermion_chains"], SECOND["p_exchange"], d_max=SECOND["hop_d_max"])
-    except Exception:  # noqa: BLE001  (a graph without distances: nearest-neighbour hops)
-        return fermion_sampler(system, SECOND["fermion_chains"], SECOND["p_exchange"])
+        sampler = fermion_sampler(system, SECOND["fermion_chains"], SECOND["p_exchange"], d_max=distance)
+    except (ValueError, NotImplementedError) as exc:
+        message = str(exc).lower()
+        if (distance == 1 or ("distance" not in message and "d_max" not in message)
+                or not any(m in message for m in ("no distance", "unavailable", "unsupported", "not supported",
+                                                   "not implemented", "missing", "not available"))):
+            raise
+        distance, reason = 1, str(exc)
+        sampler = fermion_sampler(system, SECOND["fermion_chains"], SECOND["p_exchange"], d_max=distance)
+    if selection is not None:
+        selection.update(hop_d_max=distance, fallback=reason)
+    return sampler
 
 
-def sampler_description(inst: dict, second: bool, sampler=None, *, spin_chains=None) -> str:
-    if in_a_basis(inst):
-        q, x, c = BASIS["p_two"], *((SECOND["p_exchange"], SECOND["fermion_chains"]) if second else (FERMION["p_exchange"], FERMION["n_chains"]))
-        return (f"{'second sampler: ' if second else ''}hop {(1 - q) * (1 - x):.3g} + orbital exchange {(1 - q) * x:.3g} + two electrons at once "
-                f"{q:.3g}{' by 1 / distance' if second else ''}, {c} chains, {BASIS['sweeps']} sweeps per sample")
+def sampler_description(inst: dict, second: bool, sampler=None, *, spin_chains=None, selection=None) -> str:
+    selection = selection or {}
+    rule = getattr(sampler, "rule", None)
+    prefix = "second sampler: " if second else ""
     if inst["model"] in I.BOSON_MODELS:
         from . import bosons
         return bosons.describe(inst, second)
-    if not second:
-        if is_spin(inst):
-            moves = ("single flips" if inst["model"] == "TFIsing" else
-                     "exchange on the J1 and J2 graph (distance <= 2)")
-            return f"PT {moves}, {SPIN['n_chains']} chains x {SPIN['n_replicas']} replicas"
-        return (f"bond exchange {1 - FERMION['p_exchange']:.2f} + site exchange {FERMION['p_exchange']:.2f}, "
-                f"{FERMION['n_chains']} chains (t-J, no double occupancy)" if inst["model"] == "tJ" else
-                f"hop {1 - FERMION['p_exchange']:.2f} + site exchange {FERMION['p_exchange']:.2f}, {FERMION['n_chains']} chains")
     if is_spin(inst):
-        return (f"second sampler: Metropolis {'single flips' if inst['model'] == 'TFIsing' else 'exchange on the J1 and J2 bonds'}"
-                f", {spin_chains or SECOND['spin_chains']} chains, no tempering")
-    return (f"second sampler: {'bond' if inst['model'] == 'tJ' else 'hop (graph distance <= ' + str(SECOND['hop_d_max']) + ')'}"
-            f" {1 - SECOND['p_exchange']:.2f} + site exchange {SECOND['p_exchange']:.2f}, {SECOND['fermion_chains']} chains")
+        c = getattr(sampler, "n_chains", (spin_chains or SECOND["spin_chains"]) if second else SPIN["n_chains"])
+        local = type(rule).__name__ == "LocalRule" if rule is not None else inst["model"] == "TFIsing"
+        moves = "single flips" if local else ("exchange on the J1 and J2 bonds" if second else
+                                              "exchange on the J1 and J2 graph (distance <= 2)")
+        replicas = getattr(sampler, "n_replicas", 1 if second else SPIN["n_replicas"])
+        if replicas > 1:
+            return f"{prefix}PT {moves}, {c} chains x {replicas} replicas"
+        return f"{prefix}Metropolis {moves}, {c} chains, no tempering"
+    p = SECOND["p_exchange"] if second else FERMION["p_exchange"]
+    chains = getattr(sampler, "n_chains", SECOND["fermion_chains"] if second else FERMION["n_chains"])
+    if inst["model"] == "tJ":
+        return (f"{prefix}bond exchange {1-p:.2f} + site exchange {p:.2f}, {chains} chains "
+                "(t-J, no double occupancy, both samplers share these rules)")
+    distance = selection.get("hop_d_max", SECOND["hop_d_max"] if second and not in_a_basis(inst) else 1)
+    names = {"FermionHopRule": f"hop (graph distance <= {distance})", "SiteExchangeRule": "site exchange",
+             "ParticleMoveRule": "particle move", "TwoMovesRule": "two electrons at once" + (" by 1 / distance" if second else "")}
+    if hasattr(rule, "rules") and hasattr(rule, "probabilities"):
+        weights = zip(rule.rules, np.asarray(rule.probabilities))
+        mix = " + ".join(f"{names.get(type(r).__name__, type(r).__name__)} {w:.3g}" for r, w in weights)
+    else:
+        mix = f"hop (graph distance <= {distance}) {1-p:.2f} + site exchange {p:.2f}"
+    sweeps = f", {BASIS['sweeps']} sweeps per sample" if in_a_basis(inst) else ""
+    fallback = f", fallback: {selection['fallback']}" if selection.get("fallback") else ""
+    return f"{prefix}{mix}, {chains} chains{sweeps}{fallback}"
 
 
 # ------------------------------------------------------------------ states
@@ -377,6 +421,7 @@ def own_local_energy_fn(system, model, chunk: int | None = None, *, compact=Fals
         raise ValueError("expected positive estimator chunk")
     apply = jax.jit(lambda v, x: model.apply(v, x))
     n_conn = max(1, int(getattr(system.hamiltonian, "max_conn_size", 1) or 1))
+    tj = getattr(system, "meta", {}).get("model") == "tJ"
     per = max(1, (4 * chunk) // n_conn)                    # samples per get_conn_padded call
 
     def logpsi(v, rows):
@@ -398,10 +443,18 @@ def own_local_energy_fn(system, model, chunk: int | None = None, *, compact=Fals
             xp, mels = system.hamiltonian.get_conn_padded(xs)
             xp, mels = np.asarray(xp), np.asarray(mels)
             if f.compact_work is not None:
-                # NetKet's spin padding repeats the input x with exactly zero
-                # matrix element. Never threshold a physical matrix element.
-                # Keep even zero entries whose spin configuration is different.
-                keep = (mels != 0) | np.any(xp != xs[:, None, :], axis=-1)
+                if tj:
+                    # The first element is diagonal. Its log ratio is exactly zero,
+                    # as is the contribution of a forbidden hop. Restore operator
+                    # order before reducing the energy and Hermitian control.
+                    if not np.array_equal(xp[:, 0], xs):
+                        raise ValueError("missing t-J diagonal")
+                    keep = mels != 0
+                    keep[:, 0] = False
+                else:
+                    # Spin padding repeats the input. Keep even zero entries
+                    # whose spin configuration is different.
+                    keep = (mels != 0) | np.any(xp != xs[:, None, :], axis=-1)
                 rows = np.concatenate((xs.astype(xp.dtype), xp[keep]))
                 logs = logpsi(variables, rows)
                 # Restore operator order before reducing, including the zeros.
@@ -410,7 +463,10 @@ def own_local_energy_fn(system, model, chunk: int | None = None, *, compact=Fals
                 dl[keep] = logs[len(xs):] - logs[np.nonzero(keep)[0]]
                 f.compact_work["samples"] += len(xs)
                 f.compact_work["connections"] += mels.size
-                f.compact_work["padding_skipped"] += int(mels.size - np.count_nonzero(keep))
+                reused = len(xs) if tj else 0
+                if tj:
+                    f.compact_work["diagonal_reused"] += reused
+                f.compact_work["padding_skipped"] += int(mels.size - reused - np.count_nonzero(keep))
                 f.compact_work["model_rows"] += (len(rows) + chunk - 1) // chunk * chunk
             else:
                 l0 = logpsi(variables, xs.astype(xp.dtype))
@@ -425,6 +481,8 @@ def own_local_energy_fn(system, model, chunk: int | None = None, *, compact=Fals
     from collections import deque
     f.zero_mean = deque(maxlen=1)
     f.compact_work = dict(samples=0, connections=0, padding_skipped=0, model_rows=0) if compact else None
+    if compact and tj:
+        f.compact_work["diagonal_reused"] = 0
     f.fallback = None
 
     def use_ordinary(reason):
@@ -488,13 +546,15 @@ def generic_local_energy(system, model, variables, x, chunk: int | None = None, 
 
 
 def kernel_check(system, model, variables, kernel, x, rtol: float | None = None, ek=None, *, control=None,
-                 fast=True, batch=None) -> dict:
+                 fast=True, batch=None, at=None) -> dict:
     """The local energies ek (or kernel(variables, x)) against the generic estimator on x. Since v1.11 the scorer
-    passes ek: values taken out of the full batch it measured, at positions the verifier draws."""
+    passes ek: values taken out of the full batch it measured, at the positions `at` that the verifier draws."""
     rtol = KERNEL_CHECK["rtol"] if rtol is None else rtol
     if getattr(system.hamiltonian, "factorised", False):     # (v1.10) large-basis hydrogen: no NetKet operator
-        from . import chem_large
-        return chem_large.kernel_check(system, model, variables, kernel, x, rtol, ek=ek)
+        from . import chem_large, chem_sampled
+        if getattr(kernel, "sampled_doubles", False):
+            return chem_sampled.kernel_check(kernel, variables, x, rtol, ek=ek, at=at)
+        return chem_large.kernel_check(system, model, variables, kernel, x, rtol, ek=ek, batch=batch)
     how = {"batch": batch} if batch is not None else {} if fast else {"fast": False}
     if control is not None:
         eg, ref = generic_local_energy(system, model, variables, x, control=True, **how)
@@ -687,7 +747,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         diagnostic = spin_watch.finish(vs, reason, incomplete=True) if spin_watch is not None else {}
         if production is not None:
             diagnostic["guided_production"] = dict(production.report)
-        return dict(**diagnostic, incomplete=True, stop=reason, n_chains=nc, n_steps=blocks * block,
+        return dict(**diagnostic, incomplete=True, stop=reason, n_chains=nc, n_steps=blocks * block, n_blocks=blocks,
                     n_samples=nc * block * blocks, n_burn=done, seed=seed,
                     wall_s=time.perf_counter() - t0, kernel_checks=checks,
                     repeat_check={"n": rep_n, "max_diff": rep_worst, "tol": REPEAT_CHECK["tol"],
@@ -782,6 +842,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             kernel.compact_work.update(old["compact_work"])
         elif old["fallback"] is not None:
             kernel.use_ordinary(old["fallback"])
+        if getattr(kernel, "sampled_doubles", False):
+            kernel.calls = b                                  # one call for each block: the next one gets new draws
         if old["row_batch"] is not None:
             batch.restore(old["row_batch"])
         if old["host"] is not None:
@@ -796,6 +858,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         guided = GuidedBurn(vs, spin_guide, seed)
         log(f"[guide] {guide_sweeps} corrected sweeps plus {EXTRA} ordinary sweeps")
     while done < n_burn:
+        if stop_invalid and checkpoint is not None and time.perf_counter() - t0 > max_seconds:
+            return incomplete("time_cap_in_burn_in", 0)
         step = min(BURN_CHUNK, n_burn - done)
         if spin_watch is not None:
             # Small synchronized timing probes only on unscorable pilot runs.
@@ -849,6 +913,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         log("[guide] production uses corrected PT, four physical guide refreshes and a full exchange sweep per draw")
     while stop is None or b < MIN_BLOCKS:   # at least MIN_BLOCKS blocks, even after a failed check or a cap in burn-in
         tb = time.perf_counter()
+        if stop_invalid and tb - t0 > max_seconds:
+            return incomplete("time_cap", b)
         if production is None:
             samples = vs.sample(chain_length=block * sweeps, n_discard_per_chain=0)
             draws = np.asarray(samples).reshape(nc, block * sweeps, -1)
@@ -869,6 +935,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         if production is not None:
             draws = samples
         flat = samples.reshape(nc * block, -1)
+        if stop_invalid and time.perf_counter() - t0 > max_seconds:
+            return incomplete("time_cap", b + 1)
         if energy_host is not None:
             energy_vs._samples = vs.samples
             if energy_vs.samples is not vs.samples:
@@ -884,7 +952,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
                 z_b.append(kernel.zero_mean.pop().reshape(nc, block))
         idx = rng.choice(len(flat), size=min(KERNEL_CHECK["n" if b == 0 else "n_block"], len(flat)), replace=False)
         ctrl = z_b[-1].reshape(-1)[idx] if own and getattr(kernel, "compact_work", None) is not None else None
-        c = kernel_check(system, model, vs.variables, kernel, flat[idx], ek=e.reshape(-1)[idx], control=ctrl,
+        c = kernel_check(system, model, vs.variables, kernel, flat[idx], ek=e.reshape(-1)[idx], control=ctrl, at=idx,
                          fast=fast, batch=batch)
         if b == 0 and ctrl is not None and fallback and not c["pass"]:
             # The shortcut differs from the ordinary estimator on this state: say so and measure without it.
@@ -961,6 +1029,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             continue
         n_now = nc * block * b
         wall = time.perf_counter() - t0
+        if stop_invalid and wall > max_seconds:
+            return incomplete("time_cap", b)
         from . import progress   # (v1.14.3) for the maintainer's watchdog
         progress.report(n_now, min_samples, wall)
         if not np.all(np.isfinite(e)):
@@ -978,6 +1048,9 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             _progress({"energy": float(eall.mean()) / per_site, "energy_sigma": float(sig) / per_site,
                        "energy_variance": float(eall.var()) / per_site, "acceptance": float(np.mean(a_b[-1])),
                        "lr": 0.0, "time_per_step": (time.perf_counter() - tb), "score_samples": n_now})
+            # Count the progress diagnostic before declaring budget success.
+            if stop_invalid and time.perf_counter() - t0 > max_seconds:
+                return incomplete("time_cap", b)
             if n_now >= min_samples and (sigma_target_total is None or sig <= sigma_target_total):
                 stop = "target"
                 break
@@ -985,8 +1058,6 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             stop = "max_samples"
         elif wall > max_seconds:
             stop = "time_cap"
-            if stop_invalid and (b < MIN_BLOCKS or (spin_watch is not None and spin_watch.early)):
-                return incomplete(stop, b)
         if stop and b >= MIN_BLOCKS:   # a cap before MIN_BLOCKS blocks still samples up to them, so the card can be written
             break
         pace["block"].append(wall - mark)
@@ -1002,8 +1073,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         diagnostic["guided_burn"] = dict(guided.report)
     if production is not None:
         diagnostic["guided_production"] = dict(production.report)
-    return {**diagnostic, "e_loc": np.real(e_all) if not np.iscomplexobj(e_all) or np.max(np.abs(np.imag(e_all))) < 1e-8
-            else e_all,
+    return {**diagnostic, "e_loc": e_all,
             "zero_mean": np.concatenate(z_b, axis=1) if z_b else None,
             "logabs": np.concatenate(l_b, axis=1), "acc": np.stack(a_b, axis=1),
             "imag_max": float(np.max(np.abs(np.imag(e_all)))) if np.iscomplexobj(e_all) else 0.0,
@@ -1061,23 +1131,39 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     budget = min_samples or cfg["min_samples"]
     if spin_chains is not None and (not spin or not second or spin_chains < 2):
         raise ValueError("custom chain count is only for a second spin sampler with at least two chains")
-    sampler = second_sampler(system, inst, spin_chains=spin_chains) if second else default_sampler(system, inst)
+    from . import chem_large
+    factorised = getattr(system.hamiltonian, "factorised", False)
+    determinant = isinstance(kernel, chem_large.DeterminantKernel)
+    if factorised and kernel is not None and not determinant:
+        nc = chem_large.n_connected(system.n_sites, system.meta["n_dn"], system.meta["n_up"])
+        if nc > chem_large.MAX_CHECK_CONN:
+            raise ValueError(f"cannot check a submitted kernel on {nc} connected configurations")
+    selection = {}
+    sampler = (second_sampler(system, inst, spin_chains=spin_chains, selection=selection)
+               if second else default_sampler(system, inst))
     if spin_sweeps is not None and (not spin or not second or type(spin_sweeps) is not int or spin_sweeps < 1):
         raise ValueError("a spacing of samples is only for a second spin sampler, a whole number from 1 on")
     if spin_sweeps is None:                                # a pilot with its own chain count keeps every sweep
         spin_sweeps = SECOND_SWEEPS if spin and second and spin_chains is None else 1
-    desc = sampler_description(inst, second, spin_chains=spin_chains)
+    desc = sampler_description(inst, second, sampler, spin_chains=spin_chains, selection=selection)
     if spin_sweeps > 1:
         desc += f", a sample every {spin_sweeps} sweeps"
     own = False
+    if factorised and (kernel is None or (second and not determinant)):
+        from . import chem_sampled
+        selection.clear()   # the drawn estimator replaces the sampler selected above
+        sampler, desc, occupation = chem_sampled.sampler(system, inst, model, variables, seed=seed, second=second, n_chains=sampler.n_chains)
+        kernel = chem_sampled.LocalEnergy(system, model, seed=seed, second=second, occupation=occupation, chunk_size=chunk_size)
+        log(f"[score] {kernel.rows} connected configurations asked for each sample, the double excitations drawn at random")
+    drawn = getattr(kernel, "sampled_doubles", False)
+    compact = spin_compact or (fast and inst["model"] == "tJ")
     if second:
-        # (v1.12) the other local-energy code: the verifier's own estimator, the submitted kernel unused (it was
-        # checked in the first measurement); factorised integrals have no connected elements, so their states keep
-        # the verifier's determinant kernel
-        if not getattr(system.hamiltonian, "factorised", False):
-            kernel, own = own_local_energy_fn(system, model, chunk_size, compact=spin_compact), True
+        # A submitted kernel is never the second estimator. Use drawn excitations above
+        # the dense cutoff. Only the built-in determinant keeps the same exact code.
+        if not factorised:
+            kernel, own = own_local_energy_fn(system, model, chunk_size, compact=compact), True
         le_desc = ("verifier's own estimator over the connected elements (compiled), cross-checked against the "
-                   "unchunked one" if own else "verifier's determinant kernel (factorised integrals: no second code)")
+                   "unchunked one" if own else DET_KERNEL)
     log(f"[score] {inst['instance_id']}: {desc}; budget {budget} samples"
         + (f", then until sigma/site <= {tgt:.2g}" if tgt else "") + f"; cap {max_hours} h; seed {seed}")
     ser = collect_adaptive(system, model, variables, sampler, seed=seed, n_burn=cfg["n_burn"],
@@ -1091,7 +1177,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
         ser["sweeps_per_sample"] = spin_sweeps
     if ser.get("incomplete"):
         # Emit the failed gate and raw work counts. There is no usable energy.
-        return dict(ser, instance_id=inst["instance_id"], state_hash=Me.state_hash(variables),
+        return dict(ser, instance_id=inst["instance_id"], state_hash=Me.state_hash(variables), sampler=desc,
                     variant="second" if second else "first", budget_samples=budget,
                     gates=[dict(name=ser["stop"], status="fail", detail="measurement stopped without an estimate")],
                     energy_total=None, energy_per_site=None, sigma_total=None, sigma_per_site=None,
@@ -1102,11 +1188,16 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     card["stop"] = "budget" if ser["stop"] == "target" and not tgt else ser["stop"]
     card["kernel_checks"] = ser["kernel_checks"]          # since v1.11 also without a kernel: NetKet's values
     card["repeat_check"] = ser["repeat_check"]
+    if inst["model"] in I.MOLECULE_MODELS and "integral_checks" in system.meta.get("integrals", {}):
+        card["integral_checks"] = system.meta["integrals"]["integral_checks"]
+    if drawn:
+        card["sampled_doubles"] = kernel.report()
     if spin and second:
         card["sweeps_per_sample"] = spin_sweeps
     if not getattr(system.hamiltonian, "factorised", False):
         card["speedups"] = ser["speedups"]                # how the independent local energies were evaluated
-    card["local_energy"] = (le_desc if second else "submitted kernel, cross-checked" if kernel is not None
+    card["local_energy"] = (kernel.description if drawn else le_desc if second else DET_KERNEL if determinant
+                            else SUBMITTED if kernel is not None
                             else "netket generic, cross-checked")
     if spin_guide is not None:
         card["guided_burn"] = ser["guided_burn"]
@@ -1119,11 +1210,14 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
             if spin_hybrid:
                 card["production_protocol"] = "netket-exchange"
             card["sampler"] += " (determinant-guided burn, ordinary production)"
-    if spin_compact and second and kernel.fallback is not None:
+    if selection:
+        card["sampler_selection"] = selection
+    if compact and second and kernel.fallback is not None:
         card["compact_fallback"] = kernel.fallback
-    elif spin_compact and second:
+    elif compact and second:
         card["compact_work"] = dict(kernel.compact_work)
-        card["local_energy"] += " (compact spin padding, checked energy and control)"
+        kind = "spin padding" if spin else "t-J moves"
+        card["local_energy"] += f" (compact {kind}, checked energy and control)"
     if energy_host is not None:
         card["spin_host_work"] = dict(energy_host.work)
         if energy_host.fallback is not None:
@@ -1158,12 +1252,16 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
 
 # ------------------------------------------------------------------ gates
 
+class FullSumUnavailable(ValueError):
+    """An explicit size or representation limit permits an ED Monte Carlo cross-check."""
+
+
 def exact_energy_fullsum(system, model, variables, max_states: int = 300_000):
     """<psi|H|psi>/<psi|psi> by summation over the whole sector (small systems only)."""
     import jax.numpy as jnp
     hi = system.hilbert
     if hi.n_states > max_states:
-        raise ValueError(f"sector has {hi.n_states} states > {max_states}; use a Monte Carlo score")
+        raise FullSumUnavailable(f"sector has {hi.n_states} states > {max_states}; use a Monte Carlo score")
     xs = np.asarray(hi.all_states())
     lp = np.concatenate([np.asarray(model.apply(variables, jnp.asarray(xs[k:k + 4096])))
                          for k in range(0, len(xs), 4096)])
@@ -1171,7 +1269,7 @@ def exact_energy_fullsum(system, model, variables, max_states: int = 300_000):
     psi = np.exp(lp)
     M = system.hamiltonian.to_sparse() if hasattr(system.hamiltonian, "to_sparse") else None
     if M is None:
-        raise ValueError("operator has no sparse form")
+        raise FullSumUnavailable("operator has no sparse form")
     num = np.vdot(psi, M @ psi)
     den = np.vdot(psi, psi)
     return float(np.real(num / den))

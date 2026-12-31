@@ -256,11 +256,13 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         coulomb_gate(cell, ser["ewald"], gx),
         MOL.kinetic_paths(lambda m: CT.local_energy_parts_fn(model, variables, cell, ser["ewald"], m), pick,
                           MOL.paths_methods(model, method), chunk=min(chunk, 64), sigma=card["sigma_total"],
+                          names=tuple(MOL.kinetic_name(model, m) for m in MOL.paths_methods(model, method)),
                           recorded=CT.spread_pick(ser["compression_t_lap"], MOL.KINETIC_PATHS_SAMPLES)[:, 0]),
         MOL.kinetic_estimators_gate(ser["t_lap"], ser["t_grad"]),
         *CT.continuity_gates(lp, gx, cell.n, 3, CT.heg_path_vector(cell), length=min(1.0, CT.spacing(cell)), seed=seed,
                              what=" along a cell diagonal"),
-        CT.compression_gate(lp, ser["compression_samples"], cell.n, 3, cell=cell, seed=seed, anchors=anchors(cell)),
+        CT.compression_gate(lp, ser["compression_samples"], cell.n, 3, cell=cell, seed=seed, anchors=anchors(cell),
+                            n_up=cell.n_up),
         {"name": "repeat", "value": ser["repeat_check"]["max_diff"], "pass": ser["repeat_check"]["pass"],
          "detail": f"log|psi| of {ser['repeat_check']['n']} samples asked again = the sampler's value"},
         *CT.state_gates(lp, cell, gx, seed=seed),
@@ -271,7 +273,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     card.update(common, physics_gates=gates, stop=ser["stop"], step_bohr=ser["step"], minimum_burn=n_burn, crowded_starts=crowded,
                 thin=thin, local_energy_workers=ser["heg_workers"],
                 local_energy=f"verifier Ewald (kappa {ser['ewald'].kappa:.6g}) of electrons and protons + kinetic by {method} "
-                             f"({MOL._METHOD_NAMES.get(method, method)})", scorer="qrec_verify.solids")
+                             f"({MOL.kinetic_name(model, method)})", scorer="qrec_verify.solids")
     if not all(g["pass"] for g in gates):
         card["status"] = "fail"
     elif card["status"] == "pass" and any(g.get("status") == "warn" for g in gates):

@@ -5,7 +5,7 @@ import math
 
 import numpy as np
 
-from . import external as EX, hamiltonians as Hm, molecule as MOL, score as SC
+from . import bosons as B, external as EX, hamiltonians as Hm, molecule as MOL, score as SC
 
 
 def vector(x, n, name):
@@ -112,6 +112,21 @@ def replay(inst, state, path, *, atol, rtol, phase_offset=False, chunk=16, heg_f
         raise ValueError("x must be real")
     if continuous:
         x = x.astype(np.float64)
+    elif inst["model"] in B.MODELS:
+        p, n = B.params(inst), int(inst["n_sites"])
+        if np.any(x < 0) or np.any(x > B.MAX_OCC) or np.any(x != np.floor(x)):
+            raise ValueError("expected integer occupations within the boson cutoff")
+        x = x.astype(np.int8)
+        if inst["model"] == "BoseHubbard":
+            if np.any(x.sum(axis=1) != p["n_b"]):
+                raise ValueError("wrong number of bosons")
+        else:
+            # Down then up (if spinful), followed by one phonon number per site.
+            for i, count in enumerate((p["n_dn"], p["n_up"])):
+                if count is not None:
+                    block = x[:, i*n:(i+1)*n]
+                    if np.any(block > 1) or np.any(block.sum(axis=1) != count):
+                        raise ValueError("invalid fermion occupations or particle count")
     elif not np.isin(x, (-1, 1) if SC.is_spin(inst) else (0, 1)).all():
         raise ValueError("invalid lattice configuration values")
     model, variables = state.model, state.variables

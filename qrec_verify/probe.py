@@ -21,9 +21,9 @@ def _mps(inst, path, out):
                    n_orbitals=state.n_sites, cost=mps_chem.cost(qs), scope="file layout, orbitals and particle numbers only")
         out["checks"].append({"name": "format", "pass": True})
         return
-    op = mps.build_mpo(inst, state.order)
+    op = mps.mpo_for(inst, state)
     # The dense estimate is only a planning aid. Charge blocks can cost much less.
-    cost = mps.cost_estimate(state.bond_dims, op.bond_dims, mps.BASES[state.basis],
+    cost = mps.cost_estimate(state.bond_dims, op.bond_dims, state.local_dims,
                              16 if state.dtype == "complex128" else 8)
     out.update(route="mps", checkpoint_sha256=state.sha256, chi_max=state.chi_max, dense_cost=cost,
                scope="file layout, site count, basis and MPO construction only")
@@ -41,15 +41,14 @@ def _basis(inst, spec, out):
     kind, path = EX.parse_spec(spec)
     if kind != "det":
         if n > chem.MAX_ORBITALS:
-            raise ValueError(f"{n} orbitals: above {chem.MAX_ORBITALS} the verifier scores determinants (det:), an MPS file "
-                             "(--mps) or a sampled state in at most 128 orbitals of its own (score --orbitals)")
+            out["note"] = f"above {chem.MAX_ORBITALS} orbitals a score draws the excitations at random (chem_sampled.py)"
         return False
     # Avoid _load_det here. It constructs all integrals before the shape check.
     phi = chem_large.load_det_state(path, inst)
     for spin in ("dn", "up"):
         a = phi["phi_" + spin]
         cols = params["n_" + spin]
-        if a.shape != (n, cols) or not np.isfinite(a).all() or np.linalg.matrix_rank(a) != cols:
+        if a.shape != (n, cols) or not np.isfinite(a).all() or (cols and np.linalg.matrix_rank(a) != cols):
             raise ValueError(f"expected finite, full-rank phi_{spin} of shape {(n, cols)}")
     out.update(scope="basis, overlap and determinant matrices only, no integrals or sampling",
                checkpoint_sha256=R.file_digest(path))

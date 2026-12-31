@@ -275,8 +275,11 @@ def expected_einf(inst: dict) -> float | None:
     nu, nd = hp["n_up"], hp["n_dn"]
     e = hp["U"] * nu * nd / n
     if hp["V1"] or hp["V2"]:
-        lx, ly = lattice_dims(inst)
-        nb1, nb2 = n_bonds_square(lx, ly, boundary_axes(inst))
+        # Tilted tori have no rectangular lattice_dims. Use the same
+        # unordered density pairs as the Hamiltonian, irrespective of hop signs.
+        from .hamiltonians import square_cluster
+        _, nn, nnn = square_cluster(inst)
+        nb1, nb2 = len(nn), len(nnn)
         c = (nu * (nu - 1) + nd * (nd - 1)) / (n * (n - 1)) + 2.0 * nu * nd / n ** 2
         e += (hp["V1"] * nb1 + hp["V2"] * nb2) * c
     return e

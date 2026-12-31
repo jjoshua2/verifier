@@ -66,17 +66,20 @@ def test_burn_endpoint_and_phase(tmp_path):
 
 
 @pytest.mark.parametrize("bad", ["missing_check", "missing_probe", "wrong_count", "bad_total",
-                                 "bad_check", "zero_rows", "nan_worst", "refresh_count", None])
+                                 "bad_check", "zero_rows", "nan_worst", "refresh_count", "missing_share", "bad_share", None])
 def test_optional_accumulators_before_receipt(tmp_path, bad):
     keep, args = snapshot(tmp_path)
     keep.probe = SimpleNamespace(names=["band"])
-    keep.check = SimpleNamespace(rows={"energy": 1})
+    base = dict(log_abs=2, phase=2, energy=2, t_lap=2, t_grad=2)
+    keep.check = SimpleNamespace(rows=base)
+    counts = dict.fromkeys(base, 6) | {"scored_log_abs": 4}
     keep.refresh = True
     ck = keep.checkpoint
     head, data = ck._read()
     scalars = head["scalars"]
     scalars.update(band_count=2, band_reason=None, band_origin=1., refresh_attempted=2,
-                   check_rows={"energy": 2}, check_worst={"energy": 0.}, check_spared={}, check_problem=None)
+                   check_rows=counts, check_worst=dict.fromkeys(counts, 0.), check_share=dict.fromkeys(counts, 0.),
+                   check_spared={}, check_problem=None)
     data["a.band_total"] = np.ones((2, 4))
     if bad == "missing_check":
         del scalars["check_worst"]
@@ -92,6 +95,10 @@ def test_optional_accumulators_before_receipt(tmp_path, bad):
         scalars["check_rows"]["energy"] = 0
     elif bad == "nan_worst":
         scalars["check_worst"]["energy"] = np.nan
+    elif bad == "missing_share":
+        del scalars["check_share"]["scored_log_abs"]
+    elif bad == "bad_share":
+        scalars["check_share"]["energy"] = 1.01
     elif bad == "refresh_count":
         scalars["refresh_attempted"] = 4
     ck._write(head, data)

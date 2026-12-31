@@ -40,7 +40,7 @@ def check_score(inst, card, seed, label, mps, meta, upstream):
     if not R.valid_estimate(card):
         problems.append("invalid energy or uncertainty")
     if not (card.get("qualified") is True and card.get("status") in ("pass", "warn")
-            and R.full_budget(inst, card)):
+            and R.full_budget(inst, card, upstream=upstream)):
         problems.append("incomplete or unqualified score")
     if not upstream:
         if card.get("research") != meta:
@@ -62,8 +62,8 @@ def failed_checks(card):
     return names
 
 
-def crowded_starts(card):
-    r = card.get("heg_crowding")
+def crowded_starts(card, key="heg_crowding"):
+    r = card.get(key)
     return {k: r.get(k) for k in ("verdict", "detail")} if isinstance(r, dict) else {"verdict": "missing"}
 
 
@@ -283,6 +283,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
                            stop=card.get("stop"), n_samples=card.get("n_samples"))
             if "heg_crowding" in card:
                 summary["crowded_starts"] = [crowded_starts(card)]
+            if "heg_spin_order" in card:
+                summary["spin_order"] = [crowded_starts(card, "heg_spin_order")]
         if "sampling_warning" in plan:
             summary["sampling_warning"] = plan["sampling_warning"]
         progress = a.dir / (label + ".progress")
@@ -393,6 +395,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         summary["speedups"] = [c.get("speedups") for c in cards]
     if any("heg_crowding" in c for c in cards):
         summary["crowded_starts"] = [crowded_starts(c) for c in cards]
+    if any("heg_spin_order" in c for c in cards):
+        summary["spin_order"] = [crowded_starts(c, "heg_spin_order") for c in cards]
     if a.spin_trace:
         summary["spin_advisories"] = [c["spin_advisories"] for c in cards]
     if any("heg_diagnostics" in c for c in cards):

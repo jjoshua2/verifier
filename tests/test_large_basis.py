@@ -126,3 +126,99 @@ def test_every_large_chain_row():
             sizes[d["instance_id"]] = mol.nao
         assert d["params"]["N_up"] <= chem.MAX_ORBITALS // 2
     assert max(sizes.values()) == 2750
+
+
+def test_a_determinant_in_batches(monkeypatch):
+    """The kernel takes as many configurations at once as fit in KERNEL_GB, down to one. Its energies do not depend on it."""
+    import jax
+    from qrec_verify import chem_large as CL
+    jax.config.update("jax_enable_x64", True)
+    rng, n, k = np.random.default_rng(0), 7, 11
+    ints = dict(n_orb=n, h=rng.normal(size=(n, n)), Lp=rng.normal(size=(k, n * (n + 1) // 2)), e_nuc=0.3)
+    x = np.array([np.concatenate([rng.permutation(n) < 2, rng.permutation(n) < 3]) for _ in range(23)], np.int8)
+    dn, up = rng.normal(size=(n, 2)), rng.normal(size=(n, 3))
+    once = np.asarray(CL.det_local_energy_fn(ints, dn, up, 2, 3)(x))
+    # One vector, four vectors with a remainder, and five configurations with a remainder.
+    for gb in (0.0, 4 * 24 * 5 * n / 1e9, 5 * 24 * k * 5 * n / 1e9):
+        monkeypatch.setattr(CL, "KERNEL_GB", gb)
+        np.testing.assert_allclose(CL.det_local_energy_fn(ints, dn, up, 2, 3)(x), once, rtol=1e-9)
+
+
+@pytest.mark.parametrize("nd,nu", [(0, 3), (2, 3), (2, 2), (3, 0), (0, 0)])
+def test_projected_determinant_against_density_matrix(nd, nu):
+    from qrec_verify import chem_large as CL
+    rng, n = np.random.default_rng(24), 9
+    h = rng.normal(size=(n, n))
+    ints = dict(n_orb=n, h=h + h.T, Lp=rng.normal(size=(67, n * (n + 1) // 2)), e_nuc=0.3)
+    spins = [rng.normal(size=(n, m)) for m in (nd, nu)]
+    P = [a @ np.linalg.solve(a.T @ a, a.T) for a in spins]
+    e = ints["e_nuc"] + sum(np.trace(ints["h"] @ p) for p in P)
+    for v in CL.unpack(ints["Lp"], n):
+        e += 0.5 * (sum(np.trace(v @ p) for p in P) ** 2 - sum(np.trace(v @ p @ v @ p) for p in P))
+    assert CL.det_energy(ints, *spins) == pytest.approx(e, abs=1e-10)
+
+
+def test_invalid_determinant_is_refused():
+    from qrec_verify import chem_large as CL
+    for bad in (np.ones((3, 2)), np.eye(3, dtype=complex), np.full((3, 1), np.nan)):
+        with pytest.raises(ValueError):
+            CL.det_energy(dict(n_orb=3), bad, np.zeros((3, 0)))
+
+
+def test_determinant_keeps_occupied_space_under_badly_conditioned_change():
+    from qrec_verify import chem_large as CL
+    rng, n = np.random.default_rng(42), 50
+    h = rng.normal(size=(n, n))
+    ints = dict(n_orb=n, h=h + h.T, Lp=rng.normal(scale=.05, size=(71, n * (n + 1) // 2)), e_nuc=1.)
+    p = rng.normal(size=(n, 5))
+    expected = CL.det_energy(ints, p, p)
+    p[:, 1] = p[:, 0] + 1e-7 * p[:, 1]
+    assert CL.det_energy(ints, p, p) == pytest.approx(expected, abs=1e-7)
+    p[:, 1] = p[:, 0]
+    with pytest.raises(ValueError, match="rank-deficient"):
+        CL.det_energy(ints, p, p)
+
+
+@pytest.mark.parametrize("nd,nu", [(0, 2), (2, 2), (3, 1), (4, 4)])
+def test_connected_against_explicit_creation_and_annihilation(nd, nu):
+    from collections import defaultdict
+    from itertools import product
+    from qrec_verify import chem_large as CL
+    n, rng = 4, np.random.default_rng(738)
+    h = rng.normal(size=(n, n))
+    h += h.T
+    Lp = rng.normal(size=(11, n * (n + 1) // 2))
+    eri = CL.dense_eri(Lp, n)
+    x = np.r_[rng.permutation(n) < nd, rng.permutation(n) < nu].astype(np.int8)
+    truth = defaultdict(float)
+    truth[tuple(x)] = .25
+
+    def apply(coefficient, remove, create):
+        y = x.copy()
+        for indices, target in ((remove, 0), (create, 1)):
+            for mode in indices:
+                if y[mode] == target:
+                    return
+                if y[:mode].sum() % 2:
+                    coefficient = -coefficient
+                y[mode] = target
+        truth[tuple(y)] += coefficient
+
+    for a in (0, n):
+        for p, q in product(range(n), repeat=2):
+            apply(h[p, q], [a + q], [a + p])
+            for b in (0, n):
+                for r, s in product(range(n), repeat=2):
+                    apply(.5 * eri[p, q, r, s], [a + q, b + s], [b + r, a + p])
+    ys, ms = CL.connected(x, h, Lp, .25)
+    assert len(ms) == len(truth) == CL.n_connected(n, nd, nu)
+    assert set(map(tuple, ys)) == set(truth)
+    np.testing.assert_allclose(ms, [truth[tuple(row)] for row in ys], rtol=1e-12, atol=1e-12)
+
+
+def test_actual_cholesky_rank_must_fit(monkeypatch):
+    from qrec_verify import chem_large as CL
+    mol = chem.molecule(I.load("Atom/Be_q0_s0_sto3g"))
+    monkeypatch.setattr(CL, "MAX_GB", 16 * mol.nao * (mol.nao + 1) / 2 / 1e9)
+    with pytest.raises(ValueError, match="rank exceeds"):
+        CL.cholesky_ao(mol)

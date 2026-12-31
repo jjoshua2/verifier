@@ -108,6 +108,8 @@ def test_first_result_controls_work_only_on_invalidity(tmp_path, monkeypatch, is
         c = card(inst, dict(seed=35, energy_per_site=1. if issue == "poor_energy" else -1.,
                             sigma_per_site=.01, state_hash="x", status="pass", qualified=True))
         c["research"] = json.loads((d / "plan.json").read_text())["provenance"]
+        from qrec_verify import research as R
+        R.stamp(inst, c, c["research"])
         if issue == "failed":
             c.update(qualified=False, status="fail", stop="time_cap")
             c["gates"][1]["status"] = "fail"

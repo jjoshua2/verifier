@@ -360,12 +360,12 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         MOL.kinetic_paths(lambda m: local_energy_fn(model, variables, dot, m),
                           spread_pick(ser["compression_samples"], MOL.KINETIC_PATHS_SAMPLES),
                           MOL.paths_methods(model, method), sigma=card["sigma_total"], chunk=min(chunk, 64),
-                          unit=dot.omega,
+                          unit=dot.omega, names=tuple(MOL.kinetic_name(model, m) for m in MOL.paths_methods(model, method)),
                           recorded=spread_pick(ser["compression_t_lap"], MOL.KINETIC_PATHS_SAMPLES)[:, 0]),
         MOL.kinetic_estimators_gate(ser["t_lap"], ser["t_grad"], one_sided=True),
         *continuity_gates(lp, gx, dot.n, 2, across, length=dot.length, seed=seed, what=" across the dot"),
         compression_gate(lp, ser["compression_samples"], dot.n, 2, centre=np.zeros(2), seed=seed,
-                         what=" (about the trap's centre)", global_c=STRETCH),
+                         what=" (about the trap's centre)", global_c=STRETCH, n_up=dot.n_up),
         MOL.antisymmetry_gate(lp, dot.n_up, dot.n, 2, gx, base, rng),
         MOL.decay_gate(lp, dot.n, 2, gx, base, rng, centre=np.zeros(2), reach=outer,
                        distances=tuple(d * dot.length for d in DECAY),
@@ -376,7 +376,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
          "detail": f"energy minus {low['energy']:.10g} ({low['how']}); below it by more than 3 error bars fails"}]
     card.update(state_hash=Me.state_hash(variables), physics_gates=gates, stop=ser["stop"], step_bohr=ser["step"],
                 local_energy=f"verifier trap and Coulomb sums + kinetic by {method} "
-                             f"({MOL._METHOD_NAMES.get(method, method)})",
+                             f"({MOL.kinetic_name(model, method)})",
                 variant="second" if second else "first", moves=moves, thin=cfg["thin"], budget_samples=budget)
     if not gates[-1]["pass"]:
         card["plausibility"] = f"BELOW the plausibility threshold ({low['how']}): bug until shown otherwise"

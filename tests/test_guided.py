@@ -262,3 +262,26 @@ def test_square196_accepts_entire_path_then_reuses_history(engine):
     np.testing.assert_array_equal(stats[:, :2], ref[:, :2])
     assert np.all(stats[:, 1] == 196)
     assert not stats[:, 3:5].any()  # no rebuild or replay to mask a bad update
+
+
+def test_proposals_at_nodes_are_rejected(engine, tmp_path, monkeypatch):
+    x, f, edges = sector()
+    np.savez(tmp_path/"g.npz", f=f)
+    x = x[x[:, 0] == 1]
+    sampler = SimpleNamespace(n_chains=len(x), reset_chains=False, machine_pow=2, sweep_size=8,
+        hilbert=SimpleNamespace(constrained=True), rule=SimpleNamespace(clusters=edges, probabilities=None))
+    vs = SimpleNamespace(sampler=sampler, sampler_state=SimpleNamespace(σ=x),
+                         log_value=lambda y: np.where(y[:, 0] == 1, 0., -np.inf))
+    monkeypatch.setattr(G, "load_engine", lambda: engine)
+    burn = G.GuidedBurn(vs, tmp_path/"g.npz", 971)
+    for _ in range(5):
+        burn.step()
+        assert np.all(burn.x[:, 0] == 1)
+    assert np.any(burn.x != x)
+    for invalid in (np.nan, np.inf, complex(-np.inf, np.nan)):
+        vs.log_value = lambda y: np.full(len(y), invalid)
+        with pytest.raises(ValueError, match="invalid full-state"):
+            burn.target(x, proposal=True)
+    vs.log_value = lambda y: np.full(len(y), -np.inf)
+    with pytest.raises(ValueError, match="invalid full-state"):
+        burn.target(x)

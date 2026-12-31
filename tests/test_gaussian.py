@@ -88,6 +88,19 @@ def _hf(d):
     return (scf.RHF if mol.spin == 0 else scf.ROHF)(mol).run(conv_tol=1e-11)
 
 
+def unchecked_reference(inst):
+    """Some occupied subspaces give good HF energies despite instability
+    elsewhere. Preserve that low-level test. Never score these full bases.
+    """
+    with pytest.raises(ValueError, match="unstable Loewdin"):
+        chem_large.preflight(inst)
+    mol = chem.molecule(inst)
+    X = chem.loewdin(mol.intor("int1e_ovlp"))
+    h = X.T @ (mol.intor("int1e_kin") + mol.intor("int1e_nuc")) @ X
+    Lp = chem_large.to_orbitals(chem_large.cholesky_ao(mol), X)
+    return dict(X=X, n_orb=mol.nao, h=0.5 * (h + h.T), Lp=Lp, e_nuc=mol.energy_nuc())
+
+
 @pytest.mark.parametrize("name,listed", [("Be_q0_s0_augccpcv5z", -14.57301), ("Li_q0_s1_augccpcv5z", -7.432747)])
 def test_the_listed_energies_of_the_core_set(name, listed, tmp_path):
     """Li and Be in aug-cc-pCV5Z, read from Psi4's copy. The smallest overlap is 6e-7 to 1e-6, where pyscf drops a combination of the
@@ -106,7 +119,7 @@ def test_the_listed_energies_of_the_core_set(name, listed, tmp_path):
     mf.eig = levels
     mf.kernel()
     assert mf.converged and abs(mf.e_tot - listed) < 5e-6
-    ints = chem_large.factorised(d)
+    ints = unchecked_reference(d)
     phi = [np.linalg.solve(ints["X"], mf.mo_coeff[k][:, :n]) for k, n in ((0, nu), (1, nd))]
     assert min(chem_large.det_energy(ints, *phi), chem_large.det_energy(ints, *phi[::-1])) == pytest.approx(mf.e_tot, abs=1e-7)
 
@@ -138,7 +151,7 @@ def test_a_large_set(tmp_path):
     ts = [np.eye(4)[3 if k < 2 else 0].reshape(1, 4, 1) for k in range(6)]
     path = write_mps(str(tmp_path / "s.h5"), ts, range(6), "electron", energy=mf.e_tot, orbitals=mf.mo_coeff[:, :6])
     assert MPS.evaluate(d, path, seed=1, n_samples=16, **quiet)["energy_total"] == pytest.approx(mf.e_tot, abs=1e-8)
-    ints = chem_large.factorised(d)
+    ints = unchecked_reference(d)
     phi = np.linalg.solve(ints["X"], mf.mo_coeff[:, :2])
     assert chem_large.det_energy(ints, phi, phi) == pytest.approx(mf.e_tot, abs=1e-7)
     assert mf.e_tot == pytest.approx(-7.98737, abs=2e-4)                   # close to the Hartree-Fock limit of LiH at 3.015 bohr
@@ -189,3 +202,47 @@ def test_one_orbital_has_no_two_electron_move(second):
     system = Hm.build(d)
     sampler = SC.second_sampler(system, d) if second else SC.default_sampler(system, d)
     assert len(sampler.rule.rules) == 2
+
+
+@pytest.mark.parametrize("name", ["Hchain/chain_10_O_R1_ccpvdz", "Hchain/chain_10_O_R1.4_ccpvtz"])
+def test_unstable_full_basis_fails_before_two_electron_work(name, monkeypatch):
+    from pyscf import ao2mo
+    inst = I.load(name)
+    monkeypatch.setattr(ao2mo, "kernel", lambda *a, **k: pytest.fail("built dense integrals"))
+    monkeypatch.setattr(chem_large, "cholesky_ao", lambda *a, **k: pytest.fail("built Cholesky vectors"))
+    with pytest.raises(ValueError, match="unstable Loewdin"):
+        chem_large.preflight(inst)
+    with pytest.raises(ValueError, match="unstable Loewdin"):
+        Hm.build(inst)
+
+
+def test_dense_and_factorised_have_independent_integral_checks():
+    from pyscf import ao2mo
+    inst = BY["Be_q0_s0_sto3g"]
+    dense = chem.integrals(inst)
+    mol, X, h = (dense[key] for key in ("mol", "X", "h"))
+    fac = chem_large.factorised(inst)
+    assert fac["integral_checks"]["cd_rank"] == len(fac["Lp"])
+    assert fac["integral_checks"]["cd_tol"] == fac["cd_tol"]
+    for ints in dense, fac:
+        report = ints["integral_checks"]
+        assert report["overlap_min"] > 0 and report["coefficient_norm"] <= chem.FRAME_NORM
+        assert max(report["max_exchange_error"], report["max_coulomb_error"]) < 1e-7
+    packed = ao2mo.restore(4, dense["eri"], len(h))
+    for value in (-.03, np.nan):
+        bad = packed.copy()
+        bad[0, 0] = value
+        with pytest.raises(ValueError, match="integrals"):
+            chem.integral_checks(mol, X, h, packed=bad)
+    with pytest.raises(ValueError, match="direct AO J/K"):
+        chem.integral_checks(mol, X, h, packed=packed * 1.01)
+    with pytest.raises(ValueError, match="direct AO J/K"):
+        chem.integral_checks(mol, X, h, Lp=fac["Lp"] * 1.01)
+
+
+def test_reduced_frame_remains_available_on_ill_conditioned_basis():
+    inst = I.load("Hchain/chain_10_O_R1_ccpvdz")
+    vals, vecs = np.linalg.eigh(chem.molecule(inst).intor("int1e_ovlp"))
+    reduced = chem.attach_orbitals(inst, vecs[:, -6:] / np.sqrt(vals[-6:]))
+    result = chem.integrals(reduced)
+    assert result["n_orb"] == 6 and result["integral_checks"]["max_coulomb_error"] < 1e-7

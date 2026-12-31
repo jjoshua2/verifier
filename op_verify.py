@@ -135,10 +135,20 @@ def constant_tolerance(inst: dict, a: dict, b: dict) -> float:
 
 
 def combine(inst: dict, a: dict, b: dict) -> dict:
-    """Two measurements of one state -> one entry, against the live target."""
+    """Validate the shape of imported evidence before performing pair arithmetic."""
+    try:
+        if not isinstance(a, dict) or not isinstance(b, dict):
+            raise ValueError("expected two scorecard objects")
+        return _combine(inst, a, b)
+    except (KeyError, IndexError, AttributeError, TypeError, ValueError, ArithmeticError) as exc:
+        return dict(instance_id=inst.get("instance_id"), verifier=VERSION, verified=False,
+                    claim_ready=False, new_record=False, problems=[f"malformed scorecard: {exc}"])
+
+
+def _combine(inst, a, b):
     div = I.per_site_divisor(inst) or 1.0
     out = {"instance_id": inst["instance_id"], "verifier": VERSION,
-           "measurements": [{k: c.get(k) for k in ("seed", "energy_per_site", "sigma_per_site", "status",
+           "measurements": [{k: c.get(k) for k in ("instance_id", "hamiltonian_sha256", "seed", "energy_per_site", "sigma_per_site", "status",
                                                     "qualified", "n_samples", "wall_s", "state_hash", "variant",
                                                     "verifier")}
                             for c in (a, b)]}
@@ -156,9 +166,14 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
         kernel = next((c["heg_kernel"] for c in (a, b) if isinstance(c.get("heg_kernel"), dict)), {})
         out.update(accelerated_pair=False,
                    heg_kernel={k: kernel.get(k) for k in ("name", "form", "sources_sha256", "verifier_commit")})
+    if any("spin_swaps" in c for c in (a, b)):              # not the sampling of upstream, whatever code ran
+        out["protocol"] = [c["spin_swaps"].get("protocol") if isinstance(c.get("spin_swaps"), dict) else None for c in (a, b)]
     out["unreliable_sigma_seeds"] = [c.get("seed") for c in (a, b) if R.unreliable_sigma(c)]
     if any(R.spin_screen(c) for c in (a, b)):
         problems.append("spin screens cannot contribute to a pair")
+        return out
+    if any(c.get("instance_id") != inst["instance_id"] or
+           c.get("hamiltonian_sha256") != R.hamiltonian_digest(inst) for c in (a, b)):
         return out
     if not all(R.valid_estimate(c) for c in (a, b)):
         return out
@@ -539,6 +554,14 @@ def main(argv=None):
             ap.error(str(exc))
         orbitals_sha = hashlib.sha256(pathlib.Path(a.orbitals).read_bytes()).hexdigest()
 
+    if a.cmd == "score" and a.kernel and inst["model"] in I.MOLECULE_MODELS:
+        from qrec_verify import chem_large
+        nc = chem_large.factorised_connections(inst)
+        if nc is not None and nc > chem_large.MAX_CHECK_CONN:
+            ap.error(f"cannot check a submitted --kernel on {nc} connected configurations per sample "
+                     f"(limit {chem_large.MAX_CHECK_CONN}). Omit --kernel for sampled excitations, "
+                     "or supply a state in at most 128 orbitals with --orbitals.")
+
     # (v1.12) What the child that runs the state may read but never change: the score's directory, the instance file
     # and the configurations (the state's own files are added by load_state).
     ro = [str(pathlib.Path(a.instance_file).resolve().parent)]
@@ -550,6 +573,8 @@ def main(argv=None):
 
     def load(i):
         try:
+            from qrec_verify import isolate
+            isolate.SHARED_DERIVATIVES = not getattr(a, "plain", False)
             return EX.load_state(a.state, a.params, i, chunk=a.host_chunk, kernel=a.kernel, read_only=ro)
         except ValueError as exc:
             ap.error(str(exc))
@@ -616,23 +641,30 @@ def main(argv=None):
     if a.cmd == "ed-gate":
         small_inst, system = SC.small_system(a.small)
         st = load(small_inst)
-        model, variables = st.model, st.variables
-        e0 = SC.ground_state_energy(system)
-        sdiv = I.per_site_divisor(small_inst)
+        card = None
         try:
-            e = SC.exact_energy_fullsum(system, model, variables)
-            sig, how = 0.0, "full sum over the sector"
-        except ValueError:
-            kernel = st.kernel
-            card = SC.evaluate(small_inst, model, variables, seed=a.seed, max_hours=a.max_hours, kernel=kernel,
-                               chunk_size=a.chunk_size, min_samples=16384, sigma_target=2e-4, system=system)
-            e, sig, how = card["energy_total"], card["sigma_total"], f"Monte Carlo ({card['status']})"
-        d = e - e0
-        ok = (how.startswith("full sum") or card["qualified"]) and (d >= -3 * sig - 1e-9) and (d <= max(3 * sig, a.rtol * abs(e0)))
+            model, variables = st.model, st.variables
+            e0 = SC.ground_state_energy(system)
+            sdiv = I.per_site_divisor(small_inst)
+            try:
+                e = SC.exact_energy_fullsum(system, model, variables)
+                sig, how = 0.0, "full sum over the sector"
+            except SC.FullSumUnavailable:
+                card = SC.evaluate(small_inst, model, variables, seed=a.seed, max_hours=a.max_hours, kernel=st.kernel,
+                                   chunk_size=a.chunk_size, min_samples=16384, sigma_target=2e-4, system=system)
+                e, sig, how = card["energy_total"], card["sigma_total"], f"Monte Carlo ({card['status']})"
+        finally:
+            st.close()
+        valid = R.finite_number(e) and R.finite_number(sig) and sig >= 0 and R.finite_number(e0)
+        qualified = valid and (card is None or (card.get("qualified") is True and card.get("status") in ("pass", "warn")))
+        d = e - e0 if valid else None
+        agrees = valid and -3 * sig - 1e-9 <= d <= max(3 * sig, a.rtol * abs(e0))
+        ok = qualified and agrees
         r = {"small": a.small, "ed_total": e0, "state_total": e, "sigma_total": sig, "how": how,
-             "delta_total": d, "delta_per_site": d / sdiv, "rel": d / abs(e0) if e0 else None, "rtol": a.rtol, "pass": bool(ok),
-             "framework": st.kind}
-        st.close()
+             "delta_total": d, "delta_per_site": d / sdiv if valid else None, "rel": d / abs(e0) if valid and e0 else None,
+             "rtol": a.rtol, "pass": bool(ok), "qualified": bool(qualified), "energy_agreement": bool(agrees), "framework": st.kind}
+        if card is not None:
+            r["measurement"] = card
         print(SC.to_json(r))
         if a.out:
             pathlib.Path(a.out).write_text(SC.to_json(r))
@@ -750,6 +782,7 @@ def main(argv=None):
                       min_samples=a.min_samples, state_id=str(pathlib.Path(a.params or a.state)), second=a.second,
                       chunk=a.chunk_size or 64,    # (v1.14.2) --chunk-size bounds the local-energy batches here too
                       **({"heg_workers": a.heg_workers or "auto", "kernel": "auto"} if speedups else {}),
+                      **({"spin_swaps": True} if speedups else {}),     # with or without a compiled kernel
                       **({"heg_residuals": True} if a.heg_residuals else {}),
                       **({"crowding": False} if a.no_heg_crowding else {}),
                       **({"refresh_burnin": True} if a.heg_burnin_refresh else {}),

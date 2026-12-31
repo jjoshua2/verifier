@@ -255,6 +255,12 @@ def kinetic_parts_batched(lp: Callable, ncoord: int, method: str = "fwdlap",
         g = gr + 1j * gi
         return -0.5 * (lr + 1j * li + jnp.sum(g * g, -1)), 0.5 * jnp.sum(gr ** 2 + gi ** 2, -1)
 
+    if method == "revrev" and getattr(lp, "laplacian", None) is not None:
+        # The same trace from the state's second export, many directions at a time (isolate.SecondDerivatives)
+        def parts(x):
+            h, g = lp.laplacian(x)
+            return finish(jnp.real(g), jnp.imag(g), jnp.real(h), jnp.imag(h))
+        return parts
     if method == "revrev":
         def parts(x):
             (gr, gi), pull = jax.vjp(grads, x)
@@ -390,6 +396,14 @@ _METHOD_NAMES = {"fwdlap": "forward Laplacian", "hessian": "jax.hessian", "revre
                  "fdpsi": "finite differences of psi"}
 
 
+def kinetic_name(model, method: str) -> str:
+    """What the card calls a kinetic method. An exported state's 'revrev' is another route with isolate.SecondDerivatives"""
+    second = getattr(getattr(model, "fn", None), "second", None)
+    if method == "revrev" and second is not None:
+        return f"forward over reverse, {second.k} directions at a time"
+    return _METHOD_NAMES.get(method, method)
+
+
 def paths_methods(model, method: str) -> tuple[str, str]:
     """(v1.14) The measurement's Laplacian and the one the kinetic_paths gate checks it against: finite differences of
     psi, which use no derivative the state defines (a state can define its own with jax.custom_jvp, and an exported
@@ -422,7 +436,7 @@ def auto_workers(eloc: Callable, chunk: int, ndof: int, rows: int):
 def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int = 64,
                   sigma: float = 0.0, *, unit: float = 1.0, primary: Callable | None = None,
                   recorded: np.ndarray | None = None, capture: dict | None = None,
-                  workers: int | str = 1) -> dict:
+                  workers: int | str = 1, names: tuple | None = None) -> dict:
     """T_lap of methods[0] and methods[1] on the samples x; parts_for(method) is the batched (E_loc, T_lap, T_grad).
     Two rules (v1.14.1): each sample within rtol (relative to max(1, |T_lap|)), and the two means within
     KINETIC_PATHS_MEAN of sigma, the measurement's error bar on the total energy. Finite differences of psi lose
@@ -435,6 +449,7 @@ def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int
     # Reuse only the compiled callable for immutable HEG exports. Keep
     # both full output signatures, even though this check reads only T_lap.
     # Dropping outputs can change rounding in finite differences.
+    names = names or tuple(_METHOD_NAMES[m] for m in methods)
     fa = primary if primary is not None else jax.jit(parts_for(methods[0]))
     fb = jax.jit(parts_for(methods[1]))
     x = np.asarray(x)
@@ -475,7 +490,7 @@ def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int
     limit = KINETIC_PATHS_MEAN * sigma + KINETIC_PATHS_MEAN_FLOOR * max(unit, abs(mb))
     result = {"name": "kinetic_paths", "value": worst, "workers": max(widths), "pass": bool(worst <= tol and gap <= limit),
               "mean_gap": gap, "mean_limit": limit,
-              "detail": f"{_METHOD_NAMES[methods[0]]} vs {_METHOD_NAMES[methods[1]]} on {len(x)} samples: each within "
+              "detail": f"{names[0]} vs {names[1]} on {len(x)} samples: each within "
                         f"rtol {tol:g} (largest {worst:.2e}); mean {ma:.8f} vs {mb:.8f}, gap {gap:.2e} "
                         f"(limit {limit:.2e}: {KINETIC_PATHS_MEAN:g} of the error bar {sigma:.2e})"}
     if recorded is not None:
@@ -495,8 +510,9 @@ def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int
 
 
 def kinetic_paths_gate(model, variables, mol: Molecule, x: np.ndarray, methods: tuple = ("fwdlap", "hessian"),
-                       sigma: float = 0.0, chunk: int = 64) -> dict:
-    return kinetic_paths(lambda m: local_energy_fn(model, variables, mol, m), x, methods, chunk=chunk, sigma=sigma)
+                       sigma: float = 0.0, chunk: int = 64, recorded: np.ndarray | None = None) -> dict:
+    return kinetic_paths(lambda m: local_energy_fn(model, variables, mol, m), x, methods, chunk=chunk, sigma=sigma,
+                         recorded=recorded, names=tuple(kinetic_name(model, m) for m in methods))
 
 
 def kinetic_estimators_gate(t_lap: np.ndarray, t_grad: np.ndarray, one_sided: bool = False) -> dict:
@@ -538,17 +554,19 @@ def _displacement(key, shape, n: int, dim: int, moves: str):
 def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn: int, thin: int, block: int,
             min_samples: int, max_seconds: float, chunk: int = 64, method: str = "fwdlap",
             cfg: dict | None = None, log: Callable = print, moves: str = "all", local_energy: Callable | None = None,
-            start: Callable | None = None, tag: str = "hydrogen", bounded: bool = False,
+            start: Callable | None = None, tag: str = "hydrogen", bounded: bool = True,
             propose: Callable | None = None, checkpoint=None) -> dict:
     """Chains from the verifier's starts; e_loc, t_lap, t_grad, logabs (n_chains, n_steps), the fraction of
     recorded samples that moved per chain and quarter block, the step and the gate samples.
     Another system with an open boundary (v1.15: quantum_dot.py) gives mol (n, dim), its local_energy (as
     local_energy_fn), its start (as start_positions) and the first step (cfg first_step). propose (atoms.py): another
     proposal, (key, x, step) -> (y, log q(x | y) - log q(y | x)), in place of the Gaussian step of `moves`.
+    The legacy bounded argument is accepted for compatibility. Every run now limits energy batches, checks the
+    deadline during burn-in and keeps just the columns used at the end.
     checkpoint (resume.py): saves the run while it goes on, and continues a stopped one with the same numbers."""
     import jax
     import jax.numpy as jnp
-    from .continuum import logpsi_fn, _spread, _compression_columns, _energy_batches
+    from .continuum import logpsi_fn, _compression_columns, _energy_batches
     jax.config.update("jax_enable_x64", True)
     cfg = dict(MOLECULE, **(cfg or {}))
     n, dim = mol.n, mol.dim
@@ -589,13 +607,13 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
 
     def incomplete(stop, stage, rows=0):
         return dict(incomplete=True, stop=stop, failed_stage=stage, n_samples=completed, n_burn=done,
+                    n_chains=n_chains, n_steps=completed // n_chains, thin=thin, block=block, seed=seed,
                     partial_energy_rows=rows, wall_s=time.perf_counter() - t0)
 
     e_b, tl_b, tg_b, l_b, m_b = [], [], [], [], []
-    comp = []
-    if bounded:
-        cols = _compression_columns(n_chains, block, min_samples)
-        positions = np.empty((n_chains, len(cols), n*dim), dtype=x.dtype)
+    # Only these columns enter the final checks. Incomplete runs never enter them.
+    cols = _compression_columns(n_chains, block, min_samples)
+    positions = np.empty((n_chains, len(cols), n * dim), dtype=x.dtype)
     prev = np.asarray(x)
     keep = None
     if checkpoint is not None:
@@ -603,25 +621,26 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
         keep = Walkers(checkpoint, lp, n_chains, block, n_burn, quarters=math.ceil(block / max(block // 4, 1)),
                        energies=lambda y: np.concatenate([np.asarray(eloc(jnp.asarray(y[i:i + chunk]))[0]) for i in range(0, len(y), chunk)]),
                        last=math.ceil(min_samples / (n_chains * block)) - 1,
-                       kept=(lambda b: int(np.searchsorted(cols, b * block))) if bounded else None)
+                       kept=lambda b: int(np.searchsorted(cols, b * block)))
         saved = keep.load(x, la, key)
         if saved is not None:
             (x, la, key), old, arr = saved
             step, done, completed = old["step"], old["done"], old["b"] * n_chains * block
             t0 -= old["wall"]
-            e_b, tl_b, tg_b, l_b, m_b, comp, prev = (arr[k] for k in ("e_b", "tl_b", "tg_b", "l_b", "m_b", "comp", "prev"))
-            if bounded:
-                have = int(np.searchsorted(cols, old["b"] * block))
-                positions[:, :have] = arr["positions"]
+            e_b, tl_b, tg_b, l_b, m_b, prev = (arr[k] for k in ("e_b", "tl_b", "tg_b", "l_b", "m_b", "prev"))
+            have = int(np.searchsorted(cols, old["b"] * block))
+            positions[:, :have] = arr["positions"]
             log(f"[{tag}] continued: {done} of {n_burn} burn-in moves and {completed} samples after {old['wall'] / 3600:.2f} h")
 
     def save():
         if keep is not None:
             keep.save(x, la, key, dict(step=step, done=done, b=len(e_b), wall=time.perf_counter() - t0), dict(
-                e_b=e_b, tl_b=tl_b, tg_b=tg_b, l_b=l_b, m_b=m_b, comp=comp, prev=prev,
-                positions=positions[:, :int(np.searchsorted(cols, len(e_b) * block))] if bounded else None), log, tag)
+                e_b=e_b, tl_b=tl_b, tg_b=tg_b, l_b=l_b, m_b=m_b, comp=[], prev=prev,
+                positions=positions[:, :int(np.searchsorted(cols, len(e_b) * block))]), log, tag)
 
     while done < n_burn:                     # step tuned in the first 80 % of the burn-in, then frozen
+        if done and expired():                 # including time spent saving and resuming
+            return incomplete("time", "burn")
         k = min(100, n_burn - done)
         key, kk = jax.random.split(key)
         x, la, acc = run(kk, x, la, step, k)
@@ -629,72 +648,61 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
         if done < 0.8 * n_burn:
             step = min(step * math.exp(1.5 * (a - cfg["target_acc"])), cfg["max_step"])
         done += k
-        if bounded and expired():
+        if expired():
             return incomplete("time", "burn")
         save()
     if not e_b:
         prev = np.asarray(x)
     log(f"[{tag}] burn-in {n_burn} moves, step {step:.4g} bohr, {time.perf_counter() - t0:.1f} s")
 
-    def eval_e(xs):
-        outs = [jax.tree_util.tree_map(np.asarray, eloc(xs[i:i + chunk])) for i in range(0, len(xs), chunk)]
-        return [np.concatenate([o[k] for o in outs]) for k in range(3)]
-
-    stop = "budget"
-    while sum(b.shape[1] for b in e_b) * n_chains < min_samples:
+    while completed < min_samples:
         xs, ls = [], []
         for _ in range(block):
-            if bounded and expired():
+            if expired():
                 return incomplete("time", "sampling")
             key, kk = jax.random.split(key)
             x, la, _ = run(kk, x, la, step, thin)
             xs.append(np.asarray(x))
             ls.append(np.asarray(la))
         xs = np.stack(xs, 1)
-        seq = np.concatenate([prev[:, None], xs], 1)
-        moved = np.any(seq[:, 1:] != seq[:, :-1], axis=-1)
+        moved = np.empty((n_chains, block), dtype=bool)
+        moved[:, 0] = np.any(xs[:, 0] != prev, axis=-1)
+        moved[:, 1:] = np.any(xs[:, 1:] != xs[:, :-1], axis=-1)
         q = max(block // 4, 1)
         m_b.extend(moved[:, i:i + q].mean(1) for i in range(0, block, q))
         prev = xs[:, -1].copy()
-        if bounded:
-            if not np.isfinite(xs).all() or not np.isfinite(ls).all():
-                return incomplete("nonfinite_sample", "sampling")
-            first = completed // n_chains
-            lo, hi = np.searchsorted(cols, [first, first + block])
-            for dest in range(lo, hi):
-                positions[:, dest] = xs[:, cols[dest] - first]
-            energies, reason, rows = _energy_batches(xs.reshape(-1, n * dim), eloc, chunk, 1, expired)
-            if reason:
-                return incomplete(reason, "local_energy", rows)
-            e, tl, tg = energies
-        else:
-            comp.append(xs[:, ::q])
-            e, tl, tg = eval_e(xs.reshape(-1, n * dim))
+        if not np.isfinite(xs).all() or not np.isfinite(ls).all():
+            return incomplete("nonfinite_sample", "sampling")
+        first = completed // n_chains
+        lo, hi = np.searchsorted(cols, [first, first + block])
+        for dest in range(lo, hi):
+            positions[:, dest] = xs[:, cols[dest] - first]
+        energies, reason, rows = _energy_batches(xs.reshape(-1, n * dim), eloc, chunk, 1, expired)
+        if reason:
+            return incomplete(reason, "local_energy", rows)
+        e, tl, tg = energies
         e_b.append(e.reshape(n_chains, block))
         tl_b.append(tl.reshape(n_chains, block))
         tg_b.append(tg.reshape(n_chains, block))
         l_b.append(np.stack(ls, 1))
-        if not np.all(np.isfinite(e_b[-1])):
-            stop = "non_finite_local_energy"
-            break
-        from . import progress
-        progress.report(sum(b.shape[1] for b in e_b) * n_chains, min_samples, time.perf_counter() - t0)
         completed += n_chains * block
+        from . import progress
+        progress.report(completed, min_samples, time.perf_counter() - t0)
         if expired():
-            if bounded:
-                return incomplete("time", "block")
-            stop = "time"
-            break
+            return incomplete("time", "block")
         if completed < min_samples:
             save()
     e = np.concatenate(e_b, 1)
     tl = np.concatenate(tl_b, 1)
-    return {"e_loc": np.real(e), "t_lap": tl, "t_grad": np.concatenate(tg_b, 1),
-            "logabs": np.concatenate(l_b, 1), "acc": np.stack(m_b, 1),
-            "imag_max": float(np.max(np.abs(np.imag(e)))), "wall_s": time.perf_counter() - t0, "step": step,
-            "stop": stop, "seed": seed, "n_burn": n_burn, "thin": thin, "block": block,
-            "gate_samples": prev[: min(16, n_chains)], "compression_samples": positions if bounded else _spread(comp),
-            **({"compression_t_lap": tl[:, cols, None]} if bounded else {}), "logpsi": lp,
+    tg, logs, acc = np.concatenate(tg_b, 1), np.concatenate(l_b, 1), np.stack(m_b, 1)
+    wall = time.perf_counter() - t0
+    if wall > max_seconds:
+        return incomplete("time", "block")
+    return {"e_loc": np.real(e), "e_loc_imag": np.imag(e), "t_lap": tl, "t_grad": tg, "logabs": logs, "acc": acc,
+            "imag_max": float(np.max(np.abs(np.imag(e)))), "wall_s": wall, "step": step,
+            "stop": "budget", "seed": seed, "n_burn": done, "thin": thin, "block": block,
+            "gate_samples": prev[: min(16, n_chains)], "compression_samples": positions,
+            "compression_t_lap": tl[:, cols, None], "logpsi": lp,
             "device": str(jax.devices()[0]), "jax": jax.__version__}
 
 
@@ -721,6 +729,12 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     ser = collect(model, variables, mol, seed=seed, n_chains=cfg["n_chains"], n_burn=cfg["n_burn"],
                   thin=cfg["thin"], block=cfg["block"], min_samples=budget, max_seconds=max_hours * 3600,
                   method=method, cfg=cfg, log=log, moves=moves, chunk=chunk, checkpoint=checkpoint)
+    if ser.get("incomplete"):
+        return dict(ser, instance_id=inst["instance_id"], state_hash=Me.state_hash(variables),
+                    variant="second" if second else "first", moves=moves, budget_samples=budget,
+                    gates=[dict(name=ser["stop"], status="fail", detail=ser["failed_stage"])],
+                    energy_total=None, energy_per_site=None, sigma_total=None, sigma_per_site=None,
+                    __METRIC__=None, qualified=False, status="fail")
     gx = ser["gate_samples"]
     from .continuum import compression_gate, continuity_gates, spread_pick
     reach = float(np.max(np.linalg.norm(mol.atoms - mol.atoms.mean(axis=0), axis=1)))
@@ -731,18 +745,19 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     card = Me.scorecard(inst, ser, state_id=state_id or Me.state_hash(variables), sampler_desc=desc)
     gates = ([coulomb_gate(mol, gx),
               kinetic_paths_gate(model, variables, mol, spread_pick(ser["compression_samples"], KINETIC_PATHS_SAMPLES),
-                                 paths_methods(model, method), sigma=card["sigma_total"], chunk=min(chunk, 64)),
+                                 paths_methods(model, method), sigma=card["sigma_total"], chunk=min(chunk, 64),
+                                 recorded=spread_pick(ser["compression_t_lap"], KINETIC_PATHS_SAMPLES)[:, 0]),
               kinetic_estimators_gate(ser["t_lap"], ser["t_grad"]),
               *continuity_gates(ser["logpsi"], gx, mol.n, 3, through, length=1.0, seed=seed,
                                 what=" through the molecule"),
               compression_gate(ser["logpsi"], ser["compression_samples"], mol.n, 3, centre=mol.atoms.mean(axis=0),
-                               seed=seed, what=" (towards the centre of the nuclei)")]
+                               seed=seed, anchors=mol.atoms, n_up=mol.n_up, what=" (towards the centre of the nuclei)")]
              + state_gates(ser["logpsi"], mol, gx, seed=seed))
     card["state_hash"] = Me.state_hash(variables)
     card["physics_gates"] = gates
     card["stop"] = ser["stop"]
     card["step_bohr"] = ser["step"]
-    card["local_energy"] = f"verifier Coulomb pair sums + kinetic by {method} ({_METHOD_NAMES.get(method, method)})"
+    card["local_energy"] = f"verifier Coulomb pair sums + kinetic by {method} ({kinetic_name(model, method)})"
     card["variant"] = "second" if second else "first"
     card["moves"] = moves
     card["budget_samples"] = budget

@@ -228,7 +228,8 @@ def no_double_constraint(n: int):
             self.n_sites = n_sites
 
         def __call__(self, x):
-            return jnp.all(x[..., :self.n_sites] + x[..., self.n_sites:2 * self.n_sites] <= 1, axis=-1)
+            down, up = x[..., :self.n_sites], x[..., self.n_sites:2 * self.n_sites]
+            return ~jnp.any(jnp.logical_and(down, up), axis=-1)
 
         def __hash__(self):
             return hash(("NoDoubleOccupancy", self.n_sites))

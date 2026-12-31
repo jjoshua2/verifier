@@ -343,7 +343,8 @@ def test_only_an_exact_state_in_space_is_free_of_its_error_bar():
     space = R.I.load("Atom/Li_q0_s1_none_ecepp")
 
     def differs(inst, gap, spread=1e-9, energy=-0.2, sigma=1e-12):
-        a, b = (dict(seed=i, variant=v, state_hash="fixture", status="pass", qualified=True, energy_per_site=energy + i * gap,
+        a, b = (dict(instance_id=inst["instance_id"], hamiltonian_sha256=R.hamiltonian_digest(inst),
+                     seed=i, variant=v, state_hash="fixture", status="pass", qualified=True, energy_per_site=energy + i * gap,
                      energy_total=energy + i * gap, sigma_per_site=sigma, sigma_total=sigma, variance_total=spread ** 2)
                 for i, v in enumerate(("first", "second")))
         r = OV.combine(inst, a, b)

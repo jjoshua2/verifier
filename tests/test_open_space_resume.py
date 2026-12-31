@@ -202,11 +202,11 @@ def test_saved_arrays_that_do_not_fit_are_refused(tmp_path, monkeypatch, name, c
 
 
 def test_the_slices_of_hydrogen_are_checked(tmp_path, monkeypatch):
-    """Hydrogen keeps slices of every block in place of single configurations: another number of them, or a missing block, is refused."""
-    for change in (lambda a: [b[:, :1] for b in a], lambda a: a[:-1], lambda a: [b[:, :, :-1] for b in a]):
+    """Hydrogen stores only the required spread columns. Reject wrong chains, columns or coordinates."""
+    for change in (lambda a: a[:, :1], lambda a: a[:-1], lambda a: a[:, :, :-1]):
         path, real = tmp_path / "s.json", Checkpoint.save
         with monkeypatch.context() as m, pytest.raises(Stop):
-            m.setattr(Checkpoint, "save", lambda self, vs, s, arrays, r: real(self, vs, s, dict(arrays, comp=change(arrays["comp"])), r))
+            m.setattr(Checkpoint, "save", lambda self, vs, s, arrays, r: real(self, vs, s, dict(arrays, positions=change(arrays["positions"])), r))
             once(tmp_path, monkeypatch, "hydrogen", False, stopping(path, 8))
         with pytest.raises(CannotContinue):
             once(tmp_path, monkeypatch, "hydrogen", False, stopping(path, 0))

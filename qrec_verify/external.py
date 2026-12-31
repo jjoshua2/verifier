@@ -374,7 +374,7 @@ def _load_det(path: str, inst: dict) -> LoadedState:
     kern = chem_large.det_local_energy_fn(ints, st["phi_dn"], st["phi_up"], nd, nu)
     model = chem_large.det_model(st["phi_dn"], st["phi_up"])
     variables = {"params": {}, STATE_COLLECTION: {"sha256": files_sha256([path])}}
-    return LoadedState("det", model, variables, files=[path], kernel=lambda variables, x: kern(x))
+    return LoadedState("det", model, variables, files=[path], kernel=chem_large.DeterminantKernel(kern))
 
 
 def _file_and_name(rest: str) -> tuple[str, str]:
