@@ -250,6 +250,8 @@ class Wrong:
             e = e + 1e-4
         if self.fault == "t_grad":
             g = g * (1 + 1e-4)
+        if self.fault == "scored":
+            la = la + np.where(np.arange(len(la)) % 50 == 7, 1e-5, 0)
         return e, t, g, la
 
 
@@ -713,3 +715,60 @@ def test_one_bad_row_of_a_few_is_judged_by_a_hundred(small):
         c = HK.Check(Rows(k, bad), f, parts)
         assert c.energies_of(x, 8, 16) == c.report()["pass"] == good
         assert c.rows["t_lap"] == (100 if bad else 8) and c.spared == ({"t_lap": 1} if bad == (3,) else {})
+
+
+@needs_kernel
+def test_the_code_of_the_energies_is_compared_on_every_sample(small):
+    """Its own log|psi| off by 1e-5 on one sample in fifty: only the comparison on all scored samples can see that."""
+    inst, st = small[:2]
+    cell = C.cell_from_instance(inst)
+    r = C.collect(st.model, st.variables, cell, seed=1, n_chains=128, n_burn=60, thin=5, block=8, min_samples=1024, chunk=64,
+                  max_seconds=600, method="revrev", kernel=Wrong(HK.select(inst, st.variables), "scored"), log=lambda *_: None)
+    assert r["incomplete"] and r["stop"] == "kernel_mismatch" and "scored_log_abs" in r["kernel_check"]["problem"]
+
+
+@needs_kernel
+def test_potential_energies_are_compared_at_the_end(small, monkeypatch):
+    inst, st = small[:2]
+    good = C.evaluate(inst, st.model, st.variables, seed=1, kernel=HK.select(inst, st.variables), log=lambda *_: None, **SHORT)
+    rows = good["heg_kernel"]["check"]["rows"]
+    assert good["heg_kernel"]["check"]["pass"] and rows["recorded_potential"] == 256 and rows["scored_log_abs"] == good["n_samples"]
+    late = Wrong(HK.select(inst, st.variables), "")
+    late.energy = lambda x: (lambda e, t, g, la: (e + 1e-4 * (len(x) > 100), t, g, la))(*late.k.energy(x))
+    bad = C.evaluate(inst, st.model, st.variables, seed=1, kernel=late, log=lambda *_: None, **SHORT)
+    gate = next(g for g in bad["physics_gates"] if g["name"] == "heg_kernel")
+    assert not gate["pass"] and "recorded_potential" in gate["detail"] and not bad["qualified"]
+
+
+@needs_kernel
+def test_builds_of_one_source_with_other_flags_are_kept_apart():
+    source = HK.rounds3d.Rounds3D.sources[1:2]
+    a, b, c = (HK.build(source, flags=f) for f in (HK.rounds3d.ENGINE, (*HK.rounds3d.ENGINE, "-DOTHER"), HK.rounds3d.ENGINE))
+    assert a is c and a is not b
+
+
+def test_numbers_of_an_unforeseen_form_leave_the_ordinary_code():
+    inst = instance("HEG3D", 9, 9, 10)
+    good = rounds3d(9, 9, ("spin", "law"))
+    assert HK.rounds3d.refuse(inst, good) is None
+    for change in (dict(u0=np.zeros(9)), dict(top=np.zeros((0, 2))), dict(c=np.array(1.0)), dict(b=np.zeros((2, 2))), dict(reach=np.zeros(3)),
+                   dict(first=np.zeros(2)), dict(wave=np.zeros(3)), dict(wave=good["wave"] * 1e200), dict(wave=good["wave"] * 1000),
+                   dict(cq=np.zeros((3, 4, 1)) + 1), dict(t=np.zeros(0)), dict(u1=np.zeros((2, 0)))):
+        kernel, why = HK.automatic(inst, dict(good, **change))
+        assert kernel is None and why, change.keys()
+
+
+@needs_kernel
+def test_an_open_shell_the_state_fills_in_another_way(tmp_path):
+    """The law of lifts depends on which waves of an open shell are empty. The state chooses them itself, whatever its orbitals
+    are. The kernel takes the orbitals, so here the two differ, and the comparison at the start has to stop it."""
+    import jax
+    FORMS["rounds3d-open-shell"] = ("HEG3D", 9, 5, lambda u, d: rounds3d(u, d, ("law",)))
+    try:
+        inst, st = state("rounds3d-open-shell", tmp_path)
+    finally:
+        del FORMS["rounds3d-open-shell"]
+    k = HK.select(inst, st.variables)
+    x = (np.random.default_rng(3).uniform(size=(16, 14, 3)) @ k.cell.A).reshape(16, -1)
+    f = jax.jit(C.logpsi_fn(st.model, st.variables))
+    assert not HK.Check(k, f, None).amplitudes(x)

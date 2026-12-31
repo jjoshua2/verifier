@@ -167,7 +167,7 @@ def test_one_spin_has_nothing_to_settle():
     assert c["heg_spin_order"]["verdict"] == HS.ONE_SPIN and c["physics_gates"][-1]["status"] == "pass"
 
 
-@pytest.mark.parametrize("verdict", [HS.SETTLED, HS.BORDERLINE, HS.UNDECIDED, HS.NOT_RUN])
+@pytest.mark.parametrize("verdict", [HS.SETTLED, HS.BORDERLINE, HS.UNDECIDED])
 def test_pair_audit(verdict):
     inst, cards = accelerated_cards()
     for c in cards:
@@ -177,7 +177,38 @@ def test_pair_audit(verdict):
         c["physics_gates"] += [HC.gate(c["heg_crowding"]), HS.gate(c["heg_spin_order"])]
     a, b = cards
     assert combine(inst, a, b)["accelerated_pair"], combine(inst, a, b)["problems"]
-    for wrong in (HS.UNSETTLED, HS.ONE_SPIN, None):
+    for wrong in (HS.UNSETTLED, HS.ONE_SPIN, HS.NOT_RUN, None):
         assert R.audit_card(inst, dict(b, heg_spin_order=dict(verdict=wrong)), "B", kernels=True)
     assert R.audit_card(inst, {k: v for k, v in b.items() if k != "heg_spin_order"}, "B", kernels=True)
     assert R.audit_card(inst, dict(b, physics_gates=b["physics_gates"][:-1]), "B", kernels=True)
+
+
+def test_the_same_change_in_every_chain_is_no_silence():
+    before = np.random.default_rng(1).normal(size=(128, 3))
+    for shift, verdict in ((0.0, HS.SETTLED), (2.0, HS.UNSETTLED), (-1.0, HS.UNSETTLED)):
+        after = np.round(before * [0, 1, 1]) + [shift, 0, 0]
+        r = HS.judge(np.round(before * [0, 1, 1]), after, exchanged=100, needed=4)
+        assert r["verdict"] == verdict and np.sign(r["neighbours"]["t"]) == np.sign(shift) and np.isfinite(r["worst_t"])
+    with pytest.raises(ValueError, match="not finite"):
+        HS.judge(before, before * [1, np.nan, 1], exchanged=100, needed=4)
+
+
+def test_no_step_depends_on_the_chain_it_moves():
+    state = Sites(0.15)
+    x = state.settled(3, chains=8)[:, 0]
+    a = HS.Copies(state.cell, state, x, 4).step
+    y = x.copy()
+    y[1] = state.settled(9, chains=8)[1, 0]
+    b = HS.Copies(state.cell, state, y, 4).step
+    assert a.shape == (8, 1) and np.array_equal(a[:4], b[:4]) and not np.array_equal(a[4:], b[4:])
+
+
+def test_a_check_that_did_not_run_fails_the_score(monkeypatch):
+    inst = instance("HEG2D", 5, 5, 5)
+
+    def broken(*a, **k):
+        raise RuntimeError("no memory")
+    monkeypatch.setattr(HS, "compare", broken)
+    card = CT.evaluate(inst, CT.slater_model(CT.cell_from_instance(inst)), {}, **SHORT)
+    assert card["heg_spin_order"]["verdict"] == HS.NOT_RUN and "no memory" in card["heg_spin_order"]["reason"]
+    assert card["status"] == "fail" and not card["qualified"] and run_pair.failed_checks(card) == ["spin_order"]

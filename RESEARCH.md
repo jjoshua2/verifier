@@ -146,10 +146,12 @@ the kernel with it:
   and both kinetic energies of two configurations. If they differ the ordinary code
   runs instead;
 - in every block: log|psi| and the phase of the samples of the repeat check, and in the
-  first block the energies of eight samples. If they differ, the samples are dropped and
+  first block the energies of eight samples. Also log|psi| of every scored sample from the code of the energies, against
+  the code of the moves. If they differ, the samples are dropped and
   the run starts again with the ordinary code and the same seed, in the time that is left;
 - at the end: the recorded kinetic energies of the 256 `kinetic_paths` samples against
-  automatic differentiation of the state. A difference here fails the gate `heg_kernel`.
+  automatic differentiation of the state, and their potential energies against the verifier's own Ewald sum. A
+  difference here fails the gate `heg_kernel`.
 
 Limits are 1e-7 on log|psi| and phase, and 1e-7 + r |E| hartree on energies.
 The relative tolerance r is 1e-6 on crowded starts and 1e-7 thereafter. Near determinant
@@ -236,7 +238,8 @@ of the run's moves. Read `heg_spin_order` in the scorecard and `spin_order` in t
 - **not settled**: the score is not qualified and the pair fails. Don't change the seed to get a pass. Warm up with
   exchanges in your own sampler, see how far the energy moves, and tell us if the state needs a longer warm-up here.
   With a compiled kernel the card also estimates the shift (`energy_change_per_electron`).
-- **borderline**, **not decided** (too few exchanges accepted) or **not run**: a warning. Say so with the result.
+- **borderline** or **not decided** (too few exchanges accepted): a warning. Say so with the result.
+- **not run**: the check itself failed, and with it the score. Send us the card.
 
 Energies, error bars and random streams are the same with and without it. `--plain` doesn't skip it, because it is a
 gate and not a shortcut. [DESIGN.md](DESIGN.md) has the rules, limits and tests.

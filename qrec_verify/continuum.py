@@ -779,8 +779,12 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
             real = jnp.zeros(1, bool).mean().dtype.type         # a.mean(0) above as XLA compiles it, to the last bit:
             return x, la, total.astype(real) * real(1 / k)      # the step size follows from it
 
+        scored = []
+
         def energy_chunks(x):
-            return kernel.energy(x)[:3]
+            *parts, own = kernel.energy(x)
+            scored.append(np.asarray(own))
+            return tuple(parts)
     elif heg_workers == "auto":
         from .molecule import auto_workers
         energy_chunks, heg_workers = auto_workers(eloc, chunk, n * dim, min(n_chains * block, min_samples))
@@ -869,6 +873,11 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         if reason:
             return incomplete(reason, "local_energy", rows)
         e, tl, tg = energies
+        if check is not None:                                       # the code of the energies against that of the moves
+            own, scored[:] = np.concatenate(scored), []
+            if not check.scored(own, ls.reshape(-1)):
+                log(f"[heg] kernel {kernel.name}: {check.problem}")
+                return incomplete("kernel_mismatch", "sampling", rows)
         e_blocks.append(e.reshape(n_chains, block))
         if band_probe is not None:
             band_probe.add(xs, e_blocks[-1])
@@ -1044,7 +1053,11 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         # kinetic_paths took both kinetic energies of these samples again from the packaged state
         check = ser["kernel_check"]
         ad = captured.get("fresh" if methods[0] != "fdpsi" else "independent")
-        same = ad is not None and check.recorded(spread_pick(ser["compression_t_lap"], KINETIC_PATHS_SAMPLES)[:, 0], ad)
+        picked = {k: spread_pick(ser[f"compression_{k}"], KINETIC_PATHS_SAMPLES) for k in ("samples", "t_lap", "e")}
+        same = ad is not None and check.recorded(picked["t_lap"][:, 0], ad)
+        import jax
+        pe = np.asarray(jax.vmap(ser["ewald"].energy_fn(cell.n))(picked["samples"]))
+        same &= check.potential((picked["e"] - np.real(picked["t_lap"]))[:, 0], pe)
         report = check.report()
         gates.append({"name": "heg_kernel", "value": max(report["worst"].values()), "pass": bool(same and report["pass"]),
                       "detail": report["problem"] or f"{kernel.name} equals the packaged state on " + ", ".join(

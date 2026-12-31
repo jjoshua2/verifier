@@ -553,7 +553,7 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
         verdict = result.get("verdict") if isinstance(result, dict) else None
         polarized = 0 in (inst["params"].get("N_up"), inst["params"].get("N_dn"))
         require(inst["model"] in I.HEG_MODELS and meta["heg_spin_order"] is True
-                and verdict in ((HS.ONE_SPIN,) if polarized else (HS.SETTLED, HS.BORDERLINE, HS.UNDECIDED, HS.NOT_RUN))
+                and verdict in ((HS.ONE_SPIN,) if polarized else (HS.SETTLED, HS.BORDERLINE, HS.UNDECIDED))
                 and len(reports) == 1 and reports[0].get("verdict") == verdict and reports[0].get("pass") is True
                 and reports[0].get("status") == ("pass" if verdict in (HS.SETTLED, HS.ONE_SPIN) else "warn"),
                 "missing or inconsistent spin-order evidence")

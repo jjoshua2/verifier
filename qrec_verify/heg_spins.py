@@ -22,6 +22,7 @@ Verdicts
   not settled    above 5, by chance less than once in 50,000 runs. The score fails
   not decided    too few exchanges were accepted to say anything. A warning
   one spin       nothing to test
+  not run        an error in the check. The score fails
 
 The check finds samples that have not settled. It cannot show a spin order that neither the chains nor the exchanges reach.
 It uses random numbers of its own after the measurement, so the energy, its error and all other gates stay the same.
@@ -41,6 +42,7 @@ REACH = 2.0                     # of the neighbours, in units of rs
 TRIES, FEWEST = 4, 400          # exchanges tried per electron and chain, at least
 PARTS = 3                       # as many again, up to this many times in all, while the result is open
 WARN, FAIL = 3.3, 5.0           # standard errors
+CERTAIN = 1e6                   # reported where there is no scatter
 RECORDED, LOOKS = 8, 4          # samples of each chain from the run; looks at each copy in the later half of its way
 NAMES = ("neighbours", "long_waves", "log_psi")
 
@@ -101,13 +103,18 @@ class Copies:
         return self._take(x, la, ((f - np.floor(f)) @ c.A).reshape(x.shape))
 
     def _tune(self, rounds=40):
-        """A step for moves of all electrons, found on other copies that are thrown away: tuning on the chains themselves
-        would leave |psi|^2"""
-        x, la, step = self.x, self.la, 0.3 * CT.spacing(self.cell) / self.cell.n ** 0.5
-        for i in range(rounds):
-            x, la, a = self._move(x, la, step)
-            step *= float(np.exp(1.5 * (a - 0.5)))
-        return step
+        """The steps of the moves of all electrons, one for each half of the chains, found on copies of the other half that are
+        thrown away. A step that depends on a chain's own start, even through such a pilot, would not leave |psi|^2 as it is.
+        The chains are independent, so one from the other half does."""
+        half = len(self.x) // 2
+        steps = np.empty((len(self.x), 1))
+        for mine, others in ((slice(None, half), slice(half, None)), (slice(half, None), slice(None, half))):
+            x, la, step = self.x[others], self.la[others], 0.3 * CT.spacing(self.cell) / self.cell.n ** 0.5
+            for _ in range(rounds):
+                x, la, a = self._move(x, la, step)
+                step *= float(np.exp(1.5 * (a - 0.5)))
+            steps[mine] = step
+        return steps
 
     def go(self, cycles):
         c = self.cell
@@ -126,8 +133,11 @@ def judge(before, after, exchanged, needed):
     out, worst = {}, 0.0
     for name, a, b in zip(NAMES, np.asarray(before).T, np.asarray(after).T):
         d = b - a
+        if not np.isfinite(d).all():
+            raise ValueError(f"{name}: not finite")
         se = float(d.std(ddof=1) / len(d) ** 0.5)
-        t = float(d.mean() / se) if se > 0 else 0.0
+        # The same change in every chain is the clearest one, not the absence of one.
+        t = float(np.clip(d.mean() / se, -CERTAIN, CERTAIN)) if se > 0 else float(np.sign(d.mean()) * CERTAIN)
         out[name] = dict(recorded=float(a.mean()), after=float(b.mean()), standard_error=se, t=t)
         worst = max(worst, abs(t))
     out["worst_t"] = worst
@@ -179,7 +189,7 @@ def compare(cell, logabs, recorded, *, seed, log=print, recorded_logabs=None, en
         d = (np.asarray(energy(copies.x)) - np.asarray(energies)) / cell.n
         r["energy_change_per_electron"] = dict(mean=float(d.mean()), standard_error=float(d.std(ddof=1) / len(d) ** 0.5), hartree=True)
     r = dict(diagnostic="spin order", seed=int(seed), chains=chains, tried=copies.tried, exchanged=float(copies.exchanged),
-             needed=needed, step_bohr=copies.step, **r, wall_s=time.perf_counter() - t0)
+             needed=needed, step_bohr=[float(copies.step[0, 0]), float(copies.step[-1, 0])], **r, wall_s=time.perf_counter() - t0)
     r["detail"] = detail(r)
     log(f"[heg] spin order: {r['verdict'].upper()}. {r['detail']} ({r['wall_s']:.0f} s)")
     return r
@@ -208,6 +218,7 @@ def after_score(cell, ser, *, seed, log=print, fast=None, energy=None):
 
 
 def gate(r):
-    """The entry of the scorecard's physics gates. Only a clear finding fails."""
-    status = {SETTLED: "pass", ONE_SPIN: "pass", UNSETTLED: "fail"}.get(r["verdict"], "warn")
+    """The entry of the scorecard's physics gates. A clear finding fails, and so does a check that didn't run: nothing else in
+    a score looks at the spins. An open result is a warning."""
+    status = {SETTLED: "pass", ONE_SPIN: "pass", UNSETTLED: "fail", NOT_RUN: "fail"}.get(r["verdict"], "warn")
     return dict(name="spin_order", status=status, verdict=r["verdict"], detail=r["detail"], **{"pass": status != "fail"})

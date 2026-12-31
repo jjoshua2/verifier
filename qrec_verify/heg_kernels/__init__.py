@@ -82,7 +82,8 @@ def available() -> str | None:
 def build(sources, link=(), flags=FLAGS):
     """Compile into a private temporary directory and load it. The first of the sources is compiled, the rest are headers."""
     sources = [HERE / s for s in sources]
-    if sources[0] not in _built:
+    key = (*sources, tuple(link), tuple(flags))
+    if key not in _built:
         why = available()
         if why:
             raise Unsupported(why)
@@ -93,8 +94,8 @@ def build(sources, link=(), flags=FLAGS):
                                capture_output=True, text=True)
             if r.returncode:
                 raise RuntimeError("the kernel did not compile: " + r.stderr[-2000:])
-            _built[sources[0]] = ctypes.CDLL(out)
-    return _built[sources[0]]
+            _built[key] = ctypes.CDLL(out)
+    return _built[key]
 
 
 def digest(sources) -> str:
@@ -150,7 +151,10 @@ def select(inst: dict, variables) -> Kernel:
     from . import capped3d, pair2d, rounds3d
     p, why = numbers(variables), []
     for module in (capped3d, pair2d, rounds3d):
-        reason = module.refuse(inst, p)
+        try:
+            reason = module.refuse(inst, p)
+        except (ArithmeticError, IndexError, KeyError, TypeError, ValueError) as exc:     # numbers of a form not foreseen
+            reason = f"{type(exc).__name__}: {str(exc)[:200]}"
         if reason is None:
             return module.make(inst, p)
         why.append(f"{module.NAME}: {reason}")
@@ -171,6 +175,8 @@ def automatic(inst: dict, variables, refresh_burnin=False):
         return select(inst, variables), None
     except (Unsupported, RuntimeError, OSError) as exc:        # OSError: a compiled file that does not load here
         return None, str(exc)
+    except (ArithmeticError, IndexError, KeyError, MemoryError, TypeError, ValueError) as exc:
+        return None, f"the kernel could not be set up: {type(exc).__name__}: {str(exc)[:200]}"
 
 
 def _selected_normal(key, i, n, dim):
@@ -315,6 +321,15 @@ class Check:
         r = np.asarray(reference)
         return self._note("recorded_t_lap", np.asarray(t_lap) - r, TOL["atol"] + TOL["rtol"] * np.abs(r),
                           LOOSE * np.maximum(1, np.abs(r)))
+
+    def scored(self, la, sampled):
+        """log|psi| from the code of the energies, on the samples it scored, against the sampler's"""
+        return self._note("scored_log_abs", np.asarray(la) - np.asarray(sampled), TOL["logpsi"], LOOSE)
+
+    def potential(self, recorded, reference):
+        """Potential energies that entered the average against the verifier's own Ewald sum"""
+        r = np.asarray(reference)
+        return self._note("recorded_potential", np.asarray(recorded) - r, TOL["atol"] + TOL["rtol"] * np.abs(r))
 
     def report(self):
         return dict(worst=self.worst, rows=self.rows, spared=self.spared, tolerances=TOL, loose=LOOSE, start_rtol=START_RTOL,
