@@ -159,3 +159,8 @@ def test_leaving_the_core_polarization_out_is_seen():
     pytest.importorskip("pyscf")
     (*_, a, _), (*_, b, _) = (A.uhf_model(BY[f"Be_q0_s0_none_{v}"], "cc-pvdz") for v in ("ecepp", "eceppnocpp"))
     assert -8e-3 < a - b < -3e-3
+
+
+def test_the_note_on_listed_energies():
+    assert "core polarization" in A.info(BY["Be_q0_s0_none_ecepp"])["note"]
+    assert not any("note" in A.info(BY[k]) for k in ("Li_q0_s1_none_ecepp", "Be_q0_s0_none_eceppnocpp"))
