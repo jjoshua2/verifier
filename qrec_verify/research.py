@@ -468,6 +468,8 @@ def gate_evidence(inst, c):
             floor = burn_floor(inst, c.get("variant"))
             if type(c.get("n_burn")) is not int or c["n_burn"] < CT.burn_moves(cell, step, floor, paths):
                 return "short adaptive HEG burn-in"
+            if gas:
+                return gas_protocol_problem(cell, c, floor)
         return None
     if (c.get("sigma_target_per_site") is not None or c.get("stop") == "target") and "precision" not in names:
         return "missing precision check"
@@ -662,12 +664,55 @@ def valid_stops(inst, card):
         burn, blocks = row.get("burn"), row.get("blocks")
         # an electron-gas score is also saved after its last block, before the closing checks
         if (type(burn) is not int or type(blocks) is not int or not 0 < burn <= total
+                or (gas and burn % CT.BURN_BLOCK)
                 or blocks < 0 or blocks * block > steps or (not gas and blocks * block == steps)
                 or (blocks and burn != total)
                 or (burn, blocks) < prev):
             return False
         prev = (burn, blocks)
     return True
+
+
+def gas_protocol_problem(cell, c, floor):
+    """Match a completed gas card to the same work and stopping rules as the live collector."""
+    cfg, batch = CT.HEG, CT.BURN_BLOCK
+    burn, step = c["n_burn"], c["step_bohr"]
+    if (type(c.get("minimum_burn")) is not int or c["minimum_burn"] != floor
+            or burn % batch or burn > ((10 * floor + batch - 1) // batch) * batch
+            or c.get("burn_cap_reached") is not (burn >= 10 * floor)
+            or step > CT.step_limit(cell) * (1 + 1e-12)):
+        return "inconsistent gas burn-in or step limit"
+    chains, steps, requested = c.get("n_chains"), c.get("n_steps"), c.get("budget_samples")
+    if (any(type(v) is not int or v < 1 for v in (chains, steps, requested))
+            or c.get("stop") != "budget" or steps % cfg["block"]
+            or not (steps - cfg["block"]) * chains < requested <= steps * chains
+            or type(c.get("thin")) is not int or c["thin"] != max(cfg["thin"], cell.n)):
+        return "invalid gas sample spacing, block count or stop"
+    meta = c.get("research")
+    refresh = meta.get("refresh") if isinstance(meta, dict) else None
+    if type(refresh) is not bool or refresh != ("burnin_refresh" in c):
+        return "gas burn-in refresh differs from the plan"
+    if refresh:
+        record = c["burnin_refresh"]
+        if (not isinstance(record, dict) or type(record.get("attempted")) is not int
+                or record["attempted"] != chains * (burn // batch - 1)
+                or type(record.get("accepted")) is not int or not 0 <= record["accepted"] <= record["attempted"]):
+            return "inconsistent gas burn-in refresh counts"
+    kernel, swaps = c.get("heg_kernel"), c.get("spin_swaps")
+    desc = CT.sampler_description(c["moves"], chains, c["thin"], cfg["target_acc"], refresh,
+                                  kernel.get("name") if isinstance(kernel, dict) else None,
+                                  swaps.get("per_sample") if isinstance(swaps, dict) else None)
+    if c.get("sampler") != desc:
+        return "gas sampler description differs from the recorded protocol"
+    repeat = c.get("repeat_check")
+    gates = [g for g in c["physics_gates"] if g["name"] == "repeat"]
+    if (not isinstance(repeat, dict) or repeat.get("pass") is not True
+            or type(repeat.get("n")) is not int or repeat["n"] != SC.repeat_rows(steps // cfg["block"])
+            or repeat.get("tol") != SC.REPEAT_CHECK["tol"] or not finite_number(repeat.get("max_diff"))
+            or not 0 <= repeat["max_diff"] <= repeat["tol"] or len(gates) != 1
+            or not finite_number(gates[0].get("value")) or gates[0]["value"] != repeat["max_diff"]):
+        return "missing or inconsistent gas repeat check"
+    return None
 
 
 def spin_swaps_add_up(inst, c):

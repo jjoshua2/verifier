@@ -212,6 +212,10 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         meta["verifier_commit"] = subprocess.check_output(
             ["git", "-C", str(scorer), "rev-parse", "HEAD"], text=True).strip()
         meta.pop("verifier_sha256")
+        # --plain research still checks crowding and spin order. The pinned
+        # upstream scorer implements neither, and has no exchange protocol.
+        for key in ("heg_crowding", "heg_spin_order", "heg_spin_swaps"):
+            meta.pop(key, None)
     if old_plan is None:
         try:
             a.dir.mkdir(parents=True, exist_ok=False)

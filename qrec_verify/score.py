@@ -64,7 +64,9 @@ REPEAT_CHECK = dict(n_block=8, keep=64, tol=1e-8)  # log psi of earlier samples 
 def repeat_rows(blocks: int) -> int:
     """Rows the repeat check has asked again after so many blocks: the new ones of each block and those kept before it"""
     new, keep = REPEAT_CHECK["n_block"], REPEAT_CHECK["keep"]
-    return sum(new + min(new * i, keep) for i in range(blocks))
+    # Card validation also calls this with externally supplied block counts.
+    ramp = min(blocks, (keep + new - 1) // new)
+    return new * blocks + new * ramp * (ramp - 1) // 2 + keep * (blocks - ramp)
 
 
 MAX_HOURS_DEFAULT = 8.0
