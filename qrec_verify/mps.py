@@ -92,6 +92,11 @@ class MPSFile:
         with h5py.File(self.path, "r") as f:
             return self._ready(f["tensors"][str(k)][()], k)
 
+    def read_gb(self, k: int) -> float:
+        """Memory for `tensor(k)`, from the shapes: the numbers in the file, in double precision and with the empty states."""
+        size = self.bond_dims[k] * self.bond_dims[k + 1] * (16 if self.dtype == "complex128" else 8)
+        return size * (2 * self.stored_dims[k] + self.local_dims[k]) / 1e9
+
     def tensors(self) -> list:
         import h5py
         with h5py.File(self.path, "r") as f:
@@ -997,7 +1002,7 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
     groups = MB.charge_groups(mps.basis, mps.order, local) if bosons else mps.basis
     try:
         plan = B.Plan(mps.tensor, mps.n_sites, mpo.W, groups, need_charge=True,
-                      room=min(lim["max_gb"] - mpo.gb, 0.8 * free_gb()) if bosons else math.inf)
+                      **(dict(room=min(lim["max_gb"] - mpo.gb, 0.8 * free_gb()), dense=mps.read_gb) if bosons else {}))
     except MemoryError as exc:
         gate("size", "fail", f"{exc}, and the operators {mpo.gb:.3g} GB (limit {lim['max_gb']} GB)")
         return _finish(card, gates, None, div, t0, inst)

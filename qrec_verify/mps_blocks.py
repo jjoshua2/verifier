@@ -160,9 +160,10 @@ class Plan:
     with need_charge nothing is prepared and `names` stays empty."""
 
     def __init__(self, tensor, n: int, W: list, basis, layers: int = 1, need_charge: bool = False,
-                 compact: bool = True, room: float = math.inf):
-        """room: GB that the blocks may take. Reading stops with MemoryError where they pass it."""
-        self.room = room
+                 compact: bool = True, room: float = math.inf, dense=None):
+        """room: GB for reading the state: its blocks, the entries of the operator, and one tensor at a time with the indices of its
+        non-zero numbers. dense(k): GB for reading tensor k. MemoryError before an allocation that would pass it."""
+        self.room, self.dense = room, dense
         self.n, self.layers, self.dims = n, layers, [w.shape[2] for w in W]
         self.d = max(self.dims)
         self.Dl, self.Dr = [w.shape[0] ** layers for w in W], [w.shape[1] ** layers for w in W]
@@ -239,6 +240,10 @@ class Plan:
         self.channels = [_group([c[k] for c in chan], D[k]) for k in range(self.n + 1)]
         return self
 
+    def _fits(self, held: float, moment: float) -> None:
+        if (held + moment) / 1e9 + self.entries_gb() > self.room:
+            raise MemoryError(f"reading the state takes more than {self.room:.3g} GB")
+
     def _read(self, tensor, R, charges, chan):
         """Group all bonds by charge and cut the tensors into blocks. Returns the first charge that fails."""
         self.names, self.mods = [c[0] for c in charges], [c[2] for c in charges]
@@ -248,7 +253,11 @@ class Plan:
         bond, held = [np.zeros(1, dtype=np.int64) for _ in charges], 0
         self.sectors, self.blocks, self.complex = [_group(bond, 1)], [], False
         for k in range(self.n):
+            if self.dense:
+                self._fits(held, 1e9 * self.dense(k))
             A = tensor(k)
+            if self.dense:                                 # indices of the non-zero numbers, and copies in _propagate
+                self._fits(held, A.nbytes + 80.0 * np.count_nonzero(A))
             if R is not None:
                 A = np.stack([A[:, 0] + A[:, 1], A[:, 0] - A[:, 1]], 1) / 2       # exact zeros stay exact
             nz = np.nonzero(A) if charges else None
@@ -267,8 +276,8 @@ class Plan:
                         if block.any():
                             cut[q, s] = block
                             held += block.nbytes
-                            if held > 1e9 * self.room:
-                                raise MemoryError(f"the blocks of the state take more than {self.room:.3g} GB")
+                            if self.dense:
+                                self._fits(held, A.nbytes + (24.0 * len(nz[0]) if charges else 0.0))
             self.blocks.append(cut)
         return None
 

@@ -410,8 +410,8 @@ def test_second_moment_keeps_the_hard_limit(tmp_path, monkeypatch, fast):
     path = write_mps(str(tmp_path / "s.h5"), ts, order, "fermion-phonon")
     full = MPS.evaluate(inst, path, n_samples=0, variance="yes", fast=True, **QUIET)
     c = full["cost"]
-    limit = 1.05 * max(c["gb_energy"], c["gb_square_operator"])
-    assert limit < c["gb_variance"] and full["variance_total"] > 0
+    limit = 0.97 * c["gb_variance"]
+    assert limit > max(c["gb_energy"], c["gb_square_operator"]) and full["variance_total"] > 0
     contract = B.contract
     monkeypatch.setattr(B, "contract", lambda plan, **kw: contract(plan, **kw) if plan.layers == 1 else pytest.fail("contracted"))
     for how in ("yes", "auto"):
@@ -432,11 +432,33 @@ def test_blocks_of_the_state_within_the_limit(tmp_path, monkeypatch):
     read = MPS.MPSFile.tensor
     monkeypatch.setattr(MPS.MPSFile, "tensor", lambda self, k: reads.append(k) or read(self, k))
     card = MPS.evaluate(inst, path, n_samples=0, limits={"max_gb": mpo.gb + 0.5 * stored}, **QUIET)
-    assert status(card)["size"] == "fail" and card["energy_total"] is None and "blocks of the state" in card["gates"][-1]["detail"]
+    assert status(card)["size"] == "fail" and card["energy_total"] is None and "reading the state" in card["gates"][-1]["detail"]
     assert len(set(reads)) < 8
     reads.clear()
     card = MPS.evaluate(inst, path, n_samples=0, **QUIET)
     assert card["qualified"] and card["variance_total"] > 0 and sorted(reads) == list(range(8))
+
+
+@pytest.mark.parametrize("fill", [0, 1])
+def test_reading_a_tensor_within_the_limit(tmp_path, fill):
+    """A tensor of 100 MB, nearly nothing on disk if it is empty: refused before it is read, or with room for it but not for the
+    indices of its numbers, before those are made. The peak stays below the limit."""
+    import tracemalloc
+    import h5py
+    inst = BO.small_instance("Holstein/chain_4_P_f2_w1_g1")
+    path, chi, d = str(tmp_path / "s.h5"), 1400, 6
+    ts = [np.ones((1, d, 2)), np.ones((2, d, chi)), np.ones((1, 1, 1)), np.ones((chi, d, 1))]
+    write_mps(path, [t if k != 2 else np.zeros((chi, d, chi)) for k, t in enumerate(ts)], range(4), "fermion-phonon")
+    with h5py.File(path, "a") as f:
+        del f["tensors"]["2"]
+        f["tensors"].create_dataset("2", shape=(chi, d, chi), dtype="f8", fillvalue=float(fill), chunks=(100, d, 100), compression="gzip")
+    card = MPS.evaluate(inst, path, n_samples=0, limits={"max_gb": 1e-4}, **QUIET)                    # imports
+    for limit in (0.1, 0.35):
+        tracemalloc.start()
+        card = MPS.evaluate(inst, path, n_samples=0, limits={"max_gb": limit}, **QUIET)
+        peak = tracemalloc.get_traced_memory()[1] / 1e9
+        tracemalloc.stop()
+        assert status(card)["size"] == "fail" and card["energy_total"] is None and peak < limit, (limit, peak)
 
 
 @pytest.mark.parametrize("spec,signs,energy", [("BoseHubbard/chain_4_A_b1_U0", 1, -2 ** 0.5), ("BoseHubbard/chain_4_P_b1_U0", 1, -2.0),
