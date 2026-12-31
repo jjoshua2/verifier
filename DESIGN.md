@@ -347,6 +347,36 @@ order is known from chains started from two opposite orders (Open Problems, 2026
 So these five warnings are real as well: the short runs had not settled, and it moved their energies by less than three
 standard errors. The check judges the samples and not the size of the damage.
 
+## Research fork (2026-12-31): spin exchanges in the electron-gas samplers
+
+The first full score of a state of the rounds form (HEG3D fcc 130, 65 of each spin, rs 50, seed 1091231846) failed: Geweke z
++3.67, though the energy agrees with two earlier ones and every gate on the state passes. Chains from random starts show why.
+Opposite minus same spin neighbours within 2 rs, 128 chains, mean +- 1.8 without and +- 0.8 with an exchange after every move:
+
+| moves | 1,400 | 2,600 | 5,000 | 7,400 | 11,000 | 15,800 | settled |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| moves only | 13 | 17 | 23 | 25 | 31 | 33 | 37 |
+| with exchanges | 36 | 37 | 37 | 37 | 37 | 37 | 37 |
+
+An exchange of a random up and a random down electron has a symmetric proposal, so accepting it with the ratio of |psi|^2
+leaves |psi|^2 invariant, like the moves, and any sequence of the two does. The warm-up takes one for each move of all
+electrons (one for N moves of one electron), the measurement 16 between two samples. Random numbers for them come from a
+stream of their own.
+
+From settled starts, 128 chains, first 128 to 160 samples:
+
+| exchanges between samples | correlation time of the energy, in samples | of the neighbours | energy, microhartree per electron |
+|---:|---:|---:|---:|
+| 0 | 3.34 +- 0.42 | 38 +- 5 | -14478.05 +- 0.29 |
+| 16 | 1.64 +- 0.21 | 8 +- 1 | -14478.43 +- 0.23 |
+
+Both samplers exchange, so an order that neither moves nor exchanges reach stays unseen by both. The `spin_order` check
+still runs at the end.
+
+Tests (`tests/test_heg_spins.py`): from random spins exchanges reach the exact averages of a model with 12,870 spin
+arrangements, and exact samples stay exact. A score of the plane-wave determinant has the energy of the formula in both measurements.
+Compiled and ordinary code take the same exchanges. The audit wants the record, and only where the plan has it.
+
 ## Research fork (2026-12-29): crowded starts at the end of every electron-gas score
 
 A term that grows with the square of the local density, such as a three-electron factor without a limit, can give a tight

@@ -241,6 +241,17 @@ of the run's moves. Read `heg_spin_order` in the scorecard and `spin_order` in t
 Energies, error bars and random streams are the same with and without it. `--plain` doesn't skip it, because it is a
 gate and not a shortcut. [DESIGN.md](DESIGN.md) has the rules, limits and tests.
 
+## Gases with both spins now swap spins between the moves
+
+The moves carry electrons and settle the spins only slowly. At 130 electrons and rs 50 (Open Problems #583) that takes more
+than 15,000 moves from a random start, and the warm-up has 7,200. A full score of that sound state failed the thermalisation gate
+for this reason. `score` and `pair` therefore exchange a random up and a random down electron, accepted with the ratio of
+|psi|^2: once for each move of all electrons in the warm-up, and 16 times between two samples. The spins of #583 are settled
+after 1,400 moves, and the energy forgets twice as fast, so its error bar is about 1.4 times smaller from the same samples.
+
+This changes the sampling and none of the gates, budgets or energies. The card has `spin_swaps` with the tries and
+acceptances. `--plain` leaves the exchanges out. Never put a score with them and one without them in the same pair.
+
 ## The independent local-energy check
 
 `score` recomputes some local energies in every block with code of its own (32 samples in the first block, 4 in
