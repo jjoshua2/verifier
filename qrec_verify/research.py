@@ -7,6 +7,7 @@ import json
 import math
 from numbers import Real
 from pathlib import Path
+import re
 import platform
 import subprocess
 
@@ -568,12 +569,12 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
                 and type(used) is int and used > 0 and (count == "auto" or used == count),
                 "invalid or missing HEG worker count")
     if "orbitals_sha256" in meta or ("orbitals" in c and c.get("kind") != "mps"):
-        from .chem import MAX_ORBITALS, is_chem
+        from .chem import MAX_ORBITALS, is_chem, n_orbitals
         frame = c.get("orbitals")
         require(is_chem(inst) and c.get("kind") != "mps" and isinstance(frame, dict)
-                and isinstance(meta.get("orbitals_sha256"), str) and len(meta["orbitals_sha256"]) == 64
+                and isinstance(meta.get("orbitals_sha256"), str) and re.fullmatch("[0-9a-f]{64}", meta["orbitals_sha256"]) is not None
                 and frame.get("sha256") == meta["orbitals_sha256"]
-                and type(frame.get("n")) is int and 0 < frame["n"] <= MAX_ORBITALS, "missing or inconsistent orbital file")
+                and type(frame.get("n")) is int and 0 < frame["n"] <= min(MAX_ORBITALS, n_orbitals(inst)), "missing or inconsistent orbital file")
     if "heg_crowding" in meta:
         from . import heg_crowding as HC
         result = c.get("heg_crowding")

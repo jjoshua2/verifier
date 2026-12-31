@@ -55,6 +55,8 @@ SECOND_SWEEPS = 4                                  # spins: sweeps between its s
                                                    # samples, and one sweep apart settled chains fail R-hat
 OWN_CHUNK = 8192                                   # (v1.12) configurations per compiled call of own_local_energy_fn
 SIGMA_FLOOR = {"spin": 1e-5, "fermion": 3e-5}      # per site, QMBL's per-site units
+SUBMITTED = "submitted kernel, cross-checked"                       # what a card says about its local energies
+DET_KERNEL = "verifier's determinant kernel (factorised integrals: no second code)"
 KERNEL_CHECK = dict(n=32, n_block=4, rtol=1e-7)    # local energy vs generic estimator: first block, every later block
 REPEAT_CHECK = dict(n_block=8, keep=64, tol=1e-8)  # log psi of earlier samples asked again (v1.11)
 MAX_HOURS_DEFAULT = 8.0
@@ -1098,7 +1100,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
         if not getattr(system.hamiltonian, "factorised", False):
             kernel, own = own_local_energy_fn(system, model, chunk_size, compact=spin_compact), True
         le_desc = ("verifier's own estimator over the connected elements (compiled), cross-checked against the "
-                   "unchunked one" if own else "verifier's determinant kernel (factorised integrals: no second code)")
+                   "unchunked one" if own else DET_KERNEL)
     log(f"[score] {inst['instance_id']}: {desc}; budget {budget} samples"
         + (f", then until sigma/site <= {tgt:.2g}" if tgt else "") + f"; cap {max_hours} h; seed {seed}")
     ser = collect_adaptive(system, model, variables, sampler, seed=seed, n_burn=cfg["n_burn"],
@@ -1129,7 +1131,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
         card["sweeps_per_sample"] = spin_sweeps
     if not getattr(system.hamiltonian, "factorised", False):
         card["speedups"] = ser["speedups"]                # how the independent local energies were evaluated
-    card["local_energy"] = (kernel.description if drawn else le_desc if second else "submitted kernel, cross-checked" if kernel is not None
+    card["local_energy"] = (kernel.description if drawn else le_desc if second else SUBMITTED if kernel is not None
                             else "netket generic, cross-checked")
     if spin_guide is not None:
         card["guided_burn"] = ser["guided_burn"]
