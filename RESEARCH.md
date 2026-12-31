@@ -862,6 +862,9 @@ files, validate transitive imports or eliminate selection bias.
 
 ## Reproduce the checks in a full checkout
 
+GitHub runs every test file on each pull request and on each push to `research-stable` (`.github/workflows/tests.yml`), split into groups
+that run side by side. A branch named `ci/...` runs them without a pull request. `python tests/ci.py GROUP` is the same on your own machine.
+
 ```bash
 python -m pip install -r requirements-test.txt -r requirements-mps.txt
 python -m pytest -q tests/test_research.py tests/test_zero_mean.py tests/test_pair.py

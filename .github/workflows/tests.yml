@@ -1,0 +1,44 @@
+# All test files on every pull request, on every push to research-stable and on every branch named ci/...
+# The groups are in tests/ci.py. A test file that no group names runs in "rest".
+name: tests
+on:
+  pull_request:
+  push:
+    branches: [research-stable, "ci/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/research-stable' }}
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [isolation, second, resume, score, heg, basis, space, pseudo, spins, continuum, rest]
+    name: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: python -m pip install -r requirements.txt -r requirements-chem.txt -r requirements-mps.txt -r requirements-test.txt
+      - if: matrix.group == 'rest'
+        run: python -m pip install -r requirements-torch.txt --index-url https://download.pytorch.org/whl/cpu
+      # A submitted state runs in namespaces of its own (qrec_verify/isolate.py), which Ubuntu 24.04 forbids to ordinary users.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: python tests/ci.py ${{ matrix.group }}
+  passed:
+    # One name for all groups, for a branch rule
+    if: always()
+    needs: tests
+    runs-on: ubuntu-24.04
+    steps:
+      - run: test "${{ needs.tests.result }}" = success
