@@ -353,8 +353,13 @@ no other region exists.
   down to 1e-8 bohr. The second version drew the electrons that are moved from all of them and used at most eight nuclei: with
   both draws from one spin (4 to 20 of 40 seeds in small atoms) weight hidden by the other spin passed, and so did any at the
   ninth nucleus or later (20 molecules have more than eight). Now every nucleus gets one electron of each spin, and the squeezed pairs
-  take the three combinations of spins in turn. Hydrogen in space, which had no such maps, uses them as well.
-- **Open.** Weight in a region of space no map leads to, away from nuclei and from other electrons, stays unseen.
+  take the three combinations of spins in turn. Hydrogen in space, which had no such maps, uses them as well. Two gaps were left.
+  Weight that needs two electrons at the nucleus at once is reached by no single electron (He: log R = 77 for both, below the limit
+  for each), so two go there together as well, and the closest two go to each other down to 1e-8. And a drawn electron may come from
+  the far end of a stretched chain, where the empty place it leaves costs more than the hidden weight gives (ten atoms 10 bohr
+  apart). So the nearest electron of the spin moves. The map stays one to one with J = c^3 because the nearest one is still the
+  nearest after it came closer; for the closest two, samples where that fails are left out, which only lowers the mean of R.
+- **Open.** Weight that needs three or more electrons in one narrow spot, or in a region of space no map leads to, away from nuclei and from other electrons, stays unseen.
 
 ## Research fork (2026-12-30): hydrogen solids (`qrec_verify/solids.py`)
 

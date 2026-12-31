@@ -508,6 +508,7 @@ def continuity_gates(lp: Callable, x: np.ndarray, n: int, dim: int, path_vector:
 COMPRESSION = dict(per_chain=32, global_c=(0.98, 0.9, 0.7, 0.5), pair_c=(0.5, 0.1), n_pairs=8,
                    levels=(2.0, 5.0, 10.0), delta=1e-6, margin=20.0, chunk=1024)
 ANCHOR_C = (2.0, 0.5, 0.1, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-8)      # one electron away from a nucleus, and ever closer to it
+PAIR_C = (1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-8)                                   # two electrons, closer than pair_c brings them
 
 
 def _spread(blocks: list, per_chain: int = COMPRESSION["per_chain"]) -> np.ndarray:
@@ -553,8 +554,11 @@ def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cel
     fractional coordinates, pairs by the nearest image); otherwise centre is the point squeezed towards. anchors (atoms.py):
     points towards which, and away from which, single electrons are moved as well, the nuclei. With more than eight of them every
     one is used, each on its own share of the samples, for the same number of evaluations of psi. n_up (the electrons are ordered, up
-    first): one electron of each spin goes to every anchor, and the pairs cover opposite, up and down spins in turn. Electrons of one
-    spin are alike, so no weight that sits there for one spin alone depends on which electrons were drawn."""
+    first): to every anchor goes, in each sample, the nearest electron of each spin, and the nearest two at once, of opposite, up and
+    down spins; and the closest two of each such pair go to each other, down to PAIR_C. The nearest stays the nearest when it comes
+    closer, so these maps are one to one as well (the step away takes a drawn electron), and in a wide molecule or chain no
+    electron has to come from afar, which would hide the weight behind the cost of the empty place it leaves. The pairs that are
+    drawn cover the three combinations in turn. Weight that needs three or more electrons in one narrow spot is not looked for."""
     c = dict(COMPRESSION, **kw)
     rng = np.random.default_rng([int(seed), 0xC5])
     x = np.asarray(x, dtype=float)
@@ -568,7 +572,7 @@ def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cel
     if n_up is None:
         pairs = [tuple(map(int, rng.choice(n, 2, replace=False)))
                  for _ in range(c["n_pairs"] if n >= 2 else 0)]
-        towards = [] if anchors is None else [(int(rng.integers(n)), np.asarray(a, float)) for a in anchors for _ in range(2)]
+        towards = [] if anchors is None else [((int(rng.integers(n)),), np.asarray(a, float)) for a in anchors for _ in range(2)]
     else:
         spins = [s for s in (np.arange(n_up), np.arange(n_up, n)) if len(s)]
         kinds = ([None] if len(spins) == 2 else []) + [s for s in spins if len(s) > 1]            # None: one of each spin
@@ -577,11 +581,33 @@ def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cel
             kind = kinds[q % len(kinds)]
             ij = [int(rng.choice(s)) for s in spins] if kind is None else [int(v) for v in rng.choice(kind, 2, replace=False)]
             pairs.append(tuple(ij if rng.random() < 0.5 else ij[::-1]))
-        towards = [] if anchors is None else [(int(rng.choice(s)), np.asarray(a, float)) for a in anchors for s in spins]
-    anchor_c = ANCHOR_C if cell is None else [c for c in ANCHOR_C if c < 1]
-    n_maps = len(c["global_c"]) + len(pairs) * len(c["pair_c"]) + len(towards) * len(anchor_c)
+        # (which electrons, the point, by how much): the nearest ones where they come closer, a drawn one where it goes away
+        towards = [] if anchors is None else [(who, np.asarray(a, float)) for a in anchors for who in
+                                              [("nearest", [s], 1) for s in spins] + [("nearest", spins, 1) if q is None else ("nearest", [q], 2)
+                                                                                       for q in kinds]]
+    inward = [c for c in ANCHOR_C if c < 1]
+    anchor_c = ANCHOR_C if cell is None and n_up is None else inward
+    away = [(int(rng.choice(s)), np.asarray(a, float)) for a in anchors for s in spins] \
+        if n_up is not None and anchors is not None and cell is None else []
+    close = [(kind, cc) for kind in kinds for cc in PAIR_C] if n_up is not None and anchors is not None else []
+    n_maps = len(c["global_c"]) + len(pairs) * len(c["pair_c"]) + len(close) + len(towards) * len(anchor_c) + len(away)
     share = max(1, math.ceil(len(towards) / 16))
     index = np.arange(len(flat)).reshape(n_chains, k)
+
+    def image(d):                                   # the nearest image of these differences
+        if cell is None:
+            return d
+        fd = d @ Ainv
+        return (fd - np.round(fd)) @ cell.A
+
+    def closest(z, kind):                           # (i, j, r_i - r_j) in each sample, of opposite spins (up, down) or both from `kind`
+        one, other = spins if kind is None else (kind, kind)
+        d = image(z[:, one, None] - z[:, None, other])
+        d2 = np.sum(d ** 2, axis=-1)
+        if kind is not None:
+            d2[:, *np.tril_indices(len(kind))] = np.inf
+        i, j = np.unravel_index(np.argmin(d2.reshape(len(z), -1), axis=1), d2.shape[1:])
+        return one[i], other[j], d[np.arange(len(z)), i, j]
 
     def transforms():
         # Yield one transform at a time. The usual 20 full batches of
@@ -603,17 +629,37 @@ def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cel
                 y = r.copy()
                 y[:, i] = r[:, j] + cc * dr
                 yield f"electron {i} to {j} x {cc:g}", y, dim * math.log(cc), index
-        for t, (i, a) in enumerate(towards):
+        for q, (kind, cc) in enumerate(close):
+            rows = index[:, q % min(4, k)::4]
+            z = r[rows.reshape(-1)]
+            i, j, d = closest(z, kind)
+            at = np.arange(len(z))
+            y = z.copy()
+            y[at, i] = z[at, j] + cc * d
+            i2, j2, _ = closest(y, kind)            # one to one where they are the closest two now as well
+            log_j = np.where((i == i2) & (j == j2), dim * math.log(cc), -np.inf)
+            yield f"the closest two {'of opposite spins' if kind is None else 'up' if kind[0] == 0 else 'down'} x {cc:g}", y, log_j, rows
+        for t, (who, a) in enumerate(towards):
             rows = index[:, t % min(share, k)::share]
             z = r[rows.reshape(-1)]
-            dr = z[:, i] - a
-            if cell is not None:                    # nearest image, and only maps that stay one to one on the cell
-                fa = dr @ Ainv
-                dr = (fa - np.round(fa)) @ cell.A
+            dr = image(z - a)                       # only maps that stay one to one on the cell
+            if who[0] == "nearest":
+                _, groups, count = who
+                d2 = np.sum(dr ** 2, axis=-1)
+                of = np.concatenate([g[np.argsort(d2[:, g], axis=1, kind="stable")[:, :count]] for g in groups], axis=1)
+                label = "nearest " + " and ".join(f"{count} {'up' if g[0] == 0 else 'down'}" for g in groups)
+            else:
+                of, label = np.full((len(z), 1), who[0]), f"electron {who[0]}"
+            at = np.arange(len(z))[:, None]
             for cc in anchor_c:
                 y = z.copy()
-                y[:, i] = a + cc * dr
-                yield f"electron {i} to the point {np.round(a, 3).tolist()} x {cc:g}", y, dim * math.log(cc), rows
+                y[at, of] = a + cc * dr[at, of]
+                yield f"{label} to the point {np.round(a, 3).tolist()} x {cc:g}", y, of.shape[1] * dim * math.log(cc), rows
+        for t, (i, a) in enumerate(away):
+            rows = index[:, t % min(share, k)::share]
+            y = r[rows.reshape(-1)]
+            y[:, i] = a + max(ANCHOR_C) * (y[:, i] - a)
+            yield f"electron {i} away from the point {np.round(a, 3).tolist()} x {max(ANCHOR_C):g}", y, dim * math.log(max(ANCHOR_C)), rows
 
     def logabs(z):
         z = z.reshape(len(z), -1)

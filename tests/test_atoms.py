@@ -188,15 +188,66 @@ def test_hidden_weight_is_found_at_every_nucleus(key):
     assert all(verdict(mol, x, honest, seed) for seed in range(3))
 
 
+def two_of(mol, spins):
+    """The pairs (i, j) of electrons with these spins."""
+    up = np.arange(mol.n) < mol.n_up
+    i, j = np.triu_indices(mol.n, 1)
+    of = {"up": up[i] & up[j], "down": ~up[i] & ~up[j], "both": up[i] != up[j]}[spins]
+    return i[of], j[of]
+
+
+@pytest.mark.parametrize("spec,spins", [("He:1,1", "both"), ("O:5,3", "both"), ("O:5,3", "up"), ("O:5,3", "down")])
+def test_weight_that_needs_two_electrons_at_the_nucleus_is_found_with_every_seed(spec, spins):
+    """Moving either electron alone shows nothing: only both at once reach the weight. The same for two that meet anywhere."""
+    mol = A.molecule_of(A.small_instance(spec))
+    x, logpsi = cloud(mol)
+    (i, j), smooth = two_of(mol, spins), logpsi()
+
+    def well(where):
+        @jax.jit
+        def lp(z):
+            r = z.reshape(len(z), -1, 3)
+            d2 = jnp.sum((r[:, i] - r[:, j]) ** 2, -1) if where == "each other" else jnp.sum(r[:, i] ** 2 + r[:, j] ** 2, -1)
+            return smooth(z) + jnp.sum(80 * jnp.exp(-d2 / 1e-10), axis=1)
+        return lp
+    for where in ("the nucleus", "each other"):
+        lp = well(where)
+        assert not any(verdict(mol, x, lp, seed) for seed in range(20)), where
+
+
+def test_hidden_weight_is_found_between_atoms_far_apart():
+    """Ten atoms, 15 bohr apart, each electron bound to its own. An electron from the far end would cost more than the weight gives."""
+    n, R = 10, np.array([[0.0, 0.0, 15.0 * k] for k in range(10)])
+    up = np.arange(n) < 5
+    home = np.concatenate([R[0::2], R[1::2]])
+    x = home + 0.7 * np.random.default_rng(0).standard_normal((256 * 4, n, 3))
+
+    def logpsi(q=None, spin="up"):
+        of = up == (spin == "up")
+
+        @jax.jit
+        def f(z):
+            d2 = jnp.sum((z.reshape(len(z), n, 1, 3) - R) ** 2, -1)
+            phi = jnp.exp(-jnp.sqrt(d2))
+            smooth = sum(jnp.linalg.slogdet(phi[:, s][:, :, k::2])[1] for k, s in ((0, slice(0, 5)), (1, slice(5, 10))))
+            return smooth if q is None else smooth + jnp.sum(60 * jnp.exp(-d2[:, of, q] / 1e-10), axis=1)
+        return f
+
+    def passes(lp, seed):
+        return CT.compression_gate(lp, x.reshape(256, 4, -1), n, 3, centre=R.mean(axis=0), seed=seed, anchors=R, n_up=5)["pass"]
+    assert all(passes(logpsi(), seed) for seed in range(5))
+    for q in (0, 1, 4, 9):
+        for spin in ("up", "down"):
+            lp = logpsi(q, spin)
+            assert not any(passes(lp, seed) for seed in range(3)), (q, spin)
+
+
 @pytest.mark.parametrize("spins", ["up", "down", "both"])
 def test_a_crowd_of_two_electrons_is_found_with_every_seed(spins):
     """Weight where two electrons of these spins meet: the pairs that are squeezed cover each combination."""
     mol = A.molecule_of(A.small_instance("O:5,3"))
     x, logpsi = cloud(mol)
-    up = np.arange(mol.n) < mol.n_up
-    i, j = np.triu_indices(mol.n, 1)
-    of = {"up": up[i] & up[j], "down": ~up[i] & ~up[j], "both": up[i] != up[j]}[spins]
-    i, j, smooth = i[of], j[of], logpsi()
+    (i, j), smooth = two_of(mol, spins), logpsi()
 
     @jax.jit
     def lp(z):
