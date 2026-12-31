@@ -222,6 +222,13 @@ def energy_fn(mol: PseudoMolecule, lp: Callable) -> Callable:
     return lambda x: loc(x) + non(x, turns(mol, x))
 
 
+def mismatch(a: complex, b: complex) -> float:
+    """|a - b| relative to b, or infinity if anything in it is not a finite number: max(0, nan) is 0 in Python."""
+    with np.errstate(over="ignore", invalid="ignore"):
+        gap = float(np.abs(np.complex128(a) - b) / max(1.0, float(np.abs(np.complex128(b)))))
+    return gap if math.isfinite(gap) and np.isfinite(a) and np.isfinite(b) else math.inf
+
+
 def gate(mol: PseudoMolecule, lp: Callable, x: np.ndarray, rtol: float = 1e-8) -> dict:
     """The compiled terms against plain loops over electrons, atoms, points and channels, on the same turns."""
     import jax
@@ -259,8 +266,7 @@ def gate(mol: PseudoMolecule, lp: Callable, x: np.ndarray, rtol: float = 1e-8) -
             y2 = np.array(moved)
             l2 = np.concatenate([np.asarray(lp(jnp.asarray(y2[j:j + 256]))) for j in range(0, len(y2), 256)])
             e = e + np.sum(np.array(weight) * np.exp(l2 - base))
-        gap = abs(ours[b] - e) / max(1.0, abs(e))
-        worst = max(worst, float(gap) if np.isfinite(ours[b]) and np.isfinite(e) else math.inf)       # max would pass over a NaN
+        worst = max(worst, mismatch(ours[b], e))
     return {"name": "pseudopotential", "value": float(worst), "pass": bool(worst <= rtol),
             "detail": f"pseudopotential energy on {len(x)} samples vs plain loops over {len(q)} directions per electron and atom"}
 
