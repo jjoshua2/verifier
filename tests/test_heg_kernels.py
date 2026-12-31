@@ -159,20 +159,30 @@ def test_kernel_equals_the_packaged_state(form, tmp_path):
 @needs_kernel
 @pytest.mark.parametrize("form", ["capped3d-both-spins", "pair2d-backflow", "pair2d-everything", "rounds3d-three-rounds"])
 def test_displaced_amplitudes_give_the_kinetic_energy(form):
-    """-lap(psi) / 2 psi from the kernel's own signed amplitudes at displaced electrons, without its forward Laplacian."""
+    """-lap(psi) / 2 psi from the kernel's own signed amplitudes at displaced electrons, without its forward Laplacian. The
+    difference has to vanish with the step. Not as its fourth power: the radial functions are splines, and where an electron
+    pair lies within a step of a knot or of the cutoff the error is of first order."""
     model, nu, nd, make = FORMS[form]
     k = HK.select(instance(model, nu, nd, 10), make(nu, nd))
     d = k.cell.n * k.cell.dim
     x = (np.random.default_rng(3).uniform(size=(40, k.cell.n, k.cell.dim)) @ k.cell.A).reshape(40, -1)
     x = x[np.argsort(k.logpsi(x)[1])[20:]]
-    h, (s0, l0) = 10 * C.fd_step(k.cell), k.logpsi(x)
+    s0, l0 = k.logpsi(x)
+    exact = k.energy(x)[1]
 
     def lap(h):
         y = x[:, None] + h * np.concatenate([np.eye(d), -np.eye(d)])
         s, la = k.logpsi(y.reshape(-1, d))
         return (s.reshape(20, -1) * s0[:, None] * np.exp(la.reshape(20, -1) - l0[:, None]) - 1).sum(1) / h ** 2
-    kinetic = -(4 * lap(h) - lap(2 * h)) / 6
-    np.testing.assert_allclose(np.median(np.abs(kinetic - k.energy(x)[1])), 0, atol=1e-6)
+
+    def error(h):
+        return np.median(np.abs(-(4 * lap(h) - lap(2 * h)) / 6 - exact))
+    wide, middle, narrow = (error(f * C.fd_step(k.cell)) for f in (40, 10, 2.5))
+    assert narrow < 1e-6, (wide, middle, narrow)
+    assert narrow < middle / 3 or middle < 1e-6, (wide, middle, narrow)
+    assert middle < wide / 3 or wide < 1e-6, (wide, middle, narrow)
+    # and the same differences do not fit a kinetic energy that is off by a thousandth
+    assert np.median(np.abs(1e-3 * exact)) > 10 * narrow
 
 
 @pytest.mark.parametrize("moves", ["all", "one"])
