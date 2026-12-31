@@ -194,6 +194,9 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
                                 "method": r.get("method")}
                                for r in inst["rows"] if r.get("bound_type") in ("projected", "extrapolated")
                                and not r.get("defect") and out["energy_total"] < r["energy"]]
+    assumed = I.provisional(inst)
+    if assumed:                             # verified for the Hamiltonian as built: no claim and no record on the row
+        out.update(provisional=assumed, new_record=False, first_state_candidate=False)
     ex = I.exact_record(inst)
     if ex is not None:
         out["exact_check"] = I.exact_check(ex, out["energy_total"], out["sigma_total"])
@@ -201,7 +204,7 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
             problems.append("below the exact energy: a bug, not a result")
     out["problems"] = problems
     out["verified"] = not problems
-    out["claim_ready"] = not problems and (not out["below_estimates"] or out["second_sampler"])
+    out["claim_ready"] = not problems and not assumed and (not out["below_estimates"] or out["second_sampler"])
     if problems and out.get("first_state_candidate"):
         out["first_state_candidate"] = False
     if problems and out["new_record"]:

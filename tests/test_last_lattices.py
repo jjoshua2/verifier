@@ -176,3 +176,23 @@ def test_a_spin_chain_is_sampled(second):
                               max_seconds=600, log=lambda *_: None)
     e = np.asarray(ser["e_loc"])
     assert np.allclose(e, v[0][0], atol=1e-8) and e.size >= 4096
+
+
+@pytest.mark.parametrize("listed", [True, False])
+def test_the_assumed_ends_of_the_cylinder_are_marked(monkeypatch, listed):
+    """A sound pair is verified for the Hamiltonian as built. It is never a claim or a record, listed energies or not."""
+    import op_verify as OV
+    assert [k for k in SPINS if I.provisional(I.load(k))] == [SPINS[-1]]
+    monkeypatch.setattr(OV.R, "audit", lambda *a, **k: [])
+    for key in (SPINS[-1], SPINS[0]):
+        inst = I.load(key)
+        inst = inst if listed else dict(inst, rows=[])
+        n = inst["n_sites"]
+        a, b = (dict(seed=k, energy_per_site=-9.0, sigma_per_site=1e-4, energy_total=-9.0 * n, sigma_total=1e-4 * n, status="pass",
+                     state_hash="x", variant=v, qualified=True) for k, v in ((1, "first"), (2, "second")))
+        r, end = OV.combine(inst, a, b), key == SPINS[-1]
+        assert r["verified"] and r["claim_ready"] != end and ("open ends" in r.get("provisional", "")) == end
+        assert bool(r.get("first_state_candidate")) == (not end and not listed) and bool(r["new_record"]) == (not end and listed)
+        c = dict(a)
+        OV.R.stamp(inst, c, {})
+        assert ("provisional" in c) == end
