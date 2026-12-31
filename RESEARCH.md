@@ -374,7 +374,8 @@ These rows are scored like the other spin and Hubbard rows, sampled or as a matr
 **One assumption.** QMBL's file gives the width, the length and the direction of the cylinder and not the shape of its open ends. This
 verifier cuts every row after 24 sites, which leaves zigzag ends, the usual XC cylinder. Other ends would shift the energy.
 
-`op_verify.py info` prints the bond counts, and `neel-check` scores a known configuration at the instance's full size.
+`op_verify.py neel-check` scores a known configuration of the spin rows at their full size, and `fermi-sea` gives the free electrons'
+energy of the Hubbard row. The tests compare the bond counts of the kagome torus and the cylinder. No full pair has been run on them.
 
 ## Atoms and molecules in a Gaussian basis
 
