@@ -97,6 +97,13 @@ class Cell:
     def ks(self) -> np.ndarray:
         return self.twist @ self.B
 
+    def coulomb(self) -> "Ewald":
+        return Ewald.build(self.A)
+
+    def fd_step(self):
+        """(v1.12) Step of the finite-difference Laplacian: a number, or a function of the configurations (solids.py)."""
+        return fd_step(self)
+
 
 def make_cell(dim: int, lattice: str, n_up: int, n_dn: int, rs: float, twist=None) -> Cell:
     unit = unit_cell(dim, lattice)
@@ -296,7 +303,7 @@ def local_energy_parts_fn(model, variables, cell: Cell, ewald: Ewald, method: st
     molecule.kinetic_parts_batched (v1.12: also 'revrev' and 'fdpsi', which exported states need)."""
     import jax
     from .molecule import kinetic_parts_batched
-    kin = kinetic_parts_batched(logpsi_fn(model, variables), cell.n * cell.dim, method, fd_step(cell))
+    kin = kinetic_parts_batched(logpsi_fn(model, variables), cell.n * cell.dim, method, cell.fd_step())
     pe = jax.vmap(ewald.energy_fn(cell.n))
 
     def f(x):
@@ -500,6 +507,7 @@ def continuity_gates(lp: Callable, x: np.ndarray, n: int, dim: int, path_vector:
 
 COMPRESSION = dict(per_chain=32, global_c=(0.98, 0.9, 0.7, 0.5), pair_c=(0.5, 0.1), n_pairs=8,
                    levels=(2.0, 5.0, 10.0), delta=1e-6, margin=20.0, chunk=1024)
+ANCHOR_C = (2.0, 0.5, 0.1, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-8)      # one electron away from a nucleus, and ever closer to it
 
 
 def _spread(blocks: list, per_chain: int = COMPRESSION["per_chain"]) -> np.ndarray:
@@ -528,7 +536,8 @@ def _compression_columns(n_chains, block, min_samples, per_chain=COMPRESSION["pe
 
 
 def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cell | None = None,
-                     centre: np.ndarray | None = None, seed: int = 0, what: str = "", **kw) -> dict:
+                     centre: np.ndarray | None = None, seed: int = 0, what: str = "", anchors: np.ndarray | None = None,
+                     **kw) -> dict:
     """The samples carry the weight of |psi|^2 (v1.13).
 
     A state can put almost all of |psi|^2 where the local sampler never goes, for instance on configurations
@@ -541,7 +550,9 @@ def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cel
     and level b the mean over chains of the fraction with B >= b may exceed e^-b only by the Hoeffding
     margin sqrt(log(tests / delta) / (2 n_chains)), and no single B may exceed log(evaluations) + margin.
     A correct sampler fails with probability below delta + e^-margin. cell: periodic (the map acts on
-    fractional coordinates, pairs by the nearest image); otherwise centre is the point squeezed towards."""
+    fractional coordinates, pairs by the nearest image); otherwise centre is the point squeezed towards. anchors (atoms.py):
+    points towards which, and away from which, single electrons are moved as well, the nuclei. With more than eight of them every
+    one is used, each on its own share of the samples, for the same number of evaluations of psi."""
     c = dict(COMPRESSION, **kw)
     rng = np.random.default_rng([int(seed), 0xC5])
     x = np.asarray(x, dtype=float)
@@ -554,7 +565,11 @@ def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cel
         f -= np.floor(f)
     pairs = [tuple(map(int, rng.choice(n, 2, replace=False)))
              for _ in range(c["n_pairs"] if n >= 2 else 0)]
-    n_maps = len(c["global_c"]) + len(pairs) * len(c["pair_c"])
+    towards = [] if anchors is None else [(int(rng.integers(n)), np.asarray(a, float)) for a in anchors for _ in range(2)]
+    anchor_c = ANCHOR_C if cell is None else [c for c in ANCHOR_C if c < 1]
+    n_maps = len(c["global_c"]) + len(pairs) * len(c["pair_c"]) + len(towards) * len(anchor_c)
+    share = max(1, math.ceil(len(towards) / 16))
+    index = np.arange(len(flat)).reshape(n_chains, k)
 
     def transforms():
         # Yield one transform at a time. The usual 20 full batches of
@@ -564,7 +579,7 @@ def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cel
                 y = (0.5 + cc * (f - 0.5)) @ cell.A
             else:
                 y = centre + cc * (r - centre)
-            yield f"all electrons x {cc:g}", y, n * dim * math.log(cc)
+            yield f"all electrons x {cc:g}", y, n * dim * math.log(cc), index
         for i, j in pairs:
             if cell is not None:
                 d = f[:, i] - f[:, j]
@@ -575,7 +590,18 @@ def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cel
             for cc in c["pair_c"]:
                 y = r.copy()
                 y[:, i] = r[:, j] + cc * dr
-                yield f"electron {i} to {j} x {cc:g}", y, dim * math.log(cc)
+                yield f"electron {i} to {j} x {cc:g}", y, dim * math.log(cc), index
+        for t, (i, a) in enumerate(towards):
+            rows = index[:, t % min(share, k)::share]
+            z = r[rows.reshape(-1)]
+            dr = z[:, i] - a
+            if cell is not None:                    # nearest image, and only maps that stay one to one on the cell
+                fa = dr @ Ainv
+                dr = (fa - np.round(fa)) @ cell.A
+            for cc in anchor_c:
+                y = z.copy()
+                y[:, i] = a + cc * dr
+                yield f"electron {i} to the point {np.round(a, 3).tolist()} x {cc:g}", y, dim * math.log(cc), rows
 
     def logabs(z):
         z = z.reshape(len(z), -1)
@@ -586,12 +612,13 @@ def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cel
     slack = math.sqrt(math.log(tests / c["delta"]) / (2 * n_chains))
     cap = math.log(n_maps * len(flat)) + c["margin"]
     worst_b, worst_map, fails = -np.inf, "", []
-    for name, y, logj in transforms():
+    for name, y, logj, rows in transforms():
         ly = logabs(y)
         if np.any(np.isnan(ly)) or np.any(ly == np.inf):
             fails.append(f"{name}: log psi not finite")
             continue
-        B = np.where(np.isfinite(base), 2 * (ly - base) + logj, np.inf).reshape(n_chains, k)
+        start = base[rows.reshape(-1)]
+        B = np.where(np.isfinite(start), 2 * (ly - start) + logj, np.inf).reshape(rows.shape)
         top = float(np.max(B))
         if top > worst_b:
             worst_b, worst_map = top, name
@@ -723,7 +750,7 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         raise ValueError("multiple HEG workers require the CPU backend")
     if kernel is not None and refresh_burnin:
         raise ValueError("a compiled kernel does not go with the burn-in redraw")
-    ewald = Ewald.build(cell.A)
+    ewald = cell.coulomb()
     lp = jax.jit(logpsi_fn(model, variables))
     eloc = jax.jit(local_energy_parts_fn(model, variables, cell, ewald, method))
 

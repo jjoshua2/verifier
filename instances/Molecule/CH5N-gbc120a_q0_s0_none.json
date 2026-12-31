@@ -1,0 +1,348 @@
+{
+  "model": "Molecule",
+  "lattice": "molecule",
+  "n_sites": 7,
+  "boundary": "O",
+  "n_electrons": 18,
+  "params": {
+    "formula": "CH5N",
+    "name": "Methylamine",
+    "charge": 0,
+    "N_up": 9,
+    "N_dn": 9,
+    "basis": "none",
+    "geometry": [
+      {
+        "el": "C",
+        "r": [
+          0.0976988406400137,
+          1.3311230821436295,
+          0
+        ]
+      },
+      {
+        "el": "N",
+        "r": [
+          0.0976988406400137,
+          -1.435435964219621,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          -1.7795550915029188,
+          2.2226958677134254,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          -0.8658725102757113,
+          -2.077564901346829,
+          1.5352135035966563
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          -0.8658725102757113,
+          -2.077564901346829,
+          -1.5352135035966563
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.1202296466421686,
+          1.9968735958279007,
+          1.66428179790445
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.1202296466421686,
+          1.9968735958279007,
+          -1.66428179790445
+        ]
+      }
+    ],
+    "geometry_source": "arXiv:1909.02487 (PRR 2, 033429): positions of Table X (journal lines 1200-1206), stated in a0 but printed in ångström, converted to bohr (corrections); Appendix G says the structures come from the G3 database where available"
+  },
+  "instance_id": "Molecule/CH5N-gbc120a_q0_s0_none",
+  "rows": [
+    {
+      "energy": -95.8554,
+      "sigma": 0.0002,
+      "energy_variance": null,
+      "dof": 18,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "FermiNet",
+      "method_detail": "16 determinants, KFAC",
+      "method_as_published": "FermiNet [VMC, 16 determinants, KFAC]",
+      "family": "other NQS",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "D. Pfau, J. S. Spencer, A. G. D. G. Matthews and W. M. C. Foulkes, Ab initio solution of the many-electron Schrödinger equation with deep neural networks, Phys. Rev. Research 2, 033429 (2020), arXiv:1909.02487, doi:10.1103/PhysRevResearch.2.033429",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-12",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-12",
+        "method": "source text of arXiv:1909.02487 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; single reading",
+        "reported_as": "−95.8554(2)",
+        "note": "PRR 2, 033429 Table II, journal text line 494; arXiv text line 412 (same digits) | Hartree, total energy with nuclear repulsion (all-electron; FermiNet and CCSD(T) agree to mEh, so the same Hamiltonian); closed-shell singlet, N_up = N_dn",
+        "secondary_of": null
+      },
+      "corrections": [
+        {
+          "field": "geometry",
+          "conversion": "positions as printed x 1/0.52917721092 (ångström to bohr), unrounded",
+          "reason": "Table X is headed (a0), but the printed positions are in ångström (same in arXiv v1): read as bohr the bonds would be C-N 0.775 Å, C-H 0.58 Å, N-H 0.54 Å; read as ångström they are 1.464, 1.092-1.100 and 1.018 Å. RHF (pyscf 2.14, 2026-11-12): cc-pVQZ -90.9431 Eh with the positions as bohr, -95.2602 as ångström, against the paper's HF/CBS -95.2628 (Table II); control ozone (Table XI, bohr) cc-pVQZ -224.3465 against -224.3526. Converted by the ruling of 2026-11-12.",
+          "from": "TABLE X as printed (unit heading a0)",
+          "to": "bohr"
+        }
+      ]
+    },
+    {
+      "energy": -95.8653,
+      "sigma": null,
+      "energy_variance": null,
+      "dof": 18,
+      "einf": null,
+      "v_score": null,
+      "method": "RCCSD(T)",
+      "ansatz": null,
+      "method_detail": "all-electron, RHF reference; basis pair not stated (no 5Z printed) correlation, X^-3; extrapolated: 1/M → 0 (complete basis)",
+      "method_as_published": "RCCSD(T) [all-electron, RHF reference; basis pair not stated (no 5Z printed) correlation, X^-3; extrapolated: complete basis set]",
+      "family": "FCIQMC / CC",
+      "bound_type": "approximate",
+      "bound_type_reason": "finite-order perturbation theory, GW, or a perturbative correction to coupled cluster (track 3, 2026-10-21); error of unknown sign (RULES.md 13.4; assigned during source reading)",
+      "reference": "D. Pfau, J. S. Spencer, A. G. D. G. Matthews and W. M. C. Foulkes, Ab initio solution of the many-electron Schrödinger equation with deep neural networks, Phys. Rev. Research 2, 033429 (2020), arXiv:1909.02487, doi:10.1103/PhysRevResearch.2.033429",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-12",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-12",
+        "method": "source text of arXiv:1909.02487 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; single reading",
+        "reported_as": "−95.8653",
+        "note": "PRR 2, 033429 Table II, journal text line 494; arXiv text line 412 (same digits) | Hartree, total energy with nuclear repulsion (all-electron; FermiNet and CCSD(T) agree to mEh, so the same Hamiltonian); closed-shell singlet, N_up = N_dn",
+        "secondary_of": null
+      },
+      "corrections": [
+        {
+          "field": "geometry",
+          "conversion": "positions as printed x 1/0.52917721092 (ångström to bohr), unrounded",
+          "reason": "Table X is headed (a0), but the printed positions are in ångström (same in arXiv v1): read as bohr the bonds would be C-N 0.775 Å, C-H 0.58 Å, N-H 0.54 Å; read as ångström they are 1.464, 1.092-1.100 and 1.018 Å. RHF (pyscf 2.14, 2026-11-12): cc-pVQZ -90.9431 Eh with the positions as bohr, -95.2602 as ångström, against the paper's HF/CBS -95.2628 (Table II); control ozone (Table XI, bohr) cc-pVQZ -224.3465 against -224.3526. Converted by the ruling of 2026-11-12.",
+          "from": "TABLE X as printed (unit heading a0)",
+          "to": "bohr"
+        }
+      ]
+    },
+    {
+      "energy": -95.2628,
+      "sigma": null,
+      "energy_variance": null,
+      "dof": 18,
+      "einf": null,
+      "v_score": null,
+      "method": "HF",
+      "ansatz": null,
+      "method_detail": "restricted, E(X) = E_CBS + a exp(-bX); extrapolated: 1/M → 0 (complete basis)",
+      "method_as_published": "RHF [E(X) = E_CBS + a exp(-bX); extrapolated: complete basis set]",
+      "family": "mean field",
+      "bound_type": "extrapolated",
+      "bound_type_reason": "extrapolated to the complete basis set or to zero truncation error; not a bound (RULES.md 13.4; assigned during source reading)",
+      "reference": "D. Pfau, J. S. Spencer, A. G. D. G. Matthews and W. M. C. Foulkes, Ab initio solution of the many-electron Schrödinger equation with deep neural networks, Phys. Rev. Research 2, 033429 (2020), arXiv:1909.02487, doi:10.1103/PhysRevResearch.2.033429",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-12",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-12",
+        "method": "source text of arXiv:1909.02487 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; single reading",
+        "reported_as": "−95.2628",
+        "note": "PRR 2, 033429 Table II, journal text line 494; arXiv text line 412 (same digits) | Hartree, total energy with nuclear repulsion (all-electron; FermiNet and CCSD(T) agree to mEh, so the same Hamiltonian); closed-shell singlet, N_up = N_dn",
+        "secondary_of": null
+      },
+      "corrections": [
+        {
+          "field": "geometry",
+          "conversion": "positions as printed x 1/0.52917721092 (ångström to bohr), unrounded",
+          "reason": "Table X is headed (a0), but the printed positions are in ångström (same in arXiv v1): read as bohr the bonds would be C-N 0.775 Å, C-H 0.58 Å, N-H 0.54 Å; read as ångström they are 1.464, 1.092-1.100 and 1.018 Å. RHF (pyscf 2.14, 2026-11-12): cc-pVQZ -90.9431 Eh with the positions as bohr, -95.2602 as ångström, against the paper's HF/CBS -95.2628 (Table II); control ozone (Table XI, bohr) cc-pVQZ -224.3465 against -224.3526. Converted by the ruling of 2026-11-12.",
+          "from": "TABLE X as printed (unit heading a0)",
+          "to": "bohr"
+        }
+      ]
+    },
+    {
+      "energy": -95.8601,
+      "sigma": 0.00005,
+      "energy_variance": null,
+      "dof": 18,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "FermiNet",
+      "method_detail": "large network (Table V), dense determinants, envelope of [50]",
+      "method_as_published": "FermiNet [VMC, large network (Table V), dense determinants, envelope of [50]]",
+      "family": "other NQS",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "I. von Glehn, J. S. Spencer and D. Pfau, A Self-Attention Ansatz for Ab-initio Quantum Chemistry, The Eleventh International Conference on Learning Representations (ICLR 2023), arXiv:2211.13672",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-12",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-12",
+        "method": "source text of arXiv:2211.13672 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; single reading",
+        "reported_as": "-95.86010(5)",
+        "note": "arXiv:2211.13672v2 Table VII, text line 838 | Hartree, total energy, all-electron, basis-free; geometry of the FermiNet paper ([43] = arXiv:1909.02487, Appendix G and Table II), as Appendix A3 states; closed-shell singlet | instance from the round-3 ruling of 2026-11-12 (FermiNet Table X positions read as ångström)",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -95.85917,
+      "sigma": 0.00006,
+      "energy_variance": null,
+      "dof": 18,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "FermiNet",
+      "method_detail": "small network (Table V), dense determinants, envelope of [50]",
+      "method_as_published": "FermiNet [VMC, small network (Table V), dense determinants, envelope of [50]]",
+      "family": "other NQS",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "I. von Glehn, J. S. Spencer and D. Pfau, A Self-Attention Ansatz for Ab-initio Quantum Chemistry, The Eleventh International Conference on Learning Representations (ICLR 2023), arXiv:2211.13672",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-12",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-12",
+        "method": "source text of arXiv:2211.13672 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; single reading",
+        "reported_as": "-95.85917(6)",
+        "note": "arXiv:2211.13672v2 Table VII, text line 838 | Hartree, total energy, all-electron, basis-free; geometry of the FermiNet paper ([43] = arXiv:1909.02487, Appendix G and Table II), as Appendix A3 states; closed-shell singlet | instance from the round-3 ruling of 2026-11-12 (FermiNet Table X positions read as ångström)",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -95.86096,
+      "sigma": 0.00003,
+      "energy_variance": null,
+      "dof": 18,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "Psiformer",
+      "method_detail": "large network (Table V), no LayerNorm (Table VI)",
+      "method_as_published": "Psiformer [VMC, large network (Table V), no LayerNorm (Table VI)]",
+      "family": "transformer / ViT",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "I. von Glehn, J. S. Spencer and D. Pfau, A Self-Attention Ansatz for Ab-initio Quantum Chemistry, The Eleventh International Conference on Learning Representations (ICLR 2023), arXiv:2211.13672",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-12",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-12",
+        "method": "source text of arXiv:2211.13672 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; single reading",
+        "reported_as": "-95.86096(3)",
+        "note": "arXiv:2211.13672v2 Table VII, text line 838 | Hartree, total energy, all-electron, basis-free; geometry of the FermiNet paper ([43] = arXiv:1909.02487, Appendix G and Table II), as Appendix A3 states; closed-shell singlet | instance from the round-3 ruling of 2026-11-12 (FermiNet Table X positions read as ångström)",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -95.8605,
+      "sigma": 0.00004,
+      "energy_variance": null,
+      "dof": 18,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "Psiformer",
+      "method_detail": "small network (Table V), no LayerNorm (Table VI)",
+      "method_as_published": "Psiformer [VMC, small network (Table V), no LayerNorm (Table VI)]",
+      "family": "transformer / ViT",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "I. von Glehn, J. S. Spencer and D. Pfau, A Self-Attention Ansatz for Ab-initio Quantum Chemistry, The Eleventh International Conference on Learning Representations (ICLR 2023), arXiv:2211.13672",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-12",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-12",
+        "method": "source text of arXiv:2211.13672 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; single reading",
+        "reported_as": "-95.86050(4)",
+        "note": "arXiv:2211.13672v2 Table VII, text line 838 | Hartree, total energy, all-electron, basis-free; geometry of the FermiNet paper ([43] = arXiv:1909.02487, Appendix G and Table II), as Appendix A3 states; closed-shell singlet | instance from the round-3 ruling of 2026-11-12 (FermiNet Table X positions read as ångström)",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -95.86025,
+      "sigma": 0.00003,
+      "energy_variance": null,
+      "dof": 18,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "LapNet",
+      "method_detail": "Forward Laplacian, KFAC",
+      "method_as_published": "LapNet [VMC, Forward Laplacian, KFAC]",
+      "family": "transformer / ViT",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "R. Li, H. Ye, D. Jiang, X. Wen, C. Wang, Z. Li, X. Li, D. He, J. Chen, W. Ren & L. Wang, A computational framework for neural network-based variational Monte Carlo with Forward Laplacian, Nat. Mach. Intell. 6, 209–219 (2024), arXiv:2307.08214, doi:10.1038/s42256-024-00794-x",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-12",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-12",
+        "method": "source text of arXiv:2307.08214 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; single reading",
+        "reported_as": "-95.86025(3)",
+        "note": "Nat. Mach. Intell. 6, 209, Supplementary Table 6, SI text line 227; same digits in the arXiv text | Hartree, all-electron total energy, basis-free; closed shell, N_up = N_dn. Geometry: FermiNet (PRR 2, 033429) geometry, SI Note 2 (\"configurations … in Refs. [2,3]\"); instance as staged in round 3",
+        "secondary_of": null,
+        "journal_read": {
+          "checked_on": "2026-12-02",
+          "scope": "value",
+          "method": "Nat. Mach. Intell. 6, 209-219 (2024), doi:10.1038/s42256-024-00794-x: Supplementary Information, publisher PDF 42256_2024_794_MOESM1_ESM.pdf (static-content.springer.com, sha256 d6a688da4874626b...), pypdf layout mode; compared with arXiv:2307.08214v1 (only version) PDF, pypdf plain mode (layout mode returned empty pages); version: Nat. Mach. Intell. 6, 209 (2024) Supplementary Information + arXiv:2307.08214v1",
+          "location": "Supplementary Table 6, row methylamine, column LapNet (Ha)",
+          "reported_as": "-95.86025(3) Ha (total energy)",
+          "conversion": "total energy in Hartree as printed; stored = -95.86025, sigma = 3e-05 (last-digit parenthetical 3 x 10^-5)",
+          "note": "Supplementary Table 6, row methylamine, column LapNet (Ha): '-95.86025(3)' (my SI extraction line 227); arXiv v1 prints the same digits. SI Note 2: 'The configurations of molecules studied in the main text Fig.3a can be found in Refs.[2,3]' (FermiNet PRR 2, 033429; Psiformer ICLR 2023); the instance carries the geometry of the same source, shared with the FermiNet/Psiformer rows of Table 6. The authors' released configs (lapnet/configs/ferminet_system_configs.py, psiformer_system_configs.py, github.com/bytedance/LapNet, fetched 2026-12-02) have the same geometry (all pair distances equal to 1e-4 bohr). Closed shell. Kind: VMC energy of the trained LapNet, evaluated by MCMC without parameter updates, standard error by reblocking (arXiv v1 Sec. 4.1) -> variational, sigma = 1 standard error. Own computation (primary). No duplicate on the instance: no other row carries this number. The journal article body (nature.com HTML/PDF) is behind the subscription wall from this connection on 2026-12-02 (the .pdf URL redirected to the abstract page; the laptop was on an Init7 line, not the ETH network); the energies are only in the Supplementary Information, which the publisher serves openly, so the journal reading of every number is complete. Methods statements (C6, C7) are from arXiv v1 Section 4.1.",
+          "source_entry": "JP3-arxiv-2307-08214#38 (qmbl-verify 2026-12-02, journal versions)"
+        }
+      }
+    },
+    {
+      "energy": -95.86083,
+      "sigma": 0.00004,
+      "energy_variance": null,
+      "dof": 18,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "NucleoNet",
+      "method_detail": "single-geometry model, (h1, h2) = (64, 16), 16 determinants, HF pretraining, SPRING",
+      "method_as_published": "NucleoNet [VMC, single-geometry model, (h1, h2) = (64, 16), 16 determinants, HF pretraining, SPRING]",
+      "family": "other NQS",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "Q. Gao, Y. Huang, E. Hou, Y. Liu, J. Chen and H. Wang, NucleoNet: A Nuclear-Aware Determinant Ansatz for Multi-Geometry Neural Variational Monte Carlo, arXiv:2610.12985 (2026)",
+      "peer_reviewed": false,
+      "source": "track3-2026-11-12",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-12",
+        "method": "source text of arXiv:2610.12985 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; single reading",
+        "reported_as": "-95.86083(4) (total energy, Hartree)",
+        "note": "arXiv:2610.12985 SI Table S3 (NucleoNet column), text line 885 | Hartree, total energy, all-electron. Geometry: \"taken from the FermiNet benchmark protocol [2]\" (SI Sec. III), i.e. PRR 2, 033429 Table II and Appendix G, the instance staged in round 3. Closed-shell singlet.",
+        "secondary_of": null
+      }
+    }
+  ]
+}

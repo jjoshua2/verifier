@@ -1,0 +1,124 @@
+{
+  "model": "Holstein",
+  "lattice": "chain",
+  "n_sites": 16,
+  "boundary": "P",
+  "params": {
+    "t": 1,
+    "w": 1,
+    "g": 1.41421356237,
+    "spinless": true,
+    "N": 1
+  },
+  "instance_id": "Holstein/chain_16_P_f1_w1_g1.41421",
+  "rows": [
+    {
+      "energy": -2.99882816,
+      "sigma": null,
+      "energy_variance": null,
+      "dof": 1,
+      "einf": null,
+      "v_score": null,
+      "method": "ED",
+      "ansatz": null,
+      "method_detail": "12 phonons (3.0 × 10^7 states)",
+      "method_as_published": "ED, 12 phonons",
+      "family": "other",
+      "bound_type": "variational",
+      "bound_type_reason": "variational ansatz at a stated size; energy is an upper bound (assigned during source reading)",
+      "reference": "H. Fehske, unpublished exact diagonalization of the 16-site chain (private communication), printed in Bonča, Trugman & Batistić, Holstein polaron, Phys. Rev. B 60, 1633 (1999), Table I and Ref. 28 (Ref. [26] in arXiv:cond-mat/9812252v1), doi:10.1103/PhysRevB.60.1633, arXiv:cond-mat/9812252",
+      "peer_reviewed": true,
+      "source": "sweep-allresults-2026-11-16",
+      "provenance": "secondary",
+      "verified": {
+        "checked_on": "2026-11-16",
+        "method": "source text of arXiv:cond-mat/9812252 read locally (arXiv HTML or pypdf layout text); value copied from the harvested cell and the text, no LLM transcription of numbers; first reading and an adversarial second reading (2026-11-16)",
+        "reported_as": "-2.99882816",
+        "note": "Table I, λ/ω = √2, column ED N=16 (H. Fehske, private communication, Ref. [26]) (line 1147); version read: arXiv text (sources/cond-mat-9812252.txt); the journal version was not reached from this session, to be read on the verification pass (RULES.md 8) | Eq. (1), line 154: H = -t sum (c+_j c_j+1 + H.c.) - λ sum c+_j c_j (a_j + a+_j) + ω sum a+a, one electron; λ has units of energy (lines 157-163), so the instance's g is λ; t = 1 (lines 1050-1051); Table I at λ = ω = 1 and λ = √2, ω = 1. The ED column is H. Fehske's 16-site chain (Ref. [26], lines 1261-1264) with periodic boundaries (line 283: finite chains of N sites with periodic boundary conditions).",
+        "secondary_of": "Bonča, Trugman & Batistić, Holstein polaron, Phys. Rev. B 60, 1633 (1999), doi:10.1103/PhysRevB.60.1633, arXiv:cond-mat/9812252",
+        "journal_read": {
+          "checked_on": "2026-11-18",
+          "scope": "value",
+          "method": "arXiv:cond-mat/9812252v1 (qmbl sources/cond-mat-9812252.txt) and journal Phys. Rev. B 60, 1633 (1999), APS PDF (run sources/J-PhysRevB.60.1633.txt, pypdf layout; old font: '2' is the minus sign)",
+          "location": "Table I (arXiv line 1146-1147; journal p. 1636) and the footnote naming the ED: journal Ref. 28, arXiv Ref. [26]",
+          "reported_as": "−2.99882816 (column 'ED N=16', λ/ω = √2)",
+          "conversion": "total for one electron, t = 1 ('assumed here and throughout this work'), ω = 1, H = −t Σ(c†c + H.c.) − λ Σ c†c(a+a†) + ω Σ a†a: λ is the instance g; no shift",
+          "note": "Value, boundaries, filling and couplings agree; the journal prints the same digits as the arXiv text. Corrected on the same pass: reference (corrections.mjs).",
+          "source_entry": "SP1-holstein#30 (qmbl-verify 2026-11-18)"
+        }
+      },
+      "corrections": [
+        {
+          "field": "reference",
+          "from": "H. Fehske, private communication: exact diagonalization of the 16-site chain, printed in Bonča, Trugman & Batistić, Holstein polaron, Phys. Rev. B 60, 1633 (1999), Table I and Ref. [26], doi:10.1103/PhysRevB.60.1633, arXiv:cond-mat/9812252",
+          "to": "H. Fehske, unpublished exact diagonalization of the 16-site chain (private communication), printed in Bonča, Trugman & Batistić, Holstein polaron, Phys. Rev. B 60, 1633 (1999), Table I and Ref. 28 (Ref. [26] in arXiv:cond-mat/9812252v1), doi:10.1103/PhysRevB.60.1633, arXiv:cond-mat/9812252",
+          "reported_as": "−2.99882816 (column 'ED N=16', λ/ω = √2)",
+          "location": "Table I (arXiv line 1146-1147; journal p. 1636) and the footnote naming the ED: journal Ref. 28, arXiv Ref. [26]",
+          "version_read": "arXiv:cond-mat/9812252v1 (qmbl sources/cond-mat-9812252.txt) and journal Phys. Rev. B 60, 1633 (1999), APS PDF (run sources/J-PhysRevB.60.1633.txt, pypdf layout; old font: '2' is the minus sign)",
+          "conversion": "total for one electron, t = 1 ('assumed here and throughout this work'), ω = 1, H = −t Σ(c†c + H.c.) − λ Σ c†c(a+a†) + ω Σ a†a: λ is the instance g; no shift",
+          "checked_on": "2026-11-18",
+          "reason": "Value, cluster and couplings verified; the journal prints the same digits. The footnote that names H. Fehske's unpublished ED ('12 phonons, 3.0 × 10^7 basis states') is Ref. 28 in the journal (Ref. 26 there is Trugman in Plenum Press), Ref. [26] only in arXiv v1; the journal reference wins (RULES.md 8). Boundary: Bonča et al. state that finite-N ED energies are for chains 'with periodic boundary conditions' and the ED basis is 'symmetrized'; the basis size matches one electron on 16 sites with total phonon number ≤ 12 (C(28,12) = 30,421,755), so the truncation is in the total phonon number. bound_type variational (truncated ED) agrees. The reference opens with the person and 'unpublished', as the journal footnote calls the ED, so the source cell names H. Fehske (unpublished), quoted in Bonča et al. (1999) (2026-11-26).",
+          "source_entry": "SP1-holstein#30 (qmbl-verify 2026-11-18)"
+        },
+        {
+          "field": "verified.secondary_of",
+          "from": "arXiv:cond-mat/9812252",
+          "to": "Bonča, Trugman & Batistić, Holstein polaron, Phys. Rev. B 60, 1633 (1999), doi:10.1103/PhysRevB.60.1633, arXiv:cond-mat/9812252",
+          "reported_as": "−2.99882816",
+          "location": "Table I, column 'ED N=16', and journal Ref. 28 (H. Fehske's unpublished ED)",
+          "version_read": "journal Phys. Rev. B 60, 1633 (1999) and arXiv:cond-mat/9812252v1, as in the reference correction above (2026-11-18)",
+          "conversion": "none",
+          "checked_on": "2026-11-26",
+          "reason": "secondary_of named the quoting paper by its arXiv id while the reference names it by its DOI first, so the citation code took Bonča et al. for the row's own paper and the cell read 'Bonča et al. (1999)', as if they had produced the number. Naming the paper by its DOI makes the cell read 'H. Fehske (unpublished), quoted in Bonča et al. (1999)', as for the 26-site t-J rows (2026-10-27). Energy, provenance and quoting paper unchanged.",
+          "source_entry": "display of numbers that exist only in the quoting paper (2026-11-26)"
+        }
+      ]
+    },
+    {
+      "energy": -2.9988282058713973,
+      "sigma": null,
+      "energy_variance": null,
+      "dof": 1,
+      "einf": null,
+      "v_score": null,
+      "method": "ED",
+      "ansatz": null,
+      "method_detail": "one electron at k = 0 in a phonon basis grown by applying H (Bonča, Trugman & Batistić)",
+      "method_as_published": "ED, Bonča-Trugman-Batistić phonon basis",
+      "family": "other",
+      "bound_type": "variational",
+      "bound_type_reason": "lowest eigenvalue of H in a finite subspace of the instance's Hilbert space (a truncated phonon basis), an upper bound; deterministic (RULES.md 8.3, deterministic variational calculation)",
+      "reference": "jjoshua2, https://github.com/jjoshua2/open-problems @ d81560ff (exact diagonalization in a truncated phonon basis, folder qmbl-holstein-polaron; unpublished, QMBL issue #19)",
+      "peer_reviewed": false,
+      "source": "qmbl-issue-19",
+      "provenance": "unpublished",
+      "verified": {
+        "checked_on": "2026-12-17",
+        "method": "submitted through QMBL issue #19 with the code at a fixed commit, the commands and the logs; re-evaluated by QMBL by running that code (RULES.md 8.3, 8.4)",
+        "reported_as": "-2.9988282058713973 (E total, issue #19 table)",
+        "note": "Total energy, t = 1, one electron on the periodic 16-site chain, H = -t sum (c+c + h.c.) + w sum b+b + g sum n (b+ + b), w = 1, g = 1.41421356237. Basis: 1,375,174 states: one electron at k = 0 with the phonon configurations (relative to the electron) reached from the phonon vacuum by 19 applications of the off-diagonal part of H. The energy dropped by 1.3e-13 in the last enlargement of the basis (issue #19). The ground state is at k = 0: for one electron H is stoquastic after b -> -b and connected (Perron-Frobenius).",
+        "secondary_of": null,
+        "reevaluated": {
+          "energy": -2.9988282058714013,
+          "command": "python -I holstein1.py --N 16 --w 1 --g 1.41421356237 --gen 19 (the submitted code at its commit, inside checks/holstein-issue-19/sbx.sh)",
+          "code": "https://github.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/tree/main/checks/holstein-issue-19",
+          "agreement": "QMBL ran the submitted code at its commit in a sandbox without network on an AMD EPYC 9554 (2026-12-17): E_total -2.9988282058714013 in the same 1,375,174-state basis, residual 7.8e-15, a relative 1.3e-15 from the submitted value"
+        }
+      },
+      "submitted_by": {
+        "account": "jjoshua2",
+        "issue": "https://github.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/issues/19",
+        "system": "Grok Bot (agent)",
+        "human_checked": false
+      },
+      "artifacts": {
+        "code": "https://github.com/jjoshua2/open-problems",
+        "commit": "d81560ff",
+        "evaluation": "pip install numpy scipy && python holstein1.py --N 16 --w 1 --g 1.41421356237 --gen 19",
+        "basis": "1,375,174 states: one electron at k = 0 with the phonon configurations (relative to the electron) reached from the phonon vacuum by 19 applications of the off-diagonal part of H",
+        "log": "https://github.com/jjoshua2/open-problems/tree/d81560ff01268602cc0a7cf8e934af3a05b85e28/qmbl-holstein-polaron/logs",
+        "licence": "Apache-2.0"
+      }
+    }
+  ]
+}

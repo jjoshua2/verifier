@@ -1,0 +1,178 @@
+{
+  "model": "Molecule",
+  "lattice": "molecule",
+  "n_sites": 6,
+  "boundary": "O",
+  "n_electrons": 12,
+  "params": {
+    "formula": "CH4N",
+    "name": "methylenimmonium cation, C-N 1.39 Å, tau = 0",
+    "charge": 1,
+    "N_up": 6,
+    "N_dn": 6,
+    "basis": "none",
+    "variant": "ccecp (C, N; H all-electron)",
+    "geometry": [
+      {
+        "el": "C",
+        "r": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "el": "N",
+        "r": [
+          2.626719313145436,
+          0,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          -1.0289558748256762,
+          0,
+          1.78220070807731
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          -1.0289558748256762,
+          0,
+          -1.78220070807731
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          3.6277072413275486,
+          0,
+          -1.78220070807731
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          3.6277072413275486,
+          0,
+          1.78220070807731
+        ]
+      }
+    ],
+    "geometry_source": "arXiv:2503.19847 Supplementary Table 8 with d = 1.39 Å, tau = 0 (positions in Å, converted × 1/0.52917721092)"
+  },
+  "instance_id": "Molecule/CH4N-g543505_q1_s0_none_ccecp",
+  "rows": [
+    {
+      "energy": -17.70494,
+      "sigma": 0.00015,
+      "energy_variance": null,
+      "dof": 12,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "DeepQMC",
+      "method_detail": "transferable optimization over the 100-point (bond length × torsion) grid, evaluated at the ten tau = 0 geometries, 3 singlet states, dynamic state ordering, no shared electron-nucleus parameters",
+      "method_as_published": "DeepQMC (transferable) [VMC, transferable optimization over the 100-point (bond length × torsion) grid, evaluated at the ten tau = 0 geometries, 3 singlet states, dynamic state ordering, no shared electron-nucleus parameters]",
+      "family": "other NQS",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "Z. Schätzle, P. B. Szabó, A. Cuzzocrea, M. Mezera and F. Noé, Ab initio simulation of excited-state potential energy surfaces with transferable deep quantum Monte Carlo, Nat. Comput. Sci. (2026), arXiv:2503.19847, doi:10.1038/s43588-026-01065-y",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-12",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-12",
+        "method": "source text of arXiv:2503.19847 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; single reading",
+        "reported_as": "-17.70494(15)",
+        "note": "Nat. Comput. Sci. Supplementary Table 7, SI text line 335: \"1.390        -17.70494(15)       -17.41242(7)     -17.41726(\"; arXiv v2 same digits | Hartree, total energy; ccECP pseudopotentials (main text) on C and N, H all-electron (DeepQMC 1.3.0 default mask: nuclei with Z > 2; 12 valence electrons); the lowest of the three singlets (1A1); no triplet computed in the source | ECP mask from the cited code's default, not stated in the paper | reader confidence medium",
+        "secondary_of": null,
+        "journal_read": {
+          "checked_on": "2026-12-02",
+          "scope": "value",
+          "method": "Nat. Comput. Sci. 6, 1199 (2026) Supplementary Information (MOESM1_ESM.pdf, pypdf layout mode); arXiv:2503.19847v2 appendix A same digits",
+          "location": "Supplementary Table 7 (transferable on the 100-point grid, evaluated at the ten τ = 0 geometries), C–N bond length 1.390 Å, column 1A1 (lowest of three singlets)",
+          "reported_as": "-17.70494(15) Hartree (total energy)",
+          "conversion": "total energy in Hartree (ccECP on C and N), stored as printed; geometry = Supplementary Table 8 with d = 1.390 Å, τ = 0, recomputed: all 15 interatomic distances agree to 1e-6 bohr, hash 543505 reproduced",
+          "note": "journal SI and arXiv v2 print the same digits; energy, sigma, geometry, charge, spin sector, method string and bound_type (VMC: variational) agree; own computation (table caption); valence-only energy with ccECP; which nuclei carry the ECP is not printed, DeepQMC v1.3.0 (the cited code version) defaults to ECPs on Z > 2 only (hamil.py: 'use ECP only for atoms larger than He'), matching params.variant 'ccecp (C, N; H all-electron)'; no other row on the instance carries this number (data/Molecule/CH4N-g543505_q1_s0_none_ccecp.json read 2026-12-02)",
+          "source_entry": "JP2-arxiv-2503-19847#29 (qmbl-verify 2026-12-02, journal versions)"
+        }
+      }
+    },
+    {
+      "energy": -17.70478,
+      "sigma": 0.00009,
+      "energy_variance": null,
+      "dof": 12,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "DeepQMC",
+      "method_detail": "transferable optimization over the ten tau = 0 geometries, 3 singlet states, dynamic state ordering, no shared electron-nucleus parameters",
+      "method_as_published": "DeepQMC (transferable) [VMC, transferable optimization over the ten tau = 0 geometries, 3 singlet states, dynamic state ordering, no shared electron-nucleus parameters]",
+      "family": "other NQS",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "Z. Schätzle, P. B. Szabó, A. Cuzzocrea, M. Mezera and F. Noé, Ab initio simulation of excited-state potential energy surfaces with transferable deep quantum Monte Carlo, Nat. Comput. Sci. (2026), arXiv:2503.19847, doi:10.1038/s43588-026-01065-y",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-12",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-12",
+        "method": "source text of arXiv:2503.19847 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; single reading",
+        "reported_as": "-17.70478(9)",
+        "note": "Nat. Comput. Sci. Supplementary Table 6, SI text line 315: \"1.390         -17.70478(9)      -17.40999(10)     -17.41780(\"; arXiv v2 same digits | Hartree, total energy; ccECP pseudopotentials (main text) on C and N, H all-electron (DeepQMC 1.3.0 default mask: nuclei with Z > 2; 12 valence electrons); the lowest of the three singlets (1A1); no triplet computed in the source | ECP mask from the cited code's default, not stated in the paper | reader confidence medium",
+        "secondary_of": null,
+        "journal_read": {
+          "checked_on": "2026-12-02",
+          "scope": "value",
+          "method": "Nat. Comput. Sci. 6, 1199 (2026) Supplementary Information (MOESM1_ESM.pdf, pypdf layout mode); arXiv:2503.19847v2 appendix A same digits",
+          "location": "Supplementary Table 6 (transferable, ten τ = 0 geometries), C–N bond length 1.390 Å, column 1A1 (lowest of three singlets)",
+          "reported_as": "-17.70478(9) Hartree (total energy)",
+          "conversion": "total energy in Hartree (ccECP on C and N), stored as printed; geometry = Supplementary Table 8 with d = 1.390 Å, τ = 0, recomputed: all 15 interatomic distances agree to 1e-6 bohr, hash 543505 reproduced",
+          "note": "journal SI and arXiv v2 print the same digits; energy, sigma, geometry, charge, spin sector, method string and bound_type (VMC: variational) agree; own computation (table caption); valence-only energy with ccECP; which nuclei carry the ECP is not printed, DeepQMC v1.3.0 (the cited code version) defaults to ECPs on Z > 2 only (hamil.py: 'use ECP only for atoms larger than He'), matching params.variant 'ccecp (C, N; H all-electron)'; no other row on the instance carries this number (data/Molecule/CH4N-g543505_q1_s0_none_ccecp.json read 2026-12-02)",
+          "source_entry": "JP2-arxiv-2503-19847#30 (qmbl-verify 2026-12-02, journal versions)"
+        }
+      }
+    },
+    {
+      "energy": -17.70481,
+      "sigma": 0.00006,
+      "energy_variance": null,
+      "dof": 12,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "Psiformer",
+      "method_detail": "single-point optimization at each geometry, 3 singlet states with overlap penalty",
+      "method_as_published": "Psiformer [VMC, single-point optimization at each geometry, 3 singlet states with overlap penalty]",
+      "family": "transformer / ViT",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "Z. Schätzle, P. B. Szabó, A. Cuzzocrea, M. Mezera and F. Noé, Ab initio simulation of excited-state potential energy surfaces with transferable deep quantum Monte Carlo, Nat. Comput. Sci. (2026), arXiv:2503.19847, doi:10.1038/s43588-026-01065-y",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-12",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-12",
+        "method": "source text of arXiv:2503.19847 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; single reading",
+        "reported_as": "-17.70481(6)",
+        "note": "Nat. Comput. Sci. Supplementary Table 5, SI text line 297: \"1.390         -17.70481(6)      -17.41242(7)       -17.41811\"; arXiv v2 same digits | Hartree, total energy; ccECP pseudopotentials (main text) on C and N, H all-electron (DeepQMC 1.3.0 default mask: nuclei with Z > 2; 12 valence electrons); the lowest of the three singlets (1A1); no triplet computed in the source | ECP mask from the cited code's default, not stated in the paper | reader confidence medium",
+        "secondary_of": null,
+        "journal_read": {
+          "checked_on": "2026-12-02",
+          "scope": "value",
+          "method": "Nat. Comput. Sci. 6, 1199 (2026) Supplementary Information (MOESM1_ESM.pdf, pypdf layout mode); arXiv:2503.19847v2 appendix A same digits",
+          "location": "Supplementary Table 5 (single-point Psiformer), C–N bond length 1.390 Å, column 1A1 (lowest of three singlets)",
+          "reported_as": "-17.70481(6) Hartree (total energy)",
+          "conversion": "total energy in Hartree (ccECP on C and N), stored as printed; geometry = Supplementary Table 8 with d = 1.390 Å, τ = 0, recomputed: all 15 interatomic distances agree to 1e-6 bohr, hash 543505 reproduced",
+          "note": "journal SI and arXiv v2 print the same digits; energy, sigma, geometry, charge, spin sector, method string and bound_type (VMC: variational) agree; own computation (table caption); valence-only energy with ccECP; which nuclei carry the ECP is not printed, DeepQMC v1.3.0 (the cited code version) defaults to ECPs on Z > 2 only (hamil.py: 'use ECP only for atoms larger than He'), matching params.variant 'ccecp (C, N; H all-electron)'; no other row on the instance carries this number (data/Molecule/CH4N-g543505_q1_s0_none_ccecp.json read 2026-12-02)",
+          "source_entry": "JP2-arxiv-2503-19847#31 (qmbl-verify 2026-12-02, journal versions)"
+        }
+      }
+    }
+  ]
+}

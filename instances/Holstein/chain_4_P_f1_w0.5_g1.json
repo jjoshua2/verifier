@@ -1,0 +1,232 @@
+{
+  "model": "Holstein",
+  "lattice": "chain",
+  "n_sites": 4,
+  "boundary": "P",
+  "params": {
+    "t": 1,
+    "w": 0.5,
+    "g": 1,
+    "spinless": true,
+    "N": 1
+  },
+  "instance_id": "Holstein/chain_4_P_f1_w0.5_g1",
+  "rows": [
+    {
+      "energy": -2.501,
+      "sigma": 0.001,
+      "energy_variance": null,
+      "dof": 1,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "Gutzwiller",
+      "method_detail": "BCS state with electron-electron and phonon Jastrow factors, no electron-phonon correlation factor, phonon cutoff 40",
+      "method_as_published": "VMC, no e-ph correlation factor",
+      "family": "classic VMC",
+      "bound_type": "variational",
+      "bound_type_reason": "variational ansatz at a stated size; energy is an upper bound (assigned during source reading)",
+      "reference": "Ohgoe & Imada, Variational Monte Carlo method for electron-phonon coupled systems, Phys. Rev. B 89, 195139 (2014), doi:10.1103/PhysRevB.89.195139, arXiv:1403.4150",
+      "peer_reviewed": true,
+      "source": "sweep-allresults-2026-11-16",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-16",
+        "method": "source text of arXiv:1403.4150 read locally (arXiv HTML or pypdf layout text); value copied from the harvested cell and the text, no LLM transcription of numbers; first reading and an adversarial second reading (2026-11-16)",
+        "reported_as": "-2.501(1)",
+        "note": "Table I, column no e-ph correlation factor (line 412); version read: arXiv text (sources/1403.4150.txt); the journal version was not reached from this session, to be read on the verification pass (RULES.md 8) | Eq. (34), lines 331-334, H = -t sum (c+c + h.c.) + U sum n n - g sum (b+_i + b_i) n_i + ω sum b+b at U = 0, one electron on a 4-site periodic chain (line 341), ω/t = 0.5, λ = g^2/(2tω) = 1 (line 356), so g = 1; total energies.",
+        "secondary_of": null,
+        "journal_read": {
+          "checked_on": "2026-11-18",
+          "scope": "value",
+          "method": "arXiv:1403.4150v2 (qmbl sources/1403.4150.txt, pypdf layout) and journal Phys. Rev. B 89, 195139 (2014), APS PDF fetched 2026-11-18 (run sources/J-PhysRevB.89.195139.txt, pypdf layout)",
+          "location": "Table I, column 'No rc' (arXiv line 412; journal p. 195139-7)",
+          "reported_as": "−2.501(1) total energy, units of t, (Ne, N, U/t, ω/t, λ) = (1, 4, 0, 0.5, 1)",
+          "conversion": "total, no shift (coupling −g Σ(b†+b) n_i, Eq. (34), no zero-point term); λ = g²/(2tω) = 1 at ω/t = 0.5 gives g = 1; sigma 1e-3",
+          "note": "Identical in arXiv v2 and the journal. One electron on the 4-site periodic chain (Sec. IV A), U = 0, VMC phonon cutoff mmax_q = 40. bound_type variational agrees. The same table prints a quoted ED energy −2.8343 (F. Marsiglio, Physica C 244, 21 (1995), Mmax up to 40), lower than every VMC row; it is not in the table (see report). method_detail 'BCS state' follows Eqs. (2)-(5) and the description in arXiv:2405.08701; the paper does not state the one-body part it used for a single electron.",
+          "source_entry": "SP1-holstein#4 (qmbl-verify 2026-11-18)"
+        }
+      }
+    },
+    {
+      "energy": -2.775,
+      "sigma": 0.002,
+      "energy_variance": null,
+      "dof": 1,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "Gutzwiller",
+      "method_detail": "BCS state with electron-electron and phonon Jastrow factors and the electron-phonon correlation factor of range 0, phonon cutoff 40",
+      "method_as_published": "VMC, P_e-ph, rc = 0",
+      "family": "classic VMC",
+      "bound_type": "variational",
+      "bound_type_reason": "variational ansatz at a stated size; energy is an upper bound (assigned during source reading)",
+      "reference": "Ohgoe & Imada, Variational Monte Carlo method for electron-phonon coupled systems, Phys. Rev. B 89, 195139 (2014), doi:10.1103/PhysRevB.89.195139, arXiv:1403.4150",
+      "peer_reviewed": true,
+      "source": "sweep-allresults-2026-11-16",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-16",
+        "method": "source text of arXiv:1403.4150 read locally (arXiv HTML or pypdf layout text); value copied from the harvested cell and the text, no LLM transcription of numbers; first reading and an adversarial second reading (2026-11-16)",
+        "reported_as": "-2.775(2)",
+        "note": "Table I, column P_e-ph, rc = 0 (line 412); version read: arXiv text (sources/1403.4150.txt); the journal version was not reached from this session, to be read on the verification pass (RULES.md 8) | Eq. (34), lines 331-334, H = -t sum (c+c + h.c.) + U sum n n - g sum (b+_i + b_i) n_i + ω sum b+b at U = 0, one electron on a 4-site periodic chain (line 341), ω/t = 0.5, λ = g^2/(2tω) = 1 (line 356), so g = 1; total energies.",
+        "secondary_of": null,
+        "journal_read": {
+          "checked_on": "2026-11-18",
+          "scope": "value",
+          "method": "arXiv:1403.4150v2 (qmbl sources/1403.4150.txt, pypdf layout) and journal Phys. Rev. B 89, 195139 (2014), APS PDF fetched 2026-11-18 (run sources/J-PhysRevB.89.195139.txt, pypdf layout)",
+          "location": "Table I, column 'rc = 0' (arXiv line 412; journal p. 195139-7)",
+          "reported_as": "−2.775(2) total energy, units of t, (Ne, N, U/t, ω/t, λ) = (1, 4, 0, 0.5, 1)",
+          "conversion": "total, no shift (coupling −g Σ(b†+b) n_i, Eq. (34), no zero-point term); λ = g²/(2tω) = 1 at ω/t = 0.5 gives g = 1; sigma 2e-3",
+          "note": "Identical in arXiv v2 and the journal. One electron on the 4-site periodic chain (Sec. IV A), U = 0, VMC phonon cutoff mmax_q = 40. bound_type variational agrees. The same table prints a quoted ED energy −2.8343 (F. Marsiglio, Physica C 244, 21 (1995), Mmax up to 40), lower than every VMC row; it is not in the table (see report). method_detail 'BCS state' follows Eqs. (2)-(5) and the description in arXiv:2405.08701; the paper does not state the one-body part it used for a single electron.",
+          "source_entry": "SP1-holstein#5 (qmbl-verify 2026-11-18)"
+        }
+      }
+    },
+    {
+      "energy": -2.795,
+      "sigma": 0.001,
+      "energy_variance": null,
+      "dof": 1,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "Gutzwiller",
+      "method_detail": "BCS state with electron-electron and phonon Jastrow factors and the electron-phonon correlation factor of range 1, phonon cutoff 40",
+      "method_as_published": "VMC, P_e-ph, rc = 1",
+      "family": "classic VMC",
+      "bound_type": "variational",
+      "bound_type_reason": "variational ansatz at a stated size; energy is an upper bound (assigned during source reading)",
+      "reference": "Ohgoe & Imada, Variational Monte Carlo method for electron-phonon coupled systems, Phys. Rev. B 89, 195139 (2014), doi:10.1103/PhysRevB.89.195139, arXiv:1403.4150",
+      "peer_reviewed": true,
+      "source": "sweep-allresults-2026-11-16",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-16",
+        "method": "source text of arXiv:1403.4150 read locally (arXiv HTML or pypdf layout text); value copied from the harvested cell and the text, no LLM transcription of numbers; first reading and an adversarial second reading (2026-11-16)",
+        "reported_as": "-2.795(1)",
+        "note": "Table I, column P_e-ph, rc = 1 (line 412); version read: arXiv text (sources/1403.4150.txt); the journal version was not reached from this session, to be read on the verification pass (RULES.md 8) | Eq. (34), lines 331-334, H = -t sum (c+c + h.c.) + U sum n n - g sum (b+_i + b_i) n_i + ω sum b+b at U = 0, one electron on a 4-site periodic chain (line 341), ω/t = 0.5, λ = g^2/(2tω) = 1 (line 356), so g = 1; total energies.",
+        "secondary_of": null,
+        "journal_read": {
+          "checked_on": "2026-11-18",
+          "scope": "value",
+          "method": "arXiv:1403.4150v2 (qmbl sources/1403.4150.txt, pypdf layout) and journal Phys. Rev. B 89, 195139 (2014), APS PDF fetched 2026-11-18 (run sources/J-PhysRevB.89.195139.txt, pypdf layout)",
+          "location": "Table I, column 'rc = 1' (arXiv line 412; journal p. 195139-7)",
+          "reported_as": "−2.795(1) total energy, units of t, (Ne, N, U/t, ω/t, λ) = (1, 4, 0, 0.5, 1)",
+          "conversion": "total, no shift (coupling −g Σ(b†+b) n_i, Eq. (34), no zero-point term); λ = g²/(2tω) = 1 at ω/t = 0.5 gives g = 1; sigma 1e-3",
+          "note": "Identical in arXiv v2 and the journal. One electron on the 4-site periodic chain (Sec. IV A), U = 0, VMC phonon cutoff mmax_q = 40. bound_type variational agrees. The same table prints a quoted ED energy −2.8343 (F. Marsiglio, Physica C 244, 21 (1995), Mmax up to 40), lower than every VMC row; it is not in the table (see report). method_detail 'BCS state' follows Eqs. (2)-(5) and the description in arXiv:2405.08701; the paper does not state the one-body part it used for a single electron.",
+          "source_entry": "SP1-holstein#6 (qmbl-verify 2026-11-18)"
+        }
+      }
+    },
+    {
+      "energy": -2.796,
+      "sigma": 0.001,
+      "energy_variance": null,
+      "dof": 1,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "Gutzwiller",
+      "method_detail": "BCS state with electron-electron and phonon Jastrow factors and the electron-phonon correlation factor of range 2, phonon cutoff 40",
+      "method_as_published": "VMC, P_e-ph, rc = 2",
+      "family": "classic VMC",
+      "bound_type": "variational",
+      "bound_type_reason": "variational ansatz at a stated size; energy is an upper bound (assigned during source reading)",
+      "reference": "Ohgoe & Imada, Variational Monte Carlo method for electron-phonon coupled systems, Phys. Rev. B 89, 195139 (2014), doi:10.1103/PhysRevB.89.195139, arXiv:1403.4150",
+      "peer_reviewed": true,
+      "source": "sweep-allresults-2026-11-16",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-16",
+        "method": "source text of arXiv:1403.4150 read locally (arXiv HTML or pypdf layout text); value copied from the harvested cell and the text, no LLM transcription of numbers; first reading and an adversarial second reading (2026-11-16)",
+        "reported_as": "-2.796(1)",
+        "note": "Table I, column P_e-ph, rc = 2 (line 412); version read: arXiv text (sources/1403.4150.txt); the journal version was not reached from this session, to be read on the verification pass (RULES.md 8) | Eq. (34), lines 331-334, H = -t sum (c+c + h.c.) + U sum n n - g sum (b+_i + b_i) n_i + ω sum b+b at U = 0, one electron on a 4-site periodic chain (line 341), ω/t = 0.5, λ = g^2/(2tω) = 1 (line 356), so g = 1; total energies.",
+        "secondary_of": null,
+        "journal_read": {
+          "checked_on": "2026-11-18",
+          "scope": "value",
+          "method": "arXiv:1403.4150v2 (qmbl sources/1403.4150.txt, pypdf layout) and journal Phys. Rev. B 89, 195139 (2014), APS PDF fetched 2026-11-18 (run sources/J-PhysRevB.89.195139.txt, pypdf layout)",
+          "location": "Table I, column 'rc = 2' (arXiv line 412; journal p. 195139-7)",
+          "reported_as": "−2.796(1) total energy, units of t, (Ne, N, U/t, ω/t, λ) = (1, 4, 0, 0.5, 1)",
+          "conversion": "total, no shift (coupling −g Σ(b†+b) n_i, Eq. (34), no zero-point term); λ = g²/(2tω) = 1 at ω/t = 0.5 gives g = 1; sigma 1e-3",
+          "note": "Identical in arXiv v2 and the journal. One electron on the 4-site periodic chain (Sec. IV A), U = 0, VMC phonon cutoff mmax_q = 40. bound_type variational agrees. The same table prints a quoted ED energy −2.8343 (F. Marsiglio, Physica C 244, 21 (1995), Mmax up to 40), lower than every VMC row; it is not in the table (see report). method_detail 'BCS state' follows Eqs. (2)-(5) and the description in arXiv:2405.08701; the paper does not state the one-body part it used for a single electron.",
+          "source_entry": "SP1-holstein#7 (qmbl-verify 2026-11-18)"
+        }
+      }
+    },
+    {
+      "energy": -2.8343,
+      "sigma": null,
+      "energy_variance": null,
+      "dof": 1,
+      "einf": null,
+      "v_score": null,
+      "method": "ED",
+      "ansatz": null,
+      "method_detail": "",
+      "method_as_published": "ED",
+      "family": "other",
+      "bound_type": "variational",
+      "bound_type_reason": "variational ansatz at a stated size; energy is an upper bound (assigned during source reading)",
+      "reference": "F. Marsiglio, ED data (Physica C 244, 21 (1995), Ref. [5]; the acknowledgements thank F. Marsiglio for providing his ED data), printed in Ohgoe & Imada, Variational Monte Carlo method for electron-phonon coupled systems, Phys. Rev. B 89, 195139 (2014), Table I, doi:10.1103/PhysRevB.89.195139, arXiv:1403.4150",
+      "peer_reviewed": true,
+      "source": "sweep-allresults-2026-11-26",
+      "provenance": "secondary",
+      "verified": {
+        "checked_on": "2026-11-26",
+        "method": "source text of arXiv:1403.4150 read locally (arXiv HTML or pypdf layout text); value copied from the harvested cell and the text, no LLM transcription of numbers; re-read 2026-11-26 and a filing check 2026-11-26",
+        "reported_as": "-2.8343",
+        "note": "Table I, column ED (sources/1403.4150.txt line 412, caption lines 414-417: 'ED ground-state energy[5] at (Ne, N, U/t, omega/t, lambda) = (1, 4, 0, 0.5, 1)'); Ref. [5] = Marsiglio, Physica C 244, 21 (1995) (line 580); acknowledgements line 559. The cited paper plots its energies (Fig. 1) and does not print this digit string (journal scan read 2026-11-24, qmbl-worklist/2026-11-24-holstein/HELD.md), so the number exists only in the quoting paper as data supplied by the author. Version read: arXiv text; the journal text of PRB 89, 195139 gives the same Table I (chain_4_P_f1_w0.5_g1 rows verified 2026-11-18). | Eq. (34), lines 331-338: H = -t sum (c+c + h.c.) + U sum n_up n_dn - g sum (b+_i + b_i) n_i + omega sum b+_i b_i, coupling to n_i, no zero-point term; 'one-dimensional system with N = 4 sites under the periodic boundary condition' (line 341); (Ne, N, U/t, omega/t, lambda) = (1, 4, 0, 0.5, 1) (lines 415-416), lambda = g^2/(2 t omega) (line 356), so g = 1; one electron, so U drops out and spinless f1 is the same problem. Total energy in units of t; eps = -2.8343 / 4. No conversion (coupling to n_i, no shift for the instance's own form). Implied, not stated (RULES.md 8): the ED energy zero has no oscillator zero-point term. The same table prints VMC values of the Eq. (34) Hamiltonian, -2.501 to -2.796, 0.04 to 0.33 above the ED number, while a zero-point term would shift the ED number by +N omega/2 = +1.0; the same paper's Fig. 1 plots ED and VMC on one axis and states 'good agreement ... for large lambda'. Only the zero-point-free reading fits.",
+        "secondary_of": "arXiv:1403.4150"
+      }
+    },
+    {
+      "energy": -2.8343490235198248,
+      "sigma": null,
+      "energy_variance": null,
+      "dof": 1,
+      "einf": null,
+      "v_score": null,
+      "method": "ED",
+      "ansatz": null,
+      "method_detail": "one electron at k = 0 in a phonon basis grown by applying H (Bonča, Trugman & Batistić)",
+      "method_as_published": "ED, Bonča-Trugman-Batistić phonon basis",
+      "family": "other",
+      "bound_type": "variational",
+      "bound_type_reason": "lowest eigenvalue of H in a finite subspace of the instance's Hilbert space (a truncated phonon basis), an upper bound; deterministic (RULES.md 8.3, deterministic variational calculation)",
+      "reference": "jjoshua2, https://github.com/jjoshua2/open-problems @ d81560ff (exact diagonalization in a truncated phonon basis, folder qmbl-holstein-polaron; unpublished, QMBL issue #19)",
+      "peer_reviewed": false,
+      "source": "qmbl-issue-19",
+      "provenance": "unpublished",
+      "verified": {
+        "checked_on": "2026-12-17",
+        "method": "submitted through QMBL issue #19 with the code at a fixed commit, the commands and the logs; re-evaluated by QMBL by running that code (RULES.md 8.3, 8.4)",
+        "reported_as": "-2.8343490235198248 (E total, issue #19 table)",
+        "note": "Total energy, t = 1, one electron on the periodic 4-site chain, H = -t sum (c+c + h.c.) + w sum b+b + g sum n (b+ + b), w = 0.5, g = 1. Basis: 15,576 states: one electron at k = 0 with the phonon configurations (relative to the electron) reached from the phonon vacuum by 25 applications of the off-diagonal part of H. The energy dropped by 3.6e-11 in the last enlargement of the basis (issue #19). The ground state is at k = 0: for one electron H is stoquastic after b -> -b and connected (Perron-Frobenius).",
+        "secondary_of": null,
+        "reevaluated": {
+          "energy": -2.834349023519828,
+          "command": "python -I holstein1.py --N 4 --w 0.5 --g 1 --gen 25 (the submitted code at its commit, inside checks/holstein-issue-19/sbx.sh)",
+          "code": "https://github.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/tree/main/checks/holstein-issue-19",
+          "agreement": "QMBL ran the submitted code at its commit in a sandbox without network on an AMD EPYC 9554 (2026-12-17): E_total -2.834349023519828 in the same 15,576-state basis, residual 1.0e-14, a relative 1.1e-15 from the submitted value"
+        }
+      },
+      "submitted_by": {
+        "account": "jjoshua2",
+        "issue": "https://github.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/issues/19",
+        "system": "Grok Bot (agent)",
+        "human_checked": false
+      },
+      "artifacts": {
+        "code": "https://github.com/jjoshua2/open-problems",
+        "commit": "d81560ff",
+        "evaluation": "pip install numpy scipy && python holstein1.py --N 4 --w 0.5 --g 1 --gen 25",
+        "basis": "15,576 states: one electron at k = 0 with the phonon configurations (relative to the electron) reached from the phonon vacuum by 25 applications of the off-diagonal part of H",
+        "log": "https://github.com/jjoshua2/open-problems/tree/d81560ff01268602cc0a7cf8e934af3a05b85e28/qmbl-holstein-polaron/logs",
+        "licence": "Apache-2.0"
+      }
+    }
+  ]
+}

@@ -1,0 +1,105 @@
+{
+  "model": "Molecule",
+  "lattice": "molecule",
+  "n_sites": 6,
+  "boundary": "O",
+  "n_electrons": 16,
+  "params": {
+    "formula": "C2H4",
+    "name": "ethylene, torsion 15°",
+    "charge": 0,
+    "N_up": 8,
+    "N_dn": 8,
+    "basis": "none",
+    "geometry": [
+      {
+        "el": "C",
+        "r": [
+          -1.275565134081417,
+          0,
+          0
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          1.275565134081417,
+          0,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          -2.348740600221915,
+          0,
+          -1.758012213682877
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          -2.348740600221915,
+          0,
+          1.758012213682877
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          2.348740600221915,
+          -0.4550070424239709,
+          -1.6981094001279071
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          2.348740600221915,
+          0.4550070424239709,
+          1.6981094001279071
+        ]
+      }
+    ],
+    "geometry_source": "arXiv:2503.19847 (Nat. Comput. Sci. 2026) Supplementary Table 2, torsion column, tau = 15° (positions in Å, converted × 1/0.52917721092)"
+  },
+  "instance_id": "Molecule/C2H4-gb537ba_q0_s0_none",
+  "rows": [
+    {
+      "energy": -78.57895,
+      "sigma": 0.00016,
+      "energy_variance": null,
+      "dof": 16,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "DeepQMC",
+      "method_detail": "transferable optimization over the 9 torsion geometries, 2 singlet states with overlap penalty, dynamic state ordering, shared electron-nucleus transformer parameters",
+      "method_as_published": "DeepQMC (transferable) [VMC, transferable optimization over the 9 torsion geometries, 2 singlet states with overlap penalty, dynamic state ordering, shared electron-nucleus transformer parameters]",
+      "family": "other NQS",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "Z. Schätzle, P. B. Szabó, A. Cuzzocrea, M. Mezera and F. Noé, Ab initio simulation of excited-state potential energy surfaces with transferable deep quantum Monte Carlo, Nat. Comput. Sci. (2026), arXiv:2503.19847, doi:10.1038/s43588-026-01065-y",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-12",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-12",
+        "method": "source text of arXiv:2503.19847 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; single reading",
+        "reported_as": "-78.57895(16)",
+        "note": "Nat. Comput. Sci. Supplementary Table 1 (torsion), SI text line 204: \"15       -78.57895(16)     -78.31041(17)          \"; arXiv v2 same digits | Hartree, total energy, all-electron, basis-free; the lower of the two lowest singlet states at this geometry (column A1g), which the paper calls the ground state; no higher-spin state computed in the source",
+        "secondary_of": null,
+        "journal_read": {
+          "checked_on": "2026-12-02",
+          "scope": "value",
+          "method": "Nat. Comput. Sci. 6, 1199 (2026) Supplementary Information (MOESM1_ESM.pdf, pypdf layout mode); arXiv:2503.19847v2 appendix A same digits",
+          "location": "Supplementary Table 1 (ethylene torsion/pyramidalization evaluation energies), torsion angle 15°, column A1g (lowest of the two printed singlets; B1u = -78.31041(17))",
+          "reported_as": "-78.57895(16) Hartree (total energy)",
+          "conversion": "total energy in Hartree, stored as printed; geometry = Supplementary Table 2 torsion column at τ = 15°, recomputed: all 15 interatomic distances agree to 1e-6 bohr, hash b537ba reproduced",
+          "note": "journal SI and arXiv v2 print the same digits; energy, sigma, geometry, charge, spin sector, method string and bound_type (VMC: variational) agree; own computation (table caption); the source targets the two lowest singlets with the spin penalty and prints no triplet energy for ethylene; no other row on the instance carries this number (data/Molecule/C2H4-gb537ba_q0_s0_none.json read 2026-12-02)",
+          "source_entry": "JP2-arxiv-2503-19847#19 (qmbl-verify 2026-12-02, journal versions)"
+        }
+      }
+    }
+  ]
+}

@@ -27,12 +27,21 @@ What leaves every number as it is happens by itself, for `pair` and `score` alik
 
 | By itself | Where | What it does | When it steps back |
 |---|---|---|---|
-| Saved progress | Hubbard, t-J, spins | the same command continues a killed run | see the next section |
+| Saved progress | Hubbard, t-J, spins, phonons and bosons, and electrons in open space (atoms, molecules, hydrogen, quantum dots) | the same command continues a killed run | see the next section |
 | Compact second estimator (`--spin-compact`) | spins, second sampler | skips connected rows with zero weight. Every block is checked against the dense estimator | if the first check differs, the block and the rest of the run use the dense estimator. The log and `compact_fallback` on the card say why |
 | Reuse of repeated inputs (`--spin-host-dedup`) | spins with a `c:` state, first sampler | evaluates runs of identical configurations once per energy call | if the first call with repeats differs in any bit, all calls are ordinary from then on. `spin_host_fallback` on the card says why |
 | Spin report (`--spin-diagnostics`) | spins, both samplers | writes `*.diagnostics.json` and prints warnings | it never stops a run, because its signs can be wrong |
 | Stop of a run that can't finish | Hubbard, t-J, spins | ends burn-in or sampling once the rest would miss `--max-hours` even at twice the best speed measured so far | time alone decides, never an energy. While other work keeps the machine busy it only warns. The card is unqualified with `stop: cannot_finish_in_time`, and the log suggests a longer limit |
 | Energy check without padding | Hubbard, t-J, spins, impurities, hydrogen in a basis, both samplers | leaves out rows that only fill up a sample, and evaluates more rows per call | if log psi of the same rows depends on the batch, the check starts again with 64 rows per call. `speedups` on the card says how many rows it used and why not more |
+
+One more thing happens by itself and does draw other samples. The second spin sampler keeps a sample every
+4 sweeps instead of every sweep. Its 1,024 chains hold only 64 samples each, and one sweep apart, chains that have
+settled fail the R-hat test on near-critical states. The warm-up, the 65,536 samples and every limit are
+the same, and the run needs about 5% more sweeps. The card says `sweeps_per_sample`, and the audit
+refuses a second spin card without it. The acceptance gate still counts movement from sweep to sweep, so its lower
+limit means the same. Its test for frozen chains looks at the last quarter of the run, which is now 64 sweeps
+instead of 16, so a chain that rests for a short while no longer counts as frozen. See the
+[test on states with known energies](experiments/spin_second_spacing/README.md).
 
 `--plain` turns all of them off. An option given by hand still counts next to it.
 
@@ -85,7 +94,8 @@ differ. The scorecard lists each restart in `resumed_at`.
   warnings, history and trace witnesses. The first report appears with the first checkpoint.
   An existing trace must match the report and the replay. The diagnostics alone cannot restore
   a run. Earlier revisions and warm-start screens cannot supply a checkpoint for this code.
-- **Without progress** are quantum dots, hydrogen, impurity models and MPS runs, spin
+- **Electrons in open space** save after every 100 moves of the burn-in and every block, but never spend more than about 5 % of the time on it.
+- **Without progress** are solids, hydrogen in a basis set, impurity models and MPS runs, spin
   screens (early abort or custom starts), `--upstream`, and scores without `--out`. If a save
   fails, the log says so and the measurement proceeds from memory. Keep progress files private.
   Their checksum catches accidental damage. It cannot authenticate someone else's measurement.
@@ -246,6 +256,12 @@ orbitals are empty, so the energy is an upper bound for the whole basis. Nothing
 picks this route from the instance and the file, and says so when a file doesn't fit it. Determinants (`det:`) are scored
 as before. [MPS_FORMAT.md](MPS_FORMAT.md) has the file format and `adapters/mps_block2.py` writes it from block2.
 
+From 600 basis functions on, the integrals of a state's own orbitals are added up piece by piece in memory, where pyscf would write up to
+250 GB to disk. Pairs of functions without any integral above 1e-13 are skipped. The largest rows, 50 atoms in cc-pV5Z with 2,750 functions,
+take hours on a few cores, once for each set of orbitals: the work is saved every 5 minutes in `~/.cache/qrec-verify` (or `QREC_CACHE`), a
+killed run continues there, and the second score of a pair reuses it. Set `OMP_NUM_THREADS` to the number of free cores,
+since threads that wait for busy cores slow this step down many times.
+
 When the second cut fits the memory and operation limits, the energies must agree within
 `1e-9 * max(1, abs(E))`. A skipped cut produces a warning. The sampling check also warns if it
 cannot run, including above 80 orbitals or when too many configurations are connected. Both scores of a pair contract the same sum, so a pair checks the
@@ -288,6 +304,175 @@ Guide alone leaves production unchanged. Dense replays in both guided
 modes now use LU directly and skip unused inverse rebuilds.
 Check the [full-width diagnostic](https://github.com/jjoshua2/verifier/blob/research-stable/experiments/spin_production/refreshed/README.md)
 before planning a pair. Keep each run on its starting verifier revision.
+
+## Phonons and bosons on a lattice
+
+`score`, `pair`, `info`, `neel-check` and `probe` now take QMBL's `Holstein` (29 rows), `HubbardHolstein` (43) and
+`BoseHubbard` (8) instances. QMBL's verifier has no such route yet, so a pair is research evidence only.
+
+A state is log psi of occupation numbers, in plain integers:
+
+| Instance | One row of numbers |
+|---|---|
+| Holstein with spinless fermions, `f<N>` | electrons on sites 0 .. L-1, then phonons on sites 0 .. L-1 |
+| Holstein `e<N>`, Hubbard-Holstein | down electrons, then up electrons, then phonons, L numbers each |
+| Bose-Hubbard | bosons on sites 0 .. L-1, site (x, y) of a square is x L + y |
+
+Fermion signs follow the order of the row, as for Hubbard. An antiperiodic chain (`A`) has the opposite sign on the hop
+between the last site and the first. All state formats work (`jax:`, `flax`, `python:`, `torch:`, `c:`, `julia:`).
+
+**Nothing about a phonon cutoff has to be declared.** The verifier counts up to 127 bosons on a site and sets psi to zero above
+that, in the sampler and in the local energy alike. The number it measures is the energy of the state cut that way, and that
+is an upper bound for every state; a score is an estimate of it with an error bar. The card says `max_occupation`. What would break the bound is to sample below a cutoff and still count the amplitude
+above it in the local energy. A test has a state that lands below the exact ground state in that way, and the
+verifier's number for the same state stays above it. If your state has a cutoff of its own, return `-inf` above it.
+
+- **Samplers.** The first moves electrons along bonds, exchanges neighbouring sites together with their phonons and changes one
+  phonon at a time. The second moves electrons and phonons between any two sites, near ones more often, adds or removes
+  several phonons at once, and turns a window of sites by one, which flips a charge order. Settings: 64 and 128 chains, 1,024 warm-up sweeps, 131,072 samples. Bosons: moves along bonds, and
+  moves or exchanges between any two sites.
+- **Matrix elements** come from two codes. A compiled operator gives every energy. Plain loops over the formulas recompute 32
+  of them in the first block and 4 in every later one.
+- **Floor.** An energy more than three error bars below a proven lower bound fails. The bound completes the square of each
+  oscillator, and for bosons fills the lattice evenly. It is far from tight.
+- **Known state** (`neel-check`): shifted oscillators around fixed electrons, or all bosons in the uniform orbital, on the
+  instance itself.
+- **Saved progress** works as for the other lattices.
+
+Not covered: matrix product states, phonons on other lattices than a chain, and infinite systems.
+
+## Atoms and molecules with all electrons
+
+`score`, `pair` and `probe` now take QMBL's `Atom` (33 rows) and `Molecule` (253 rows) instances with basis `none` and all electrons,
+from 2 to 116 electrons. QMBL's verifier has no such route yet, so a pair is research evidence only. Rows with a pseudopotential
+or a basis set have sections of their own below.
+
+A state takes x of shape (batch, 3 N), positions in bohr in the frame of the instance's geometry (an atom sits at the origin),
+the N_up spin-up electrons first, and returns log psi or (sign, log|psi|), as for hydrogen in open space. The energy is the total
+in hartree, with the nuclear repulsion.
+
+- **Samplers.** The first moves all electrons, each by a tuned factor times a width that grows from 1 / (1 + Z)
+  at a nucleus to 1 bohr far out, and corrects for the unequal widths. The second moves one electron at a time by a step whose width is drawn anew each time.
+- **Kinetic energy.** Two independent calculations, as elsewhere. The finite-difference step shrinks near a nucleus and near another electron.
+- **Hidden weight.** The compression check also pulls single electrons towards one nucleus of each element, from 2 bohr down to 1e-8 bohr.
+- **Floor.** An energy more than three error bars below a proven lower bound fails. The bound puts independent electrons in the
+  field of one nucleus with the whole charge. It is far from tight.
+- **Known states.** One electron at any charge (exact at every point), two electrons in closed form, and pyscf's Hartree-Fock
+  determinant of the instance itself in a 6-31G basis: `python op_verify.py neel-check --instance-file instance.json` (needs pyscf).
+- **Samples.** 2^20 for up to 30 electrons, 2^18 above, the electron gas's rule. Above 30 electrons no correlated state has
+  been measured with all electrons yet, so call such a result provisional until one has. A killed run continues by the same command. Set `--max-hours`
+  for the whole run.
+
+Not covered: frozen cores and elements beyond krypton.
+
+## Pseudopotentials
+
+QMBL's 146 `Atom` and `Molecule` rows with a pseudopotential are scored like the all-electron ones: ccECP, BFD and Stuttgart (without
+its core-polarization term) with the tables that pyscf ships, as the rows ask for, and eCEPP with the authors' tables. A state is a function of the valence electrons only.
+Nuclei without a potential in the row, usually hydrogen, keep all their electrons.
+
+A pseudopotential acts differently on s, p and d waves. For each electron near a core the verifier turns the electron around the
+nucleus and averages psi over the directions, 12 in the first measurement and 26 in the second, at a random angle that depends on the
+configuration and the seed. One such average is a random estimate of the
+exact one. Over all angles it has no error for any psi, so a pair's energy is an estimate of the state's true energy, with the usual
+error bars and no bias from the angles. The two measurements use other angles and other sets of directions, and their agreement
+tests this. The locality approximation of other codes is not used. It costs up to 12 or 26 more evaluations of psi per electron close to a core.
+
+- **Checks.** Every score recomputes the potential on 4 samples with plain loops. The lower bound uses the potential itself, with levels from a
+  fine grid and a margin of 0.2 percent. For one electron it is the exact energy up to that margin.
+- **Known states** (`neel-check`): pyscf's Hartree-Fock determinant with the same potential.
+
+- **eCEPP** (28 rows). The tables are those of J. R. Trail and R. J. Needs, J. Chem. Phys. 146, 204107 (2017), CC BY 4.0, as copied by the
+  [QMCPACK pseudopotential library](https://github.com/QMCPACK/pseudopotentiallibrary). 14 rows add core polarization: every core
+  gains `-alpha |F|^2 / 2` in the field F of all electrons and of the other nuclei, which couples the electrons in pairs. With one
+  electron, lithium, the exact levels are -0.19785 with it and -0.19586 without, just below the listed -0.19783 and -0.19585.
+  The electrons' field is cut off near the core as the paper says. The field of the other nuclei is not, which the paper leaves open;
+  with the same cut-off LiH changes by less than 1e-6 hartree.
+
+**Checked against numbers that need no sampling.** The listed energies are neural-network VMC, upper bounds of the row's Hamiltonian, so the exact
+energy must be just below them. It is, for 15 of 16 rows with one or two valence electrons:
+
+- One electron: the radial equation gives -0.196326 (BFD), -0.196853 (ccECP), -0.196037 (Stuttgart), -0.197850 and -0.195864 (eCEPP with and
+  without core polarization) for Li, and -0.182144, -0.186206 and -0.182127 for Na. All are 1e-5 to 5e-5 below the listed values.
+- Two electrons: partial waves in B-splines, extrapolated to about 1e-5, give -1.01019 (BFD), -1.01017 (ccECP), -1.01099 (Stuttgart) and -1.00771
+  (eCEPP without core polarization) for Be, and -0.81981, -0.82349 and -0.82074 for Mg. The same program gives -2.90372 for helium.
+- **Beryllium with core polarization does not fit: -1.01206 here, -1.01315 listed, 1.1 millihartree lower.** Without the part of the term
+  that couples the two electrons the program gives -1.01317. The source of the listed value (arXiv 2403.08287, Eq. 11) also shows the one-electron part
+  only.
+  The verifier keeps the whole term, as the potential's authors describe it, and its energy is
+  0.2 millihartree from the two measured ionisation energies of beryllium (NIST, together 1.01185 hartree). **For the 13 rows with core
+  polarization and more than one electron, a listed energy and a score cannot be compared: they belong to two Hamiltonians.** The score card, the
+  pair's `summary.json` and `info` say so, and `combine` gives no gap and no record mark there.
+
+## Hydrogen solids
+
+`score`, `pair`, `probe`, `info` and `neel-check` take QMBL's 11 `Solid` rows: 8 to 128 hydrogen atoms at fixed positions in a periodic
+cube, without a basis set, at the Gamma point. QMBL's verifier has no such route yet, so a pair is research evidence only.
+
+A state takes x of shape (batch, 3 N), positions in bohr in the frame of the instance's `cell` and `geometry`, the N_up spin-up
+electrons first, and returns log psi or (sign, log|psi|), as for the electron gas. Moving an electron by a cell vector must leave psi as
+it is. The energy is the total of the cell in hartree with the proton repulsion, and the shown one is per atom.
+
+- **Coulomb energy.** Ewald sums of electrons and protons over all images with a conducting boundary, the electron gas's convention.
+  Every score repeats it on 16 samples with plain sums over all charges and another splitting.
+- **Samplers, warm-up and samples** are the electron gas's: 128 chains and 65,536 samples, all-electron moves first, one-electron moves second.
+- **Hidden weight.** Crowded starts as for the electron gas, and single electrons are pulled towards every proton, down to 1e-8 bohr. In a cell with
+  more than eight protons each proton gets its share of the samples.
+- **Floor.** An energy more than three error bars below a lower bound fails. The bound is a proof up to one
+  number from a differential equation solver. It is 2 to 3 hartree per atom, far from tight.
+- **Known state** (`neel-check`): a determinant of plane waves mixed by the protons, whose energy has a closed form on the
+  instance itself.
+
+Not covered: other elements, twists, basis sets, and saved progress.
+
+## Spin chains, the open Hubbard chain and two clusters
+
+These rows are scored like the other spin and Hubbard rows, sampled or as a matrix product state:
+
+| Rows | Sites |
+|---|---|
+| `J1J2/chain_100_P_J2`, J2 0.1, 0.2, 0.3, 0.4 and 0.6 | position on the ring. J1 joins neighbours, J2 second neighbours |
+| `Hubbard/chain_24_O_10_8` | position on the open chain. 10 electrons of each spin |
+| `Heisenberg/kagome-2r3x2r3-4x4_576_P` | 4 x 4 copies of the 36-site cell with edges 2 (a1 + a2) and 2 (2 a2 - a1). In a cell, 12 kagome cells at u (1, 1) + v (-1, 2) + (0, 0), (0, 1) or (1, 0), each with its three sites in NetKet's order |
+| `J1J2/triangular-XC6x24_144_PO_0.12` | row y, then position x along the open axis: y 24 + x at (x + (y mod 2) / 2, y sqrt 3 / 2) |
+
+**One assumption.** QMBL's file gives the width, the length and the direction of the cylinder and not the shape of its open ends. This
+verifier cuts every row after 24 sites, which leaves zigzag ends, the usual XC cylinder. Other ends would shift the energy. So every
+score and pair of this row carries `provisional` with the reason, and nothing on it is compared with the listed energies. A pair can pass
+and be verified there, which says that its two energies agree for the cylinder as built. It is never `claim_ready` or a record.
+
+`op_verify.py neel-check` scores a known configuration of the spin rows at their full size, and `fermi-sea` gives the free electrons'
+energy of the Hubbard row. The tests compare the bond counts of the kagome torus and the cylinder. No full pair has been run on them.
+
+## Atoms and molecules in a Gaussian basis
+
+The routes for hydrogen in a Gaussian basis (sampled states, `det:` files, matrix product states, a state's own orbitals) now take
+QMBL's 30 `Atom` and `Molecule` rows in STO-3G, 6-311G, aug-cc-pCVQZ, aug-cc-pCV5Z and Roos-aug-DZ-ANO, with any N_up and N_dn. The file
+formats are the hydrogen ones. Energies are totals in hartree. A frozen core or a pseudopotential in a basis is refused.
+
+**What fits.** 10 of the 30 rows have at most 128 functions and take any state. The other 20 have 155 to 712. There the verifier scores
+Hartree-Fock determinants (`det:`) in the whole basis, and matrix product states or sampled states that come with their own orbitals, at
+most 128. A sampled state over all functions is refused, since the two-electron integrals alone would need gigabytes.
+
+pyscf has no aug-cc-pCVnZ and names the Roos set differently, so these come from the Basis Set Exchange as files in `qrec_verify/basis/`
+(sources and licence in its `NOTICE.md`).
+Hydrogen has no core functions: its aug-cc-pCVnZ is aug-cc-pVnZ.
+
+The Exchange has no aug-cc-pCV5Z for Li and Be. Those functions (Prascher and others, Theor. Chem. Acc. 128, 69 (2011)) come from Psi4's
+copy. They give the listed Hartree-Fock energies, -7.432747 and -14.57301. pyscf's own Hartree-Fock misses them by up to 0.2 mhartree,
+because it drops a nearly dependent combination of functions, which the verifier keeps.
+
+**Samplers.** Half of the proposals move two electrons at once, and a sample is taken every 8 sweeps. In Hartree-Fock or natural orbitals the state
+between two hops often has amplitude zero by symmetry, and with single hops 22 of 64 chains of a full-CI beryllium state never moved. The first
+sampler takes any two empty orbitals, the second prefers orbitals close in the file's order. Hydrogen chains and sheets keep QMBL's sampler.
+
+**What the listed energies show.** They are checked against pyscf where the basis is small:
+
+- B, Be, C+, F, Ne in STO-3G and water in 6-311G: the listed Hartree-Fock energies are reproduced.
+- C, N and O in STO-3G: the listed -37.08959, -53.5545 and -73.6618 are the energies of the low-spin state (0, 1 and 0 unpaired
+  electrons). In the rows' own spin state Hartree-Fock gives -37.19839, -53.71901 and -73.80415.
+- Water in Roos-aug-DZ-ANO: the listed -76.0672 is below Hartree-Fock in the 41 functions of that set, -76.06384. The triple-zeta set of
+  the same family gives -76.06689, so the source probably used another set.
 
 ## Research-stable 2.8.0
 

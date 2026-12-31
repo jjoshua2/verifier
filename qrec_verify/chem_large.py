@@ -37,6 +37,7 @@ singular (smallest eigenvalue below 1e-10, as chem.loewdin) have no well-defined
 
 from __future__ import annotations
 
+import json
 import math
 
 import numpy as np
@@ -179,8 +180,7 @@ def factorised(inst: dict, log=None, tol: float = CD_TOL) -> dict:
     from . import chem
     if inst.get(chem.FRAME_KEY) is not None:
         raise ValueError("a determinant state (det:) is written in the Loewdin orbitals; it takes no --orbitals")
-    key = (inst.get("model"), inst.get("lattice"), int(inst["n_sites"]), str(inst["params"]["basis"]).lower(),
-           float(inst["params"]["R"]), tol)
+    key = (inst.get("model"), inst.get("lattice"), int(inst["n_sites"]), json.dumps(inst["params"], sort_keys=True), tol)
     if key in _CACHE:
         return _CACHE[key]
     _CACHE.clear()

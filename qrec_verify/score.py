@@ -18,9 +18,10 @@ Everything the command line `op_verify.py` does with a state is here.
 - Decisions: the keep rule over seeds, and the record-claim rule over two measurements.
 - (v1.12) The second measurement (`evaluate(second=True)`, op_verify.py score --second), required before a public
   claim below a projected or extrapolated energy: another sampler (Metropolis exchange on the J1 and J2 bonds
-  without tempering, 1024 chains, for spins; single spin flips for the transverse-field Ising model; hops up to
-  graph distance 2 and site exchanges half and half, 128 chains, for fermions) and another local-energy code (the
-  verifier's own estimator over the connected elements, compiled, instead of NetKet's or the state's kernel).
+  without tempering, 1024 chains, a sample every 4 sweeps or with --plain every sweep, for spins; single spin
+  flips for the transverse-field Ising model; hops up to graph distance 2 and site exchanges half and half, 128
+  chains, for fermions) and another local-energy code (the verifier's own estimator over the connected elements,
+  compiled, instead of NetKet's or the state's kernel).
 """
 
 from __future__ import annotations
@@ -47,7 +48,11 @@ from .rowbatch import RowBatch
 SPIN = dict(n_chains=256, n_replicas=16, n_burn=4096, min_samples=65536, block=16)
 FERMION = dict(n_chains=64, n_burn=256, min_samples=131072, block=32, p_exchange=0.25,
                p_move=0.25)                       # p_move: total-N spaces only (v1.10, particle_move_rule)
+BASIS = dict(p_two=0.5, sweeps=8)                  # atoms and molecules in a Gaussian basis: proposals that move two electrons, and
+                                                   # sweeps per sample, since most proposals from a dominant determinant fail
 SECOND = dict(spin_chains=1024, fermion_chains=128, p_exchange=0.5, hop_d_max=2)   # (v1.12) the second sampler
+SECOND_SWEEPS = 4                                  # spins: sweeps between its samples (1 with --plain). A chain has only 64
+                                                   # samples, and one sweep apart settled chains fail R-hat
 OWN_CHUNK = 8192                                   # (v1.12) configurations per compiled call of own_local_energy_fn
 SIGMA_FLOOR = {"spin": 1e-5, "fermion": 3e-5}      # per site, QMBL's per-site units
 KERNEL_CHECK = dict(n=32, n_block=4, rtol=1e-7)    # local energy vs generic estimator: first block, every later block
@@ -75,6 +80,14 @@ def _progress(metrics: dict) -> None:
 
 def is_spin(inst: dict) -> bool:
     return inst["model"] in I.SPIN_MODELS
+
+
+def settings(inst: dict) -> dict:
+    """Chains, burn-in, budget and block of the first sampler."""
+    if inst["model"] in I.BOSON_MODELS:
+        from . import bosons
+        return bosons.SETTINGS
+    return SPIN if is_spin(inst) else FERMION
 
 
 def sigma_target_per_site(inst: dict) -> float:
@@ -171,13 +184,56 @@ def particle_move_rule(system):
     return ParticleMoveRule()
 
 
+def two_moves_rule(system, near: bool = False):
+    """(research) Two electrons move in one proposal, for atoms and molecules in a Gaussian basis. In symmetric orbitals (Hartree-Fock,
+    natural) the state between two hops often has amplitude zero, as 2s 3p between 2s^2 and 2p 3p, and single hops never pass it.
+    Each move takes a random electron to a random empty orbital of its spin, or with near=True by d orbitals in the order of the
+    instance, probability in proportion to 1 / d around a ring, and nowhere if that one is full. One move is symmetric, so two are."""
+    import jax
+    import jax.numpy as jnp
+    from netket.sampler.rules import MetropolisRule
+
+    up, dn = _site_orbitals(system)
+    n = system.n_sites
+    ring = np.concatenate([dn, up])                                     # spin block and orbital -> column
+    place = np.empty(2 * n, np.int32)
+    place[ring] = np.arange(2 * n)
+    d = np.arange(1, n)
+    law = np.log(1.0 / np.minimum(d, n - d))
+
+    class TwoMovesRule(MetropolisRule):
+        def transition(rule, sampler, machine, parameters, state, key, sigma):
+            r = jnp.arange(sigma.shape[0])
+            col, pos = jnp.asarray(ring), jnp.asarray(place)
+
+            def move(s, key):
+                k1, k2 = jax.random.split(key)
+                occ = s > 0.5
+                i = jnp.argmax(jnp.where(occ, jax.random.uniform(k1, s.shape), -1.0), axis=1)
+                block = pos[i] // n
+                if near:
+                    step = 1 + jax.random.categorical(k2, jnp.asarray(law), shape=i.shape)
+                    j = col[block * n + (pos[i] % n + step) % n]
+                    j = jnp.where(occ[r, j], i, j)
+                else:
+                    free = ~occ & (pos[None] // n == block[:, None])
+                    j = jnp.argmax(jnp.where(free, jax.random.uniform(k2, s.shape), -1.0), axis=1)
+                    j = jnp.where(free[r, j], j, i)                      # a full spin block: stay
+                a, b = s[r, i], s[r, j]
+                return s.at[r, i].set(b).at[r, j].set(a)
+            k1, k2 = jax.random.split(key)
+            return move(move(sigma, k1), k2), None
+
+    return TwoMovesRule()
+
+
 def total_n_only(hilbert) -> bool:
     """(v1.10) A spin-1/2 fermion space constrained by the total N and not per spin."""
     return (getattr(hilbert, "n_fermions_per_spin", None) is None or
             all(x is None for x in hilbert.n_fermions_per_spin)) and getattr(hilbert, "n_fermions", None) is not None
 
 
-def fermion_sampler(system, n_chains: int | None = None, p_exchange: float | None = None, d_max: int = 1):
+def fermion_sampler(system, n_chains: int | None = None, p_exchange: float | None = None, d_max: int = 1, pairs: str | None = None):
     """Hops along the graph and exchanges of two sites' occupations (FERMION["p_exchange"]); on a total-N space
     (v1.10, `total_n_only`) also moves of one electron between any two spin-orbitals (FERMION["p_move"])."""
     import netket as nk
@@ -187,26 +243,42 @@ def fermion_sampler(system, n_chains: int | None = None, p_exchange: float | Non
     if total_n_only(system.hilbert):
         q = FERMION["p_move"]
         rules, probs = rules + [particle_move_rule(system)], [x * (1.0 - q) for x in probs] + [q]
+    if pairs and system.n_sites > 1:                                    # atoms and molecules in a basis: "any" or "near"
+        q = BASIS["p_two"]
+        rules, probs = rules + [two_moves_rule(system, pairs == "near")], [x * (1.0 - q) for x in probs] + [q]
     rule = nk.sampler.rules.MultipleRules(rules, probs)
     return nk.sampler.MetropolisSampler(system.hilbert, rule, n_chains=n_chains or FERMION["n_chains"],
-                                        sweep_size=system.n_sites)
+                                        sweep_size=system.n_sites * (BASIS["sweeps"] if pairs else 1))
+
+
+def in_a_basis(inst: dict) -> bool:
+    """Atoms and molecules in a Gaussian basis. Hydrogen chains and sheets keep QMBL's sampler."""
+    from . import chem
+    return inst["model"] in ("Atom", "Molecule") and chem.is_chem(inst)
 
 
 def default_sampler(system, inst: dict):
+    if inst["model"] in I.BOSON_MODELS:
+        from . import bosons
+        return bosons.sampler(system)
     if isinstance(system.hilbert, __import__("netket").hilbert.Spin):
         return spin_sampler(system)
     if system.meta.get("model") == "tJ":            # (v1.9) exchanges of site occupations, never a double
         from . import tj
         return tj.sampler(system, FERMION["n_chains"], FERMION["p_exchange"])
-    return fermion_sampler(system)
+    return fermion_sampler(system, pairs="any" if in_a_basis(inst) else None)
 
 
 def second_sampler(system, inst: dict, *, spin_chains=None):
-    """(v1.12) The second measurement's sampler, sharing no rule with default_sampler: for spins plain Metropolis
+    """(v1.12) The second measurement's sampler, sharing no rule with default_sampler but for atoms and molecules in a Gaussian
+    basis: there both also move two electrons at once, the first to any empty orbital and the second to near ones. For spins plain Metropolis
     (no parallel tempering) with exchanges on the J1 and J2 bonds only (single flips for the transverse-field Ising
     model), SECOND["spin_chains"] chains; for fermions hops up to graph distance SECOND["hop_d_max"] and site
     exchanges in equal parts, SECOND["fermion_chains"] chains."""
     import netket as nk
+    if inst["model"] in I.BOSON_MODELS:
+        from . import bosons
+        return bosons.sampler(system, second=True)
     if isinstance(system.hilbert, nk.hilbert.Spin):
         if system.meta.get("model") == "TFIsing":
             return nk.sampler.MetropolisLocal(system.hilbert, n_chains=spin_chains or SECOND["spin_chains"], sweep_size=system.n_sites)
@@ -215,6 +287,8 @@ def second_sampler(system, inst: dict, *, spin_chains=None):
     if system.meta.get("model") == "tJ":
         from . import tj
         return tj.sampler(system, SECOND["fermion_chains"], SECOND["p_exchange"])
+    if in_a_basis(inst):
+        return fermion_sampler(system, SECOND["fermion_chains"], SECOND["p_exchange"], pairs="near")
     try:
         return fermion_sampler(system, SECOND["fermion_chains"], SECOND["p_exchange"], d_max=SECOND["hop_d_max"])
     except Exception:  # noqa: BLE001  (a graph without distances: nearest-neighbour hops)
@@ -222,6 +296,13 @@ def second_sampler(system, inst: dict, *, spin_chains=None):
 
 
 def sampler_description(inst: dict, second: bool, sampler=None, *, spin_chains=None) -> str:
+    if in_a_basis(inst):
+        q, x, c = BASIS["p_two"], *((SECOND["p_exchange"], SECOND["fermion_chains"]) if second else (FERMION["p_exchange"], FERMION["n_chains"]))
+        return (f"{'second sampler: ' if second else ''}hop {(1 - q) * (1 - x):.3g} + orbital exchange {(1 - q) * x:.3g} + two electrons at once "
+                f"{q:.3g}{' by 1 / distance' if second else ''}, {c} chains, {BASIS['sweeps']} sweeps per sample")
+    if inst["model"] in I.BOSON_MODELS:
+        from . import bosons
+        return bosons.describe(inst, second)
     if not second:
         if is_spin(inst):
             moves = ("single flips" if inst["model"] == "TFIsing" else
@@ -363,6 +444,10 @@ def generic_local_energy(system, model, variables, x, chunk: int | None = None, 
     import jax
     import jax.numpy as jnp
     x = np.asarray(x)
+
+    if hasattr(system.hamiltonian, "reference"):            # phonons and bosons: a second code for the matrix elements
+        energy, ctl = system.hamiltonian.reference(lambda rows: np.asarray(model.apply(variables, jnp.asarray(rows))), x)
+        return (energy, ctl) if control else energy
 
     def reduce(mels, diff):
         terms = mels * np.exp(diff)
@@ -519,7 +604,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
                      own: bool = False, stop_invalid: bool = False, spin_batch: int | None = None,
                      spin_watch=None, spin_guide=None, spin_hybrid=False, energy_host=None,
                      checkpoint=None, forecast: bool = False, fallback: bool = False,
-                     fast: bool = True) -> dict:
+                     fast: bool = True, sweeps: int = 1) -> dict:
     """Burn in n_burn sweeps per chain (in chunks of BURN_CHUNK, with progress lines), then run the
     chains block by block until at least min_samples are in and the largest of the three sigma
     estimates reaches the target, or the time cap or max_samples is hit. Returns the per-chain series as measure.collect does, plus
@@ -535,10 +620,15 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
       first and last 32 samples alone.
     - repeat: log psi of up to 64 earlier samples, asked again inside the next block's batch, against the value
       the state gave then. A state that answers differently over time (a counter, noise, a cache that drifts) is
-      not one wave function, and its energy is no upper bound."""
+      not one wave function, and its energy is no upper bound.
+
+    With sweeps > 1 only one draw in that many is kept after burn-in. That needs an explicit estimator (kernel), which
+    takes the kept draws. NetKet's own estimator would read all draws of the sampler."""
     import jax
     import netket as nk
 
+    if type(sweeps) is not int or sweeps < 1 or (sweeps > 1 and (kernel is None or spin_hybrid)):
+        raise ValueError("skipped sweeps need an explicit estimator and ordinary production")
     if spin_hybrid and (spin_guide is None or getattr(sampler, "n_replicas", 1) != SPIN["n_replicas"]):
         raise ValueError("hybrid production needs a guided PT sampler")
     if checkpoint is not None and spin_watch is not None and spin_watch.screen:
@@ -586,7 +676,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         guide_sweeps = n_burn
         n_burn += EXTRA
     if spin_watch is not None:
-        spin_watch.begin(vs, seed, n_burn, max_seconds, min_samples, log, resumable=checkpoint is not None,
+        spin_watch.begin(vs, seed, n_burn, max_seconds, min_samples, log, sweeps=sweeps, resumable=checkpoint is not None,
                          continuing=checkpoint is not None and checkpoint.path.exists())
     t0 = time.perf_counter()
     stop = None
@@ -760,7 +850,10 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
     while stop is None or b < MIN_BLOCKS:   # at least MIN_BLOCKS blocks, even after a failed check or a cap in burn-in
         tb = time.perf_counter()
         if production is None:
-            samples = vs.sample(chain_length=block, n_discard_per_chain=0)
+            samples = vs.sample(chain_length=block * sweeps, n_discard_per_chain=0)
+            draws = np.asarray(samples).reshape(nc, block * sweeps, -1)
+            if sweeps > 1:                                 # the last draw stays the sampler's present state
+                samples = draws[:, sweeps - 1::sweeps]
         else:
             try:
                 samples, sampled_logp = production.sample(block)
@@ -773,6 +866,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
                 f"physical exchanges accepted {production.report['physical_exchanges']}/"
                 f"{production.report['physical_attempts']} cumulative")
         samples = np.asarray(samples).reshape(nc, block, -1)
+        if production is not None:
+            draws = samples
         flat = samples.reshape(nc * block, -1)
         if energy_host is not None:
             energy_vs._samples = vs.samples
@@ -855,8 +950,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         rep_l = lp_all[pick] if rep_l is None else np.concatenate([rep_l, lp_all[pick]])[-REPEAT_CHECK["keep"]:]
         e_b.append(e)
         l_b.append(np.real(lp))
-        prev = samples[:, :1] if prev_last is None else prev_last[:, None]
-        seq = np.concatenate([prev, samples], axis=1)
+        prev = draws[:, :1] if prev_last is None else prev_last[:, None]
+        seq = np.concatenate([prev, draws], axis=1)         # movement is counted from sweep to sweep, whatever the spacing
         a_b.append(np.any(seq[:, 1:] != seq[:, :-1], axis=-1).mean(axis=1))
         prev_last = samples[:, -1]
         b += 1
@@ -927,7 +1022,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
              spin_chains: int | None = None, spin_batch: int | None = None,
              spin_watch=None, spin_compact: bool = False, spin_guide=None, spin_hybrid=False,
              spin_host_dedup=False, checkpoint=None, forecast: bool = False,
-             fallback: bool = False, fast: bool = True) -> dict:
+             fallback: bool = False, fast: bool = True, spin_sweeps: int | None = None) -> dict:
     """Score one state on one instance. Returns the scorecard (dict, JSON-ready).
 
     Since v1.3 (2026-10-08: lowest energy wins, one run per experiment) a score is a FIXED
@@ -956,7 +1051,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
             raise ValueError("spin batching requires a spin model and positive batch size")
         if second:
             chunk_size = min(chunk_size or OWN_CHUNK, spin_batch)
-    cfg = SPIN if spin else FERMION
+    cfg = settings(inst)
     if spin_burn is not None:
         if not spin or spin_burn < 1:
             raise ValueError("expected positive spin burn-in on a spin instance")
@@ -967,7 +1062,13 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     if spin_chains is not None and (not spin or not second or spin_chains < 2):
         raise ValueError("custom chain count is only for a second spin sampler with at least two chains")
     sampler = second_sampler(system, inst, spin_chains=spin_chains) if second else default_sampler(system, inst)
+    if spin_sweeps is not None and (not spin or not second or type(spin_sweeps) is not int or spin_sweeps < 1):
+        raise ValueError("a spacing of samples is only for a second spin sampler, a whole number from 1 on")
+    if spin_sweeps is None:                                # a pilot with its own chain count keeps every sweep
+        spin_sweeps = SECOND_SWEEPS if spin and second and spin_chains is None else 1
     desc = sampler_description(inst, second, spin_chains=spin_chains)
+    if spin_sweeps > 1:
+        desc += f", a sample every {spin_sweeps} sweeps"
     own = False
     if second:
         # (v1.12) the other local-energy code: the verifier's own estimator, the submitted kernel unused (it was
@@ -985,7 +1086,9 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
                            chunk_size=chunk_size, kernel=kernel, log=log, per_site=div, own=own, stop_invalid=True,
                            spin_batch=spin_batch, spin_watch=spin_watch, spin_guide=spin_guide,
                            spin_hybrid=spin_hybrid and not second, energy_host=energy_host, checkpoint=checkpoint,
-                           forecast=forecast, fallback=fallback, fast=fast)
+                           forecast=forecast, fallback=fallback, fast=fast, sweeps=spin_sweeps)
+    if spin and second:
+        ser["sweeps_per_sample"] = spin_sweeps
     if ser.get("incomplete"):
         # Emit the failed gate and raw work counts. There is no usable energy.
         return dict(ser, instance_id=inst["instance_id"], state_hash=Me.state_hash(variables),
@@ -999,6 +1102,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     card["stop"] = "budget" if ser["stop"] == "target" and not tgt else ser["stop"]
     card["kernel_checks"] = ser["kernel_checks"]          # since v1.11 also without a kernel: NetKet's values
     card["repeat_check"] = ser["repeat_check"]
+    if spin and second:
+        card["sweeps_per_sample"] = spin_sweeps
     if not getattr(system.hamiltonian, "factorised", False):
         card["speedups"] = ser["speedups"]                # how the independent local energies were evaluated
     card["local_energy"] = (le_desc if second else "submitted kernel, cross-checked" if kernel is not None
@@ -1027,6 +1132,12 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     card["variant"] = "second" if second else "first"
     card["budget_samples"] = budget
     card["sigma_target_per_site"] = tgt
+    if inst["model"] in I.BOSON_MODELS:
+        from . import bosons
+        card["physics_gates"] = [bosons.floor_gate(inst, card["energy_total"], card["sigma_total"])]
+        card["max_occupation"] = bosons.MAX_OCC           # the measured state is the submitted one cut to this many on a site
+        if not card["physics_gates"][0]["pass"]:
+            card["status"] = "fail"
     # qualified = a valid energy: the gates did not fail (stuck chains, transients, frozen sampler),
     # the budget was reached, the local energies agreed and the state repeated itself. sigma does not enter (2026-10-08).
     if not ser["repeat_check"]["pass"] or not all(c["pass"] for c in ser["kernel_checks"]):
@@ -1175,6 +1286,8 @@ def neel_check(inst: dict) -> dict:
         return stripe_check(inst)
     if I.is_frustrated(inst):
         return frustrated_check(inst)
+    if inst.get("lattice") == "chain" or I.triangular_xc_dims(inst):
+        return strip_check(inst)
     if I.is_shastry(inst):
         return shastry_check(inst)
     system = Hm.build(inst)
@@ -1262,7 +1375,8 @@ def frustrated_check(inst: dict) -> dict:
     kind, ext = system.meta["cluster"]
     n, nb = system.n_sites, system.meta["n_basis"]
     cells = n // nb
-    if kind == "kagome":
+    if kind.startswith("kagome"):
+        cells = n // 3
         if cells % 2:
             raise ValueError("the kagome known state needs an even number of cells")
         z = [(1, -1, 1 - 2 * (c % 2))[s] for c in range(cells) for s in range(3)]
@@ -1280,6 +1394,26 @@ def frustrated_check(inst: dict) -> dict:
         raise RuntimeError("known state is not in S^z = 0")
     z = np.array(z)
     return _known(inst, f"{kind} configuration pair (frustrated_check)", _diagonal_pair(system, [z, -z]), expected)
+
+
+def strip_check(inst: dict) -> dict:
+    """Known state at full size of a spin chain and a triangular XC cylinder: a configuration and its spin flip, which differ
+    everywhere, so the energy is H's diagonal (Pauli units, J1 = 1).
+      chain  Neel: N (J2 - 1) periodic (N even), -(N - 1) + (N - 2) J2 open;
+      XC     alternating rows: w (L - 1) bonds along the axis agree and w (2 L - 1) do not; of the second neighbours w L straight
+             around agree and w (2 L - 3) do not: -w L - w (L - 3) J2."""
+    system = Hm.build(inst)
+    n, J2 = system.n_sites, system.meta["J2"]
+    if inst["lattice"] == "chain":
+        if n % 2:
+            raise ValueError("the Neel pair needs an even chain")
+        z = np.array([1 - 2 * (i % 2) for i in range(n)])
+        expected = n * (J2 - 1.0) if system.meta["boundary"] == "P" else -(n - 1.0) + (n - 2) * J2
+    else:
+        w, L = system.meta["cluster"][1]
+        z = np.array([1 - 2 * (c[1] % 2) for c in system.meta["coords"]])
+        expected = -float(w * L) - w * (L - 3) * J2
+    return _known(inst, "configuration pair (strip_check)", _diagonal_pair(system, [z, -z]), expected)
 
 
 def shastry_check(inst: dict) -> dict:
@@ -1349,6 +1483,8 @@ def determinant_check(inst: dict) -> dict:
     n, nu, nd = system.n_sites, system.meta["n_up"], system.meta["n_dn"]
     labels = ints["ao_labels"]
     first = [k for k, lab in enumerate(labels) if k == 0 or labels[k].split()[0] != labels[k - 1].split()[0]]
+    if inst["model"] in I.ATOM_MODELS:              # more electrons than nuclei: the first orbitals of the list
+        first = list(range(n))
     occ_up, occ_dn = first[:nu], first[:nd]
     if getattr(system.hamiltonian, "factorised", False):
         # (v1.10) above chem.MAX_ORBITALS: the Slater-Condon energy from the density matrices (chem_large.det_energy)
@@ -1426,9 +1562,12 @@ def known_state(inst: dict) -> dict:
     tj_check, Hubbard the Fermi sea."""
     if is_spin(inst):
         return neel_check(inst)
+    if inst["model"] in I.BOSON_MODELS:
+        from . import bosons
+        return bosons.known_state(inst)
     if inst["model"] == "tJ":
         return tj_check(inst)
-    if inst["model"] in ("Hchain", "Hsheet"):
+    if inst["model"] in I.MOLECULE_MODELS:
         from . import molecule
         if molecule.is_continuum_hydrogen(inst):          # (v1.10) Monte Carlo of the RHF determinant
             return molecule.rhf_check(inst)
@@ -1440,7 +1579,8 @@ def known_state(inst: dict) -> dict:
 
 def fermi_sea_reference(inst: dict) -> dict:
     """Exact energy of a free-fermion determinant of plane waves (uniform density) on the instance:
-    E_kin(FS) + U N_up N_dn / N (= einf when there are no V terms). The lowest single-particle
+    E_kin(FS) + U N_up N_dn / N (= einf when there are no V terms). With an open edge the density is not
+    uniform, and the U term is the sum of U n_up n_dn over the sites. The lowest single-particle
     levels of the verifier's own hopping matrix; a degenerate open shell is listed. With V terms
     the determinant's <n_i n_j> carries exchange holes, so no closed value is given here."""
     hp = I.hubbard_params(inst)
@@ -1450,7 +1590,7 @@ def fermi_sea_reference(inst: dict) -> dict:
         for i, j, s in bonds:
             h[i, j] += -t * s
             h[j, i] += -t * s
-    ev = np.sort(np.linalg.eigvalsh(h))
+    ev, orb = np.sort(np.linalg.eigvalsh(h)), np.linalg.eigh(h)[1]
     nu, nd = hp["n_up"], hp["n_dn"]
     ek = float(ev[:nu].sum() + ev[:nd].sum())
     if hp["V1"] or hp["V2"]:
@@ -1458,13 +1598,21 @@ def fermi_sea_reference(inst: dict) -> dict:
     else:
         einf = hp["U"] * nu * nd / n
     tol = 1e-9
+    note = ("valid for a determinant of momentum eigenstates (uniform density); a real "
+            "combination inside a partly filled degenerate shell can change the U term")
+    if einf is not None and "O" in str(inst.get("boundary", "P")):      # an open edge: the density differs from site to site
+        if all(k in (0, n) or ev[k] - ev[k - 1] > tol for k in (nu, nd)):
+            einf = float(hp["U"] * np.sum(np.sum(orb[:, :nu] ** 2, 1) * np.sum(orb[:, :nd] ** 2, 1)))
+            note = "the U term is summed over the sites, whose densities differ near an open edge"
+        else:
+            einf = None
+            note = "no U term: with an open edge it depends on the choice inside a partly filled degenerate shell"
     shell_up = (float(ev[nu - 1]), int(np.sum(np.abs(ev - ev[nu - 1]) < tol)), int(np.sum(ev[:nu] > ev[nu - 1] - tol)))
     tot = None if einf is None else ek + einf
     return {"instance_id": inst["instance_id"], "E_kin_FS": ek, "U_term": einf, "expected_total": tot,
             "expected_per_site": None if tot is None else tot / n,
             "last_shell": {"energy": shell_up[0], "degeneracy": shell_up[1], "occupied_in_shell": shell_up[2]},
-            "note": "valid for a determinant of momentum eigenstates (uniform density); a real "
-                    "combination inside a partly filled degenerate shell can change the U term"}
+            "note": note}
 
 
 # ------------------------------------------------------------------ decisions
@@ -1509,6 +1657,9 @@ def claim_rule(inst: dict, *cards: dict) -> dict:
     E, sig = c["energy_total"], c["sigma_total"]
     out.update({"energy_total": E, "sigma_total": sig, "energy_per_site": E / div, "sigma_per_site": sig / div,
                 "state": c.get("state_hash")})
+    if I.provisional(inst):
+        out.update(claim=False, why_not=f"provisional: {I.provisional(inst)}")
+        return out
     rec = I.target(inst)
     if rec is None:
         out.update(claim=False, why_not="the instance has no variational energy to beat")
