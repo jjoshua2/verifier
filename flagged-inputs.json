@@ -1,0 +1,566 @@
+{
+  "17": {
+    "instance": "HEG2D/square_37_P_37_0_40",
+    "framework": "jax",
+    "entry": "build",
+    "source": {
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/8d95d6e462a765877c80f000c2c5803e3f466b07/qmbl-heg2d-sjb/capped/state_ext_nbf.py",
+        "099ff14f1b44c4c5fcca61b3e2933afefecd9fdf116095de983b05d91ecf48e7"
+      ],
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/8d95d6e462a765877c80f000c2c5803e3f466b07/qmbl-heg2d-sjb/capped/states/square_37_P_37_0_40/params.npz",
+        "21f4c287d6bdf9baf86444e39a98bd1eb57fba195dc0505646feafd689e7dd46"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/HEG2D/square_37_P_37_0_40.json",
+        "b953d6b62aa34603ef97936ff6749d1f89bf0526c4c5724d3ca4b26f3cfc330e"
+      ]
+    },
+    "reference": {
+      "energy": "-0.02445297",
+      "sigma": "2.9e-07",
+      "checks": "fast x2"
+    }
+  },
+  "115": {
+    "instance": "HEG2D/square_57_P_57_0_40",
+    "framework": "jax",
+    "entry": "build",
+    "source": {
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/fea699b7f28aa658ae493461d02fa07c48c1d61e/research/heg2d-ladder/claude-refits/refit-57p40/state.py",
+        "00a7fc399797fce6a158707eb183e38daa25c875ba3ece632f0379bd3dffe15a"
+      ],
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/fea699b7f28aa658ae493461d02fa07c48c1d61e/research/heg2d-ladder/claude-refits/refit-57p40/params.npz",
+        "4f27b7f284611340830d8b6dc778aab413d07c8308603f64fdae56b09efb213e"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/HEG2D/square_57_P_57_0_40.json",
+        "decc38b5b19d71f01a6c8d1073f97ce99ff17d264159a70fe87e3bc33029d3cb"
+      ]
+    },
+    "reference": {
+      "energy": "-0.024425487665025593",
+      "sigma": "2.931811677405487e-07",
+      "checks": "fast x2"
+    }
+  },
+  "149": {
+    "instance": "HEG3D/bcc_64_P_32_32_90",
+    "framework": "jax",
+    "entry": "build",
+    "source": {
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/06e44b065da66113d788e19e7b6feacf844a6ad7/qmbl-heg3d-bcc64-32-32-90/state.py",
+        "76b0b75fe0e366d53e041027ecedcd44cc9e77201eeaa6159bad6261a2987ab4"
+      ],
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/06e44b065da66113d788e19e7b6feacf844a6ad7/qmbl-heg3d-bcc64-32-32-90/params.npz",
+        "79ebbb899a08b3f1c2914ff08204b7bf7a82a832f1182e842290c4cd49edeaaf"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/HEG3D/bcc_64_P_32_32_90.json",
+        "5ac6165ef68e9f9d7e57762aa9e1fa4a8478764cd4b6d845cdb0c55fd1785717"
+      ]
+    },
+    "reference": {
+      "energy": "-0.00846166",
+      "sigma": "1.5e-07",
+      "checks": "fast x2"
+    }
+  },
+  "151": {
+    "instance": "HEG2D/square_69_P_69_0_40",
+    "framework": "jax",
+    "entry": "build",
+    "source": {
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/78cefc1486883c77286fc2815cf30513f53aaa41/research/heg2d-ladder/claude-refits/refit-69p40/state.py",
+        "00a7fc399797fce6a158707eb183e38daa25c875ba3ece632f0379bd3dffe15a"
+      ],
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/78cefc1486883c77286fc2815cf30513f53aaa41/research/heg2d-ladder/claude-refits/refit-69p40/params.npz",
+        "86dc0b614db188b72d787782032b1e71ac1d1f52da959669b702dda6e9f4f23d"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/HEG2D/square_69_P_69_0_40.json",
+        "043b6ad873faa6112e7ea0ee6edf72f252c66ebbc38a98e8ad31a687a48979bc"
+      ]
+    },
+    "reference": {
+      "energy": "-0.02443248",
+      "sigma": "0.00000018",
+      "checks": "fast x2"
+    }
+  },
+  "177": {
+    "instance": "HEG2D/square_57_P_57_0_75",
+    "framework": "jax",
+    "entry": "build",
+    "source": {
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/aa79241127b9e1e73c227e244f69357749c94a9b/qmbl-heg2d-57p75-capped/state.py",
+        "d5d694a6e07116289ad73de36a632e3f73ec431d559a63e462ffd0cc7d3b5da6"
+      ],
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/aa79241127b9e1e73c227e244f69357749c94a9b/qmbl-heg2d-57p75-capped/states/square_57_P_57_0_75/params.npz",
+        "48e54993d8e888b3210f1fe2aaf58f4979495cf23935bc778c3ac74861caaf7d"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/HEG2D/square_57_P_57_0_75.json",
+        "8c2a3aef03de8781382b4545f103218a8bd0c70035b78d76bb81d224e1f80786"
+      ]
+    },
+    "reference": {
+      "energy": "-0.01347152",
+      "sigma": "1.5e-07",
+      "checks": "fast x2"
+    }
+  },
+  "244": {
+    "instance": "ShastrySutherland/square_256_P_J0.7_Jd1",
+    "framework": "jax",
+    "entry": "build",
+    "source": {
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/467d8503085c1c22a32933505e441af33ba991be/research/weak-magnets/entry/state.py",
+        "a3b4d3d63e9c356b67c299995c5f547f82a8813f315e11933e65a1f717c26699"
+      ],
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/467d8503085c1c22a32933505e441af33ba991be/research/weak-magnets/entry/ss16/state.npz",
+        "a61dcdc7f3eaceabd92a9abef0b4269ff9b37950a99f5692dd565c5f3e6b62ff"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/ShastrySutherland/square_256_P_J0.7_Jd1.json",
+        "0149977388a60245d96c6ca35ea92def85fd318c51a091724c1573395ae797b8"
+      ]
+    },
+    "reference": {
+      "energy": "-0.38607988",
+      "sigma": "0.0000355",
+      "checks": "short warm-up"
+    }
+  },
+  "245": {
+    "instance": "Heisenberg/pyrochlore-2x2x6_96_P",
+    "framework": "jax",
+    "entry": "build",
+    "source": {
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/60ea2a5484b5bca83538671f8f8b84acee0207a2/research/lattice-energy-factor/second/state.py",
+        "a3b4d3d63e9c356b67c299995c5f547f82a8813f315e11933e65a1f717c26699"
+      ],
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/60ea2a5484b5bca83538671f8f8b84acee0207a2/research/lattice-energy-factor/second/entry/pyrochlore-2x2x6_96/state.npz",
+        "c64aa34c89e91156937f3ee63843727e15149aadad0f718a6c213dc97207bded"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/Heisenberg/pyrochlore-2x2x6_96_P.json",
+        "06160f5b108438cc58f4afb722f9e63ef6a967306f540843592579322696b4b4"
+      ]
+    },
+    "reference": {
+      "energy": "-0.49718378",
+      "sigma": "0.0000282",
+      "checks": "short warm-up"
+    }
+  },
+  "250": {
+    "instance": "HEG3D/bcc_64_P_64_0_90",
+    "framework": "jax",
+    "entry": "build",
+    "source": {
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/3c94837d6ba347c43c60ee7491fe611bc6670803/qmbl-heg3d-bcc64-64-0-90/state.py",
+        "76b0b75fe0e366d53e041027ecedcd44cc9e77201eeaa6159bad6261a2987ab4"
+      ],
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/3c94837d6ba347c43c60ee7491fe611bc6670803/qmbl-heg3d-bcc64-64-0-90/params.npz",
+        "94d698e97dba4bfdeeaf425d75a81bfc4409755e6e0f144f1a7a8b3729033208"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/HEG3D/bcc_64_P_64_0_90.json",
+        "ba009d8e21f128874d1ccfe520805f4dbc1b4543fcd888b94235f9466980532d"
+      ]
+    },
+    "reference": {
+      "energy": "-0.00845631",
+      "sigma": "1.6e-07",
+      "checks": "fast x2"
+    }
+  },
+  "253": {
+    "instance": "Hubbard/square_144_P_60_10",
+    "framework": "python",
+    "entry": "build",
+    "source": {
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/67378e5d941d1519530a408dcd24a41a7e711dd1/research/hubbard-backflow/entry/response/host_state.py",
+        "75d9a1534527128585b836ccac295150c22889fa32df338beb8788047cead329"
+      ],
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/67378e5d941d1519530a408dcd24a41a7e711dd1/research/hubbard-backflow/entry/response/square_144_P_60_10/state.npz",
+        "3e0f095082ca49bff65f04caede3bc361ea595dbc3faba058d39a6dbdf5fd98b"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/Hubbard/square_144_P_60_10.json",
+        "de5f092642a00579ea3263ef24101d66fafcd169ac39a837d265d9e8e73510cb"
+      ],
+      "cbf.cpp": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/67378e5d941d1519530a408dcd24a41a7e711dd1/research/hubbard-backflow/entry/response/cbf.cpp",
+        "643fe5b951942e9452b61fd3de98063991752406225d515c36a8dab6189c8c41"
+      ],
+      "host.cpp": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/67378e5d941d1519530a408dcd24a41a7e711dd1/research/hubbard-backflow/entry/response/host.cpp",
+        "09c7518cc16ad45d61828a2429a10a030b56f071592b3f338a92fa22551a3152"
+      ],
+      "prf.cpp": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/67378e5d941d1519530a408dcd24a41a7e711dd1/research/hubbard-backflow/entry/response/prf.cpp",
+        "a1d3997069cf5cf6bccffc9c6ade67c86bc3fd1ef531e32e9694919369647524"
+      ]
+    },
+    "reference": {
+      "energy": "-0.765174",
+      "sigma": "0.000079",
+      "checks": "warm-up unclear"
+    }
+  },
+  "325": {
+    "instance": "Heisenberg/pyrochlore-3x3x3_108_P",
+    "framework": "jax",
+    "entry": "build",
+    "source": {
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/60ea2a5484b5bca83538671f8f8b84acee0207a2/research/lattice-energy-factor/second/state.py",
+        "a3b4d3d63e9c356b67c299995c5f547f82a8813f315e11933e65a1f717c26699"
+      ],
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/60ea2a5484b5bca83538671f8f8b84acee0207a2/research/lattice-energy-factor/second/entry/pyrochlore-3x3x3_108/state.npz",
+        "3274734c3349e0acf21e2dc63ed0250038063a28726787fbcb943ac7c62c70d0"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/Heisenberg/pyrochlore-3x3x3_108_P.json",
+        "3c85ab3d22227e08f0ba23d2f9ae1eecdd692e2829e64a08ff7a42a73c0b1075"
+      ]
+    },
+    "reference": {
+      "energy": "-0.49098467",
+      "sigma": "0.0000303",
+      "checks": "short warm-up"
+    }
+  },
+  "326": {
+    "instance": "J1J2/triangular_196_P_0.125",
+    "framework": "jax",
+    "entry": "build",
+    "source": {
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/467d8503085c1c22a32933505e441af33ba991be/research/weak-magnets/entry/state.py",
+        "a3b4d3d63e9c356b67c299995c5f547f82a8813f315e11933e65a1f717c26699"
+      ],
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/467d8503085c1c22a32933505e441af33ba991be/research/weak-magnets/entry/tri14/state.npz",
+        "0dfdf4b03628f67cc22bef7d90b7dbaf2af3115a30a32e9f92c57a80e0d40264"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/J1J2/triangular_196_P_0.125.json",
+        "576548404f0cc256c841907991f8a8a3ac08357fb74a87a7b568380397a7f6c9"
+      ]
+    },
+    "reference": {
+      "energy": "-0.51042676",
+      "sigma": "0.0000372",
+      "checks": "short warm-up"
+    }
+  },
+  "343": {
+    "instance": "Heisenberg/shuriken_216_P",
+    "framework": "jax",
+    "entry": "build",
+    "source": {
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/60ea2a5484b5bca83538671f8f8b84acee0207a2/research/lattice-energy-factor/second/state.py",
+        "a3b4d3d63e9c356b67c299995c5f547f82a8813f315e11933e65a1f717c26699"
+      ],
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/60ea2a5484b5bca83538671f8f8b84acee0207a2/research/lattice-energy-factor/second/entry/shuriken_216/state.npz",
+        "c57779efbb14b86f9498645f958300f2987c993e8c39e113d34d65ac149c0212"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/Heisenberg/shuriken_216_P.json",
+        "73d2143ea5e71ab531e13da082d744a9433606b41ec690f7c0ac31e2dd9f9171"
+      ]
+    },
+    "reference": {
+      "energy": "-0.43949113",
+      "sigma": "0.0000128",
+      "checks": "short warm-up"
+    }
+  },
+  "344": {
+    "instance": "Heisenberg/pyrochlore-2x2x2_128_P",
+    "framework": "jax",
+    "entry": "build",
+    "source": {
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/e46d1547afedae61b74869bd8df9ef3cedc75210/research/spin-phase-map/sum2/state.py",
+        "dba9a10648ba8fe9c4829864a17282fe3c751476875b2ff28fa06054598a619e"
+      ],
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/e46d1547afedae61b74869bd8df9ef3cedc75210/research/spin-phase-map/sum2/entry/pyrochlore-2x2x2_128/state.npz",
+        "cf0f89bca8786df6df084fa4257e6a072e6b39a39c5f95b2ea081140960e8329"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/Heisenberg/pyrochlore-2x2x2_128_P.json",
+        "00fa4352e50c7e6c99e49cf029b9a45d1f698cf31cdce3a8d3257ec613b894f5"
+      ]
+    },
+    "reference": {
+      "energy": "-0.4926432",
+      "sigma": "0.0000245",
+      "checks": "short warm-up"
+    }
+  },
+  "412": {
+    "instance": "J1J2/square_144_P_0.52",
+    "framework": "jax",
+    "entry": "build",
+    "source": {
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/c23ba6511df650e0bb78e2bc46ba87cf7346029b/research/square-j1j2/entry/state.py",
+        "a3b4d3d63e9c356b67c299995c5f547f82a8813f315e11933e65a1f717c26699"
+      ],
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/c23ba6511df650e0bb78e2bc46ba87cf7346029b/research/square-j1j2/entry/12x12_0.52/state.npz",
+        "b7aed78640a60305739855447356aa0b15ceac31b26c438b65224f354d21cd7a"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/J1J2/square_144_P_0.52.json",
+        "d195bb08749e0199e62a701c72a3ae523908d7fbeb1f21e0dac4bda037db4b3d"
+      ]
+    },
+    "reference": {
+      "energy": "-0.49239760",
+      "sigma": "0.0000122",
+      "checks": "full x1, own code"
+    }
+  },
+  "413": {
+    "instance": "J1J2/square_256_P_0.52",
+    "framework": "jax",
+    "entry": "build",
+    "source": {
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/c23ba6511df650e0bb78e2bc46ba87cf7346029b/research/square-j1j2/entry/state.py",
+        "a3b4d3d63e9c356b67c299995c5f547f82a8813f315e11933e65a1f717c26699"
+      ],
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/c23ba6511df650e0bb78e2bc46ba87cf7346029b/research/square-j1j2/entry/16x16_0.52/state.npz",
+        "61f4997c811627a9e43b287973dd89f3426ec55bdc2dc66595545438a80937c4"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/J1J2/square_256_P_0.52.json",
+        "c68399ecdaea85c74b572ff38c5e0230f0daf12ac90666dca57d895df4f2d8ff"
+      ]
+    },
+    "reference": {
+      "energy": "-0.49215574",
+      "sigma": "0.0000149",
+      "checks": "full x1, own code"
+    }
+  },
+  "414": {
+    "instance": "J1J2/square_144_P_0.55",
+    "framework": "jax",
+    "entry": "build",
+    "source": {
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/c23ba6511df650e0bb78e2bc46ba87cf7346029b/research/square-j1j2/entry/state.py",
+        "a3b4d3d63e9c356b67c299995c5f547f82a8813f315e11933e65a1f717c26699"
+      ],
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/c23ba6511df650e0bb78e2bc46ba87cf7346029b/research/square-j1j2/entry/12x12_0.55/state.npz",
+        "f68c2f7baecaf34388c80e39de6cdcd60bbbe3117e1c3926016ae8646254901b"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/J1J2/square_144_P_0.55.json",
+        "01ec3a868b5dc7665ee9da289b75727a999fec2bb4759a3b9d3fefd482a33a46"
+      ]
+    },
+    "reference": {
+      "energy": "-0.48629389",
+      "sigma": "0.0000342",
+      "checks": "full x1, own code"
+    }
+  },
+  "415": {
+    "instance": "J1J2/square_144_P_0.45",
+    "framework": "jax",
+    "entry": "build",
+    "source": {
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/a268ec0dda7a1e8e6b9ae7efb37cd8d3b3cbdc4c/research/square-j1j2/entry/state.py",
+        "a3b4d3d63e9c356b67c299995c5f547f82a8813f315e11933e65a1f717c26699"
+      ],
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/a268ec0dda7a1e8e6b9ae7efb37cd8d3b3cbdc4c/research/square-j1j2/entry/12x12_0.45/state.npz",
+        "55d3c172e081d21d95913ec67f3bb13f911ed5c2b8f9e8bfc1236ef4f548a55b"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/J1J2/square_144_P_0.45.json",
+        "d6b787ca362d6387e3a7d8f5e2d2864297082bca495fc5d01e93e1f85ad700b2"
+      ]
+    },
+    "reference": {
+      "energy": "-0.50948603",
+      "sigma": "0.0000134",
+      "checks": "full x1, own code"
+    }
+  },
+  "416": {
+    "instance": "J1J2/square_196_P_0.45",
+    "framework": "jax",
+    "entry": "build",
+    "source": {
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/a268ec0dda7a1e8e6b9ae7efb37cd8d3b3cbdc4c/research/square-j1j2/entry/state.py",
+        "a3b4d3d63e9c356b67c299995c5f547f82a8813f315e11933e65a1f717c26699"
+      ],
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/a268ec0dda7a1e8e6b9ae7efb37cd8d3b3cbdc4c/research/square-j1j2/entry/14x14_0.45/state.npz",
+        "1b5f59e37647a5c9f240ceeaefb8ab9d1c4ba5e0228e903638c1bf61e64dee34"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/J1J2/square_196_P_0.45.json",
+        "61570a236ab6e01620169d151c547cea2e4aaeec08edd8626609cfdfc0410d74"
+      ]
+    },
+    "reference": {
+      "energy": "-0.50926781",
+      "sigma": "0.0000155",
+      "checks": "full x1, own code"
+    }
+  },
+  "417": {
+    "instance": "J1J2/square_196_P_0.4",
+    "framework": "jax",
+    "entry": "build",
+    "source": {
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/a268ec0dda7a1e8e6b9ae7efb37cd8d3b3cbdc4c/research/square-j1j2/entry/state.py",
+        "a3b4d3d63e9c356b67c299995c5f547f82a8813f315e11933e65a1f717c26699"
+      ],
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/a268ec0dda7a1e8e6b9ae7efb37cd8d3b3cbdc4c/research/square-j1j2/entry/14x14_0.4/state.npz",
+        "281333c65600c8932f14df7f9fa4da9f33ed68d22b3cf06a2217f2701b850336"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/J1J2/square_196_P_0.4.json",
+        "c0334a7d9fb3031ca74fb2fb9a4fef656a56054fa8f65281fcbaf1fbf76778f1"
+      ]
+    },
+    "reference": {
+      "energy": "-0.52316803",
+      "sigma": "0.0000143",
+      "checks": "full x1, own code"
+    }
+  },
+  "418": {
+    "instance": "J1J2/square_196_P_0.55",
+    "framework": "jax",
+    "entry": "build",
+    "source": {
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/a268ec0dda7a1e8e6b9ae7efb37cd8d3b3cbdc4c/research/square-j1j2/entry/state.py",
+        "a3b4d3d63e9c356b67c299995c5f547f82a8813f315e11933e65a1f717c26699"
+      ],
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/a268ec0dda7a1e8e6b9ae7efb37cd8d3b3cbdc4c/research/square-j1j2/entry/14x14_0.55/state.npz",
+        "896ca3992ffdad3e2638933dc94f656f89b60507da48d0cfbb0e7ad4197df121"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/J1J2/square_196_P_0.55.json",
+        "625ea99d6acb6042cdd4b2ffcd3824b1b20cfdac6fde5781090423ce5b83fec8"
+      ]
+    },
+    "reference": {
+      "energy": "-0.48593833",
+      "sigma": "0.0000235",
+      "checks": "full x1, own code"
+    }
+  },
+  "429": {
+    "instance": "Heisenberg/pyrochlore-2x4x6_192_P",
+    "framework": "jax",
+    "entry": "build",
+    "source": {
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/60ea2a5484b5bca83538671f8f8b84acee0207a2/research/lattice-energy-factor/second/state.py",
+        "a3b4d3d63e9c356b67c299995c5f547f82a8813f315e11933e65a1f717c26699"
+      ],
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/60ea2a5484b5bca83538671f8f8b84acee0207a2/research/lattice-energy-factor/second/entry/pyrochlore-2x4x6_192/state.npz",
+        "140a20242f6b517d8bfd1f107f000efab5d9b12f9f4a977c7bf1802cf1ebc65f"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/Heisenberg/pyrochlore-2x4x6_192_P.json",
+        "e88114870a6633af86780099e990caec4043b852a62683e3910756b5a3b5204c"
+      ]
+    },
+    "reference": {
+      "energy": "-0.49665709",
+      "sigma": "0.0000237",
+      "checks": "full x2, own code"
+    }
+  },
+  "460": {
+    "instance": "J1J2/square_256_P_0.55",
+    "framework": "jax",
+    "entry": "build",
+    "source": {
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/c23ba6511df650e0bb78e2bc46ba87cf7346029b/research/square-j1j2/entry/state.py",
+        "a3b4d3d63e9c356b67c299995c5f547f82a8813f315e11933e65a1f717c26699"
+      ],
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/c23ba6511df650e0bb78e2bc46ba87cf7346029b/research/square-j1j2/entry/16x16_0.55/state.npz",
+        "6d2382e836b3aadf624cacb7b7015a61b3a75cc1bb605630784ab3dd26477559"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/J1J2/square_256_P_0.55.json",
+        "64416c3d868b916c36ae5d0518c0e231b71f6b48f0e5910b211ff8c24f6625db"
+      ]
+    },
+    "reference": {
+      "energy": "-0.48578597",
+      "sigma": "0.0000609",
+      "checks": "full x1, own code"
+    }
+  },
+  "461": {
+    "instance": "J1J2/square_256_P_0.45",
+    "framework": "jax",
+    "entry": "build",
+    "source": {
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/a268ec0dda7a1e8e6b9ae7efb37cd8d3b3cbdc4c/research/square-j1j2/entry/state.py",
+        "a3b4d3d63e9c356b67c299995c5f547f82a8813f315e11933e65a1f717c26699"
+      ],
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/a268ec0dda7a1e8e6b9ae7efb37cd8d3b3cbdc4c/research/square-j1j2/entry/16x16_0.45/state.npz",
+        "95393df14f6f1bb3a84458c0f3555e67181333d5ca476a0129eafe9d055e6ad7"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/J1J2/square_256_P_0.45.json",
+        "a0b699827d4f2a06874b5486d59a2e5beda955ea78d16d4c5c6ed3229b7158eb"
+      ]
+    },
+    "reference": {
+      "energy": "-0.50912092",
+      "sigma": "0.0000116",
+      "checks": "full x1, own code"
+    }
+  }
+}
