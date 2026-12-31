@@ -404,7 +404,7 @@ def sampler(system, second: bool = False):
             ok = jnp.all((y >= 0) & (y <= MAX_OCC), axis=-1, keepdims=True)
             return jnp.where(ok, y, z).astype(sigma.dtype), None
 
-    return nk.sampler.MetropolisSampler(system.hilbert, Moves(), dtype=np.int8, sweep_size=n * (3 if blocks else 2),
+    return nk.sampler.MetropolisSampler(system.hilbert, Moves(), dtype=np.int8, sweep_size=n * ((4 if second else 3) if blocks else 2),
                                         n_chains=SETTINGS["second_chains" if second else "n_chains"])
 
 
