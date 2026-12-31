@@ -51,6 +51,23 @@ def test_other_hamiltonians_are_refused(change):
         S.solid_of(inst)
 
 
+def test_coincident_protons_and_broken_positions_are_refused():
+    inst = S.small_instance("sc", "2x2x2", 1.0)
+    p, L = inst["params"], inst["params"]["cell"][0][0]
+    geo = p["geometry"]
+    for r in (geo[0]["r"], [geo[0]["r"][0] + L, *geo[0]["r"][1:]], [geo[0]["r"][0] + 0.05, *geo[0]["r"][1:]]):     # twice, an image, near
+        with pytest.raises(ValueError, match="closer"):
+            S.solid_of(dict(inst, params=dict(p, geometry=[*geo[:-1], {"el": "H", "r": r}])))
+    for bad in ({"el": "H"}, {"r": [0, 0, 1.0]}, None, {"el": "H", "r": [0, 0]}):
+        with pytest.raises(ValueError):
+            S.solid_of(dict(inst, params=dict(p, geometry=[*geo[:-1], bad])))
+    for basis in (None, "cc-pVDZ"):
+        with pytest.raises(ValueError, match="basis"):
+            S.solid_of(dict(inst, params=dict(p, basis=basis)))
+    one = S.solid_of(S.small_instance("bcc", "1x1x1", 1.4))
+    assert S.closest(one) == pytest.approx(np.sqrt(3) / 2 * one.A[0, 0])
+
+
 def test_floor_ingredients():
     """Two spheres of charge 1 and radius a at distance r < 2 a repel with 1 / a - r / (4 a^2), and the Neumann level lies
     below the energy of trial functions with zero slope at the wall."""
@@ -81,6 +98,25 @@ def test_determinants_in_closed_form(spec, second):
     assert card["energy_per_site"] == card["energy_total"] / inst["n_sites"]
 
 
+def test_the_level_of_the_floor_is_the_lowest():
+    """Another method: finite differences for u = r f on a grid, extrapolated in the spacing."""
+    from scipy.linalg import eigh_tridiagonal
+    for a in (0.2, 0.5, 1.0):
+        out = []
+        for n in (4000, 8000):
+            h = 2 * a / n
+            r = (np.arange(n) + 0.5) * h                                     # cells of the ball, no flux at centre and wall
+            phi = 1 / r - 1 / a + r / (4 * a * a)
+            face = (np.arange(n + 1) * h) ** 2
+            face[-1] = 0.0
+            vol = r * r
+            diag = (face[:-1] + face[1:]) / (2 * h * h * vol) - phi
+            off = -face[1:-1] / (2 * h * h * np.sqrt(vol[:-1] * vol[1:]))
+            out.append(eigh_tridiagonal(diag, off, eigvals_only=True, select="i", select_range=(0, 0))[0])
+        exact = out[1] + (out[1] - out[0]) / 3
+        assert exact - 1e-4 < S._neumann_level(a) < exact + 1e-5, (a, out)
+
+
 def _gates(cell, build, seed=5):
     model = S.planewave_state(cell)[0]
 
@@ -109,6 +145,29 @@ def test_wrong_states_are_refused():
     assert not _gates(cell, well)["compression"]["pass"]
     assert not _gates(cell, lambda m, x: m(x).real + 0j)["antisymmetry"]["pass"]
     assert not _gates(cell, lambda m, x: m(x) - 0.01 * jnp.sum(x, 1))["twist"]["pass"]
+
+
+def test_a_well_at_any_single_proton_is_found():
+    """27 protons, weight hidden at one of them that is neither first nor last nor at an even share of the list."""
+    cell = S.solid_of(S.small_instance("sc", "3x3x3", 1.4))
+    assert _gates(cell, lambda m, x: m(x))["compression"]["pass"]
+    p, A, Ainv = jnp.asarray(cell.protons[5]), jnp.asarray(cell.A), jnp.asarray(np.linalg.inv(cell.A))
+
+    def well(m, x):
+        d = (x.reshape(len(x), -1, 3) - p) @ Ainv
+        return m(x) + 40 * jnp.sum(jnp.exp(-jnp.sum(((d - jnp.round(d)) @ A) ** 2, -1) / 1e-8), 1)
+    assert not _gates(cell, well)["compression"]["pass"]
+
+
+def test_audit_compares_the_crowded_starts():
+    from qrec_verify import heg_crowding as HC
+    for verdict, ok in ((HC.CLEAR, True), (HC.BORDERLINE, True), (HC.NOT_RUN, True), (HC.HIDDEN, False)):
+        r = dict(verdict=verdict, detail="x")
+        assert R.crowded_evidence(dict(crowded_starts=r, physics_gates=[HC.gate(r)])) == ok
+    clear, near = (dict(verdict=v, detail="x") for v in (HC.CLEAR, HC.BORDERLINE))
+    for card in (dict(crowded_starts=near, physics_gates=[HC.gate(clear)]), dict(crowded_starts=clear, physics_gates=[]), {},
+                 dict(crowded_starts={"verdict": HC.CLEAR}, physics_gates=[HC.gate(clear)])):
+        assert not R.crowded_evidence(card)
 
 
 def test_audit_asks_for_the_floor_and_the_protons():

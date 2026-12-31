@@ -335,15 +335,16 @@ A state takes x of shape (batch, 3 N), positions in bohr in the frame of the ins
 the N_up spin-up electrons first, and returns log psi or (sign, log|psi|), as for hydrogen in open space. The energy is the total
 in hartree, with the nuclear repulsion.
 
-- **Samplers.** The first moves all electrons, each by a step that grows with its distance to the nuclei (at least 1/Z), and corrects
-  for the unequal widths. The second moves one electron at a time by a step whose width is drawn anew each time.
+- **Samplers.** The first moves all electrons, each by a tuned factor times a width that grows from 1 / (1 + Z)
+  at a nucleus to 1 bohr far out, and corrects for the unequal widths. The second moves one electron at a time by a step whose width is drawn anew each time.
 - **Kinetic energy.** Two independent calculations, as elsewhere. The finite-difference step shrinks near a nucleus and near another electron.
 - **Hidden weight.** The compression check also pulls single electrons towards one nucleus of each element, from 2 bohr down to 1e-8 bohr.
 - **Floor.** An energy more than three error bars below a proven lower bound fails. The bound puts independent electrons in the
   field of one nucleus with the whole charge. It is far from tight.
 - **Known states.** One electron at any charge (exact at every point), two electrons in closed form, and pyscf's Hartree-Fock
   determinant of the instance itself in a 6-31G basis: `python op_verify.py neel-check --instance-file instance.json` (needs pyscf).
-- **Samples.** 2^20 for up to 30 electrons, 2^18 above, the electron gas's rule. A killed run continues by the same command. Set `--max-hours`
+- **Samples.** 2^20 for up to 30 electrons, 2^18 above, the electron gas's rule. Above 30 electrons no correlated state has
+  been measured with all electrons yet, so call such a result provisional until one has. A killed run continues by the same command. Set `--max-hours`
   for the whole run.
 
 Not covered: frozen cores and elements beyond krypton.
@@ -399,8 +400,10 @@ it is. The energy is the total of the cell in hartree with the proton repulsion,
 - **Coulomb energy.** Ewald sums of electrons and protons over all images with a conducting boundary, the electron gas's convention.
   Every score repeats it on 16 samples with plain sums over all charges and another splitting.
 - **Samplers, warm-up and samples** are the electron gas's: 128 chains and 65,536 samples, all-electron moves first, one-electron moves second.
-- **Hidden weight.** Crowded starts as for the electron gas, and single electrons are pulled towards up to eight protons, down to 1e-8 bohr.
-- **Floor.** An energy more than three error bars below a proven lower bound fails. The bound is 2 to 3 hartree per atom, far from tight.
+- **Hidden weight.** Crowded starts as for the electron gas, and single electrons are pulled towards every proton, down to 1e-8 bohr. In a cell with
+  more than eight protons each proton gets its share of the samples.
+- **Floor.** An energy more than three error bars below a lower bound fails. The bound is a proof up to one
+  number from a differential equation solver. It is 2 to 3 hartree per atom, far from tight.
 - **Known state** (`neel-check`): a determinant of plane waves mixed by the protons, whose energy has a closed form on the
   instance itself.
 
