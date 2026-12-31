@@ -178,7 +178,9 @@ def shared_derivatives_problem(inst, c):
     if used.get("used") is True:
         k, off = used.get("directions"), used.get("largest_difference")
         good = type(k) is int and k == ISO.directions_for(EX.n_dof(inst)) and type(off) in (int, float) and 0 <= off <= 1e-9
-        if good and (paths[1] != {str(k)} or not paths[0] <= paths[1]):         # a compiled kernel's energies name no such route
+        old = MOL._METHOD_NAMES["revrev"]                   # what revrev was without them
+        # a compiled kernel and finite differences name no such route for the energies
+        if good and (paths[1] != {str(k)} or not paths[0] <= paths[1] or old in str(c.get("local_energy")) or old in checked):
             return "second derivatives other than those its checks name"
     else:
         good = used.get("used") is False and isinstance(used.get("why_not"), str) and bool(used["why_not"])
@@ -734,13 +736,15 @@ def speedup_problem(inst, c):
 
 def kernel_problem(inst, c):
     """The comparison with the packaged state must be on the card, complete and passed."""
+    from .heg_kernels import CHECK_ROWS, COMPARED, LOOSE, MAY_SPARE, SPARE, START_RTOL, TOL, own_digest
     k = c.get("heg_kernel")
     check = k.get("check") if isinstance(k, dict) else None
     if (inst["model"] not in I.HEG_MODELS or not isinstance(c.get("research"), dict) or c["research"].get("speedups") != "auto"
             or not isinstance(check, dict) or not all(isinstance(k.get(x), str) and k[x] for x in ("name", "form", "sources_sha256"))):
         return "missing or malformed kernel record"
+    if k["sources_sha256"] != own_digest(k["name"]):
+        return "a kernel with other sources than this version's"
     rows, worst, share, spared = (check.get(k) for k in ("rows", "worst", "share_of_limit", "spared"))
-    from .heg_kernels import CHECK_ROWS, COMPARED, LOOSE, MAY_SPARE, SPARE, START_RTOL, TOL
     from .molecule import KINETIC_PATHS_SAMPLES
     names, n = set(COMPARED), c.get("n_samples")
     if (check.get("pass") is not True or not isinstance(rows, dict) or not isinstance(worst, dict)

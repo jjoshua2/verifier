@@ -185,12 +185,17 @@ def record_problem(r, n, n_up, chains):
         q = r.get(name)
         if not isinstance(q, dict) or not all(number(q.get(k)) for k in ("recorded", "after", "standard_error", "t")) or q["standard_error"] < 0:
             return f"no numbers for {name}"
-        # t was the mean change over its error. The two means are rounded sums over the chains, and nothing else may differ.
+        # t was the mean change over its error, cut at CERTAIN. The two means are rounded sums over the chains, and nothing else
+        # may differ.
         t, change = q["t"], q["after"] - q["recorded"]
         rounding = 16 * np.finfo(float).eps * (abs(q["after"]) + abs(q["recorded"]))
         if q["standard_error"] > 0:
-            want = min(max(change / q["standard_error"], -CERTAIN), CERTAIN)
-            wrong = abs(t - want) > 1e-9 * abs(want) + rounding / q["standard_error"]
+            # Clip before dividing. A subnormal standard error can overflow
+            # the quotient even though the reported statistic is bounded.
+            se = q["standard_error"]
+            limit = CERTAIN * se
+            low, high = (min(max(change + s * rounding, -limit), limit) / se for s in (-1, 1))
+            wrong = not low - 1e-9 * abs(low) <= t <= high + 1e-9 * abs(high)
         else:                                               # the same change in every chain
             wrong = abs(change) > rounding and t != (CERTAIN if change > 0 else -CERTAIN) or t not in (0, CERTAIN, -CERTAIN)
         if wrong:
