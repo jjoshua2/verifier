@@ -132,10 +132,11 @@ def test_a_second_export_that_differs_is_not_used(tmp_path, monkeypatch):
                   last_place=lambda v, x, t: along(v, x, t.at[-1].multiply(1 + 1e-6)),
                   one_slope=lambda v, x, t: (along(v, x, t)[0], along(v, x, t)[1].at[5].multiply(1 + 1e-6)),
                   imaginary=lambda v, x, t: (along(v, x, t)[0] + 1e-6j, along(v, x, t)[1]),
-                  nan=lambda v, x, t: (along(v, x, t)[0] * jnp.nan, along(v, x, t)[1]))
+                  nan=lambda v, x, t: (along(v, x, t)[0] * jnp.nan, along(v, x, t)[1]),
+                  nan_slope=lambda v, x, t: (along(v, x, t)[0], along(v, x, t)[1].at[5].set(jnp.nan)))
     for name, fault in faults.items():
         monkeypatch.setattr(second, "along", fault)
-        with pytest.raises(ValueError, match="differs"):
+        with pytest.raises(ValueError, match="not finite" if "nan" in name else "differs"):
             ISO.check_second(st.model.fn, st.variables, INST)
             pytest.fail(name)
     for k in (0, 33, True, "8", 5):                                 # not a number of directions, or not the one of the export
@@ -146,6 +147,24 @@ def test_a_second_export_that_differs_is_not_used(tmp_path, monkeypatch):
 def test_configurations_of_bound_electrons_lie_on_all_sides():
     x = ISO._configurations(dict(model="QDot2D", n_sites=20), 40).reshape(3, 20, 2)
     assert ((x > 0).any((0, 1)) & (x < 0).any((0, 1))).all() and np.abs(x[2]).max() < np.abs(x[0]).max() / 3
+
+
+def test_the_plan_asks_only_for_what_runs(tmp_path, monkeypatch):
+    """Without a child there is no second export, and the audit must not miss it"""
+    from types import SimpleNamespace
+    (tmp_path / "state.py").write_text("")
+    args = SimpleNamespace(cmd="score", plain=False, state=f"jax:{tmp_path / 'state.py'}:build", params=None, kernel=None,
+                           heg_burnin_refresh=False)
+    inst = dict(INST, n_sites=60)
+    for isolate, plain, want in (("1", False, True), ("1", True, False), ("0", False, None), ("0", True, None)):
+        monkeypatch.setenv("QMBL_ISOLATE", isolate)
+        args.plain = plain
+        meta = R.provenance(inst, args)
+        assert meta.get("shared_derivatives") is want
+        info = dict(shared_derivatives=dict(used=True, directions=32, largest_difference=0.0)) if want else {}
+        assert R.shared_derivatives_problem(inst, dict(research=meta, isolation=info)) is None
+    args.plain = False
+    assert "shared_derivatives" not in R.provenance(INST, args)
 
 
 def test_audit():

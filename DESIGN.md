@@ -305,7 +305,8 @@ component of the gradient (limit 1e-9), which catches a compiler or export fault
 
 It must never cost a state that loads without it. The child sends the first export and the numbers before it starts on the
 second. If it then dies, runs out of memory or needs more than ten minutes, if one configuration would take more than 40 %
-of the free memory, or if the two differ, the first export is used and the scorecard says why (`isolation.shared_derivatives`).
+of the free memory, or if the two differ, the first export is used and the scorecard says why (`isolation.shared_derivatives`). What stays the scorer's own risk is its
+compiler, as with the first export: an abort in there, for lack of memory while it compiles, ends the run.
 The audit wants that record exactly where the plan has it. `--plain` leaves the second export out.
 
 Measured on 4 cores, seconds per configuration with four at a time: 130 electrons, plain form 1.50 against 2.75. Per

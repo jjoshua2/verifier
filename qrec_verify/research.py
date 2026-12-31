@@ -122,7 +122,8 @@ def provenance(inst, args):
         path, name = spec, None
     else:
         path, name = spec.rsplit(":", 1)
-    if hasattr(args, "plain") and args.cmd in ("score", "pair") and shared_derivatives_apply(inst, kind):
+    from . import isolate as ISO
+    if hasattr(args, "plain") and args.cmd in ("score", "pair") and shared_derivatives_apply(inst, kind) and ISO.enabled():
         meta["shared_derivatives"] = not args.plain
     return dict(meta, framework=kind, entry_point=name, state_file_sha256=file_digest(path),
                 checkpoint_sha256=file_digest(args.params) if args.params else None,

@@ -398,9 +398,11 @@ def check_second(fn, variables, inst, rtol: float = 1e-9) -> float:
     for i in range(len(x)):
         h, g = (np.asarray(a) for a in second(x[i], t[i]))
         typical = np.sqrt(np.mean(np.abs(slope[i]) ** 2))
+        if not all(np.isfinite(a).all() for a in (h, g, want[i], size[i], slope[i])):
+            raise ValueError("derivatives that are not finite")
         off = max(abs(h - want[i]) / max(size[i], 1e-300),
                   float(np.max(np.abs(g - slope[i]) / np.maximum(np.maximum(np.abs(slope[i]), typical), 1e-300))))
-        if not off <= rtol:                             # also if one of them is not finite
+        if not off <= rtol:
             raise ValueError(f"the second export differs from the first by {off:.2g}")
         worst = max(worst, float(off))
     return worst
