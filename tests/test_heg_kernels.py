@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from qrec_verify import continuum as C, external as EX, heg_kernels as HK, molecule as M, research as R
+from qrec_verify import continuum as C, external as EX, heg_kernels as HK, molecule as M, research as R, score as SC
 from research_cards import card
 
 DATA = Path(__file__).parent / "data" / "heg_kernels"
@@ -437,7 +437,7 @@ def test_twists_and_complex_numbers_are_refused():
 def accelerated_cards():
     inst = instance("HEG2D", 5, 5, 10)
     record = dict(name="pair2d", form="f", sources_sha256="s", verifier_commit="c",
-                  check={"pass": True, "rows": {k: 5 for k in HK.COMPARED}, "worst": {k: 0.0 for k in HK.COMPARED},
+                  check={"pass": True, "rows": {}, "worst": {k: 0.0 for k in HK.COMPARED},
                          "share_of_limit": {k: 0.0 for k in HK.COMPARED}, "spared": {}, "problem": None, "tolerances": dict(HK.TOL),
                          "loose": HK.LOOSE, "start_rtol": HK.START_RTOL})
     out = []
@@ -445,7 +445,9 @@ def accelerated_cards():
         c = card(inst, dict(energy_per_site=-0.1, sigma_per_site=.01, status="warn", seed=i, qualified=True, state_hash="x",
                             variant=variant))
         c["heg_kernel"] = copy.deepcopy(record)
-        c["heg_kernel"]["check"]["rows"].update(scored_log_abs=c["n_samples"], recorded_t_lap=256, recorded_potential=256)
+        c["heg_kernel"]["check"]["rows"].update(
+            log_abs=c["n_chains"] + SC.repeat_rows(c["n_steps"] // 32), phase=c["n_chains"] + SC.repeat_rows(c["n_steps"] // 32),
+            energy=10, t_lap=10, t_grad=10, scored_log_abs=c["n_samples"], recorded_t_lap=256, recorded_potential=256)
         c["physics_gates"].append({"name": "heg_kernel", "pass": True})
         c.update(heg_workers=1, speedups={"heg_kernel": {"used": True, "why_not": None}, "heg_workers": 1})
         R.stamp(inst, c, dict(c["research"], speedups="auto", heg_workers="auto"))
@@ -456,17 +458,32 @@ def accelerated_cards():
 def test_the_numbers_of_the_comparison_have_to_fit_its_verdict():
     inst, (c, _) = accelerated_cards()
     check = c["heg_kernel"]["check"]
-    rows = dict(check["rows"], energy=200)
-    good = dict(check, rows=rows, spared=dict(energy=2, scored_log_abs=7), worst=dict(check["worst"], energy=5.0, scored_log_abs=9e-4),
-                share_of_limit=dict(check["share_of_limit"], energy=0.99))
+    rows = dict(check["rows"], energy=200, t_lap=200, t_grad=200)
+    good = dict(check, rows=rows, spared=dict(energy=2, scored_log_abs=7), worst=dict(check["worst"], energy=5.0, scored_log_abs=9e-4, phase=5e-8),
+                share_of_limit=dict(check["share_of_limit"], energy=0.99, scored_log_abs=0.9, phase=0.5))
     problem = lambda check: R.kernel_problem(inst, dict(c, heg_kernel=dict(c["heg_kernel"], check=check)))      # noqa: E731
     assert problem(check) is None and problem(good) is None
     for change in (dict(worst=dict(check["worst"], log_abs=1000.0)), dict(worst=dict(check["worst"], phase=2e-7)), dict(problem="x"),
                    dict(spared={}), dict(spared=dict(energy=3)), dict(spared=dict(energy=0)), dict(spared=dict(another=1)), dict(spared=None),
                    dict(share_of_limit=dict(check["share_of_limit"], t_lap=1.01)), dict(share_of_limit={}), dict(share_of_limit=None),
                    dict(share_of_limit=dict(check["share_of_limit"], t_lap=float("nan"))), dict(tolerances=dict(HK.TOL, rtol=1.0)),
-                   dict(loose=1.0), dict(start_rtol=1.0)):
+                   dict(loose=1.0), dict(start_rtol=1.0), dict(worst=dict(good["worst"], phase=1e-7)),
+                   dict(share_of_limit=dict(good["share_of_limit"], phase=0.0)), dict(share_of_limit=dict(good["share_of_limit"], t_lap=0.5)),
+                   dict(rows=dict(rows, log_abs=1, phase=1)), dict(rows=dict(rows, phase=rows["phase"] - 1)),
+                   dict(rows=dict(rows, energy=1, t_lap=1, t_grad=1), spared={}), dict(rows=dict(rows, t_grad=108))):
         assert problem(dict(good, **change)), change
+    for research in (None, [1], "x", 3):
+        assert R.kernel_problem(inst, dict(c, research=research))
+    assert SC.repeat_rows(16) == 864 and SC.repeat_rows(1) == 8     # 16 blocks of 32: the 992 rows on the cards of Open Problems #583
+
+
+def test_a_gas_card_keeps_all_gates_of_its_statistics():
+    inst, (c, _) = accelerated_cards()
+    for name in ("chains", "acceptance", "modes", *R.SPREAD_GATES):
+        assert R.gate_evidence(inst, dict(c, gates=[g for g in c["gates"] if g["name"] != name])), name
+    few = [dict(name=n, status="pass") for n in ("chains", "acceptance", "modes", "eigenstate")]
+    assert R.gate_evidence(inst, dict(c, gates=few)) and R.gate_evidence(inst, dict(c, gates=few, sigma_total=0.0))
+    assert R.gate_evidence(inst, dict(c, gates=few, sigma_total=0.0, variance_total=0.0)) is None
 
 
 def test_the_report_keeps_the_share_of_each_limit():

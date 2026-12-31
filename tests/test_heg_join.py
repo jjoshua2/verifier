@@ -33,7 +33,7 @@ def test_crowding_pair_audit(enabled, verdict):
     inst, (a, b) = accelerated_cards()
     for c in (a, b):
         c["research"]["heg_crowding"] = enabled
-        evidence(c, "heg_crowding", verdict)
+        evidence(inst, c, "heg_crowding", verdict)
     result = combine(inst, a, b)
     assert result["accelerated_pair"] and not result["verified"], result["problems"]
     old = b.pop("heg_crowding")

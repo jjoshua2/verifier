@@ -119,6 +119,47 @@ class Copies:
             self.moved += a
 
 
+def grade(worst, exchanged, needed):
+    return UNSETTLED if worst >= FAIL else UNDECIDED if exchanged < needed else BORDERLINE if worst >= WARN else SETTLED
+
+
+def cycles_of(n):
+    """Exchanges tried per chain in one part of the check"""
+    cycles = max(FEWEST, TRIES * n)
+    return cycles // 2, -(-cycles // (2 * LOOKS))
+
+
+def record_problem(r, n, n_up, chains):
+    """None if the numbers of a finished check lead to its verdict, for the audit of a card"""
+    if not isinstance(r, dict):
+        return "no record"
+    if not 0 < n_up < n:
+        return None if r.get("verdict") == ONE_SPIN else "one spin has nothing to settle"
+    number = lambda v: type(v) in (int, float) and np.isfinite(v)       # noqa: E731
+    first, look = cycles_of(n)
+    part = first + LOOKS * look
+    tried, exchanged, worst = (r.get(k) for k in ("tried", "exchanged", "worst_t"))
+    if type(tried) is not int or tried not in [part * k for k in range(1, PARTS + 1)] or r.get("chains") != chains:
+        return "another number of exchanges or chains"
+    if not number(exchanged) or not 0 <= exchanged <= tried or r.get("needed") != min(n_up, n - n_up) / 2:
+        return "impossible exchanges"
+    ts = []
+    for name in NAMES:
+        q = r.get(name)
+        if not isinstance(q, dict) or not all(number(q.get(k)) for k in ("recorded", "after", "standard_error", "t")) or q["standard_error"] < 0:
+            return f"no numbers for {name}"
+        change = q["after"] - q["recorded"]
+        if abs(q["t"]) < CERTAIN and abs(q["t"] * q["standard_error"] - change) > 1e-6 * (abs(q["after"]) + abs(q["recorded"]) + q["standard_error"]):
+            return f"{name}: t doesn't follow from the change and its error"
+        ts.append(abs(q["t"]))
+    if not number(worst) or worst != max(ts):
+        return "the worst t is another"
+    verdict = grade(worst, exchanged, r["needed"])
+    if r.get("verdict") != verdict or (verdict in (BORDERLINE, UNDECIDED) and tried != PARTS * part):
+        return f"the numbers say {verdict}"
+    return None
+
+
 def judge(before, after, exchanged, needed):
     """before, after: (chains, 3), the means of each chain"""
     out, worst = {}, 0.0
@@ -132,7 +173,7 @@ def judge(before, after, exchanged, needed):
         out[name] = dict(recorded=float(a.mean()), after=float(b.mean()), standard_error=se, t=t)
         worst = max(worst, abs(t))
     out["worst_t"] = worst
-    out["verdict"] = (UNSETTLED if worst >= FAIL else UNDECIDED if exchanged < needed else BORDERLINE if worst >= WARN else SETTLED)
+    out["verdict"] = grade(worst, exchanged, needed)
     return out
 
 
@@ -160,12 +201,12 @@ def compare(cell, logabs, recorded, *, seed, step, log=print, recorded_logabs=No
     la = np.asarray(logabs(some)) if recorded_logabs is None else np.asarray(recorded_logabs)[:, pick].ravel()
     before = np.concatenate([look(some), la[:, None]], 1).reshape(chains, len(pick), 3).mean(1)
     copies = Copies(cell, logabs, recorded[:, -1], seed, step)
-    cycles, needed = max(FEWEST, TRIES * cell.n), min(cell.n_up, cell.n - cell.n_up) / 2
+    (first, more), needed = cycles_of(cell.n), min(cell.n_up, cell.n - cell.n_up) / 2
     for part in range(PARTS):
         seen = []
-        copies.go(cycles // 2)
+        copies.go(first)
         for _ in range(LOOKS):
-            copies.go(-(-cycles // (2 * LOOKS)))
+            copies.go(more)
             seen.append(np.concatenate([look(copies.x), copies.la[:, None]], 1))
         r = judge(before, np.mean(seen, 0), copies.exchanged, needed)
         if r["verdict"] in (SETTLED, UNSETTLED):

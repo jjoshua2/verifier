@@ -57,6 +57,14 @@ OWN_CHUNK = 8192                                   # (v1.12) configurations per 
 SIGMA_FLOOR = {"spin": 1e-5, "fermion": 3e-5}      # per site, QMBL's per-site units
 KERNEL_CHECK = dict(n=32, n_block=4, rtol=1e-7)    # local energy vs generic estimator: first block, every later block
 REPEAT_CHECK = dict(n_block=8, keep=64, tol=1e-8)  # log psi of earlier samples asked again (v1.11)
+
+
+def repeat_rows(blocks: int) -> int:
+    """Rows the repeat check has asked again after so many blocks: the new ones of each block and those kept before it"""
+    new, keep = REPEAT_CHECK["n_block"], REPEAT_CHECK["keep"]
+    return sum(new + min(new * i, keep) for i in range(blocks))
+
+
 MAX_HOURS_DEFAULT = 8.0
 BURN_CHUNK = 256                                   # burn-in sweeps between progress lines
 MIN_BLOCKS = 4                                     # the statistics need 4 steps per chain (one per block in acc)
