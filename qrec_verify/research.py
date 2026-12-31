@@ -639,8 +639,8 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
                     "accelerated HEG card, keep separate from standard pairs")
         require(c.get("n_chains") in standard_chains(inst, c.get("variant")) and meta.get("spin_chains") is None,
                 "diagnostic or nonstandard chain count")
-        if SC.is_spin(inst) and c.get("variant") == "second" and "sweeps_per_sample" in c:    # absent before the change
-            require(c["sweeps_per_sample"] == (1 if meta.get("plain") else SC.SECOND_SWEEPS),
+        if SC.is_spin(inst) and c.get("variant") == "second":
+            require(type(c.get("sweeps_per_sample")) is int and c["sweeps_per_sample"] == (1 if meta.get("plain") else SC.SECOND_SWEEPS),
                     "nonstandard spacing of the second sampler's samples")
         require(type(c.get("n_burn")) is int and c["n_burn"] >= burn_floor(inst, c.get("variant")),
                 "missing or short burn-in")

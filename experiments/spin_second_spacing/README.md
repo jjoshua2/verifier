@@ -47,6 +47,10 @@ the full warm-up, and applies the verifier's own gates. Passed means no failed g
 - The strongly ordered 4 x 4 states (Ising .24 to .32, Heisenberg .25) still fail, on the gate for frozen chains: with
   16 sites a chain can keep its configuration for a quarter of the samples. That is as before and not changed here.
 
+- One change is not about R-hat. Ising .24 goes from 0% to 52% because the gate for frozen chains now sees whether a chain
+  moved within 4 sweeps instead of 1, so it is about four times milder per sweep. The energies of those runs agree with the full
+  sum, and a chain that never moves still fails.
+
 ## Why not fewer chains
 
 256 chains of 256 samples also cure R-hat, and their warm-up costs a quarter. But they start in a quarter of the places.
@@ -64,5 +68,5 @@ A run that misses the well passes with a wrong energy in every layout, which no 
 
 `tests/test_second.py` and `tests/test_resume.py`: the kept samples are exactly every fourth draw of the full run with the
 same seed, a stopped and continued run is identical, `--plain` and pilots with `--spin-chains` keep every sweep, and a
-settled state passes while a stuck one fails. `tests/test_research.py`: a pair accepts older cards without the field,
-and refuses another spacing.
+settled state passes while a stuck one fails. `tests/test_research.py`: a pair refuses another spacing and a card
+without the field.

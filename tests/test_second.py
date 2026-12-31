@@ -197,6 +197,14 @@ def test_spaced_samples_are_every_fourth_draw():
                             min_samples=512, sigma_target_total=None, max_seconds=3600, log=_quiet, sweeps=4)
 
 
+@pytest.mark.parametrize("model,second,sweeps", [("J1J2", False, 4), ("Hubbard", True, 4), ("Hubbard", False, 1), ("J1J2", True, 0),
+                                                 ("J1J2", True, 2.0), ("J1J2", True, True)])
+def test_spacing_is_only_for_the_second_spin_sampler(model, second, sweeps):
+    name = "J1J2/square_16_P_0.5" if model == "J1J2" else "Hubbard/square_16_P_4_8"
+    with pytest.raises(ValueError, match="spacing"):
+        SC.evaluate(I.load(name), None, {}, seed=1, second=second, spin_sweeps=sweeps, log=_quiet)
+
+
 @pytest.mark.parametrize("extra,sweeps", [({}, 4), ({"spin_sweeps": 1}, 1), ({"spin_chains": 64}, 1)])
 def test_spacing_on_the_card(extra, sweeps):
     inst = I.load("TFIsing/square_36_P_3")

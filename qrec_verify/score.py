@@ -977,6 +977,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     if spin_chains is not None and (not spin or not second or spin_chains < 2):
         raise ValueError("custom chain count is only for a second spin sampler with at least two chains")
     sampler = second_sampler(system, inst, spin_chains=spin_chains) if second else default_sampler(system, inst)
+    if spin_sweeps is not None and (not spin or not second or type(spin_sweeps) is not int or spin_sweeps < 1):
+        raise ValueError("a spacing of samples is only for a second spin sampler, a whole number from 1 on")
     if spin_sweeps is None:                                # a pilot with its own chain count keeps every sweep
         spin_sweeps = SECOND_SWEEPS if spin and second and spin_chains is None else 1
     desc = sampler_description(inst, second, spin_chains=spin_chains)
