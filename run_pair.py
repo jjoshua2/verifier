@@ -405,7 +405,7 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     if "sampling_warning" in plan:
         summary["sampling_warning"] = plan["sampling_warning"]
     if "listed_energies" in result:
-        summary["listed_energies"] = result["listed_energies"]
+        summary.update(listed_energies=result["listed_energies"], claim_ready=False)
     if "exact_check" in result:
         summary["exact_check"] = result["exact_check"]
     text = Me.to_json(summary, indent=2)
