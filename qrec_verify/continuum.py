@@ -602,12 +602,17 @@ def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cel
 
     def closest(z, kind):                           # (i, j, r_i - r_j) in each sample, of opposite spins (up, down) or both from `kind`
         one, other = spins if kind is None else (kind, kind)
-        d = image(z[:, one, None] - z[:, None, other])
-        d2 = np.sum(d ** 2, axis=-1)
-        if kind is not None:
-            d2[:, *np.tril_indices(len(kind))] = np.inf
-        i, j = np.unravel_index(np.argmin(d2.reshape(len(z), -1), axis=1), d2.shape[1:])
-        return one[i], other[j], d[np.arange(len(z)), i, j]
+        out = []
+        step = max(1, 2 ** 22 // (len(one) * len(other)))        # rows at once, for less than 300 MB with any number of electrons
+        for s in range(0, len(z), step):
+            part = z[s:s + step]
+            d = image(part[:, one, None] - part[:, None, other])
+            d2 = np.sum(d ** 2, axis=-1)
+            if kind is not None:
+                d2[:, *np.tril_indices(len(kind))] = np.inf
+            i, j = np.unravel_index(np.argmin(d2.reshape(len(part), -1), axis=1), d2.shape[1:])
+            out.append((one[i], other[j], d[np.arange(len(part)), i, j]))
+        return tuple(np.concatenate(v) for v in zip(*out))
 
     def transforms():
         # Yield one transform at a time. The usual 20 full batches of
