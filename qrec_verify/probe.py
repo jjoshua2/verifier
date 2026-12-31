@@ -78,7 +78,10 @@ def _inputs(inst, seed):
         hi = chem.hilbert(chem.n_orbitals(inst), p["n_up"], p["n_dn"])
         return np.asarray(hi.random_state(key, N)), None
     system = Hm.build(inst)
-    if inst["model"] == "tJ":
+    if inst["model"] in I.BOSON_MODELS:
+        from . import bosons
+        x = bosons.inputs(system, key, N)
+    elif inst["model"] == "tJ":
         from . import tj
         x = tj.random_configurations(key, system.n_sites, system.meta["n_up"], system.meta["n_dn"], N)
     else:

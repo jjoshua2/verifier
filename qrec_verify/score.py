@@ -77,6 +77,14 @@ def is_spin(inst: dict) -> bool:
     return inst["model"] in I.SPIN_MODELS
 
 
+def settings(inst: dict) -> dict:
+    """Chains, burn-in, budget and block of the first sampler."""
+    if inst["model"] in I.BOSON_MODELS:
+        from . import bosons
+        return bosons.SETTINGS
+    return SPIN if is_spin(inst) else FERMION
+
+
 def sigma_target_per_site(inst: dict) -> float:
     """Precision target of one score, per site: the sigma of the energy we chase (instance.target:
     the state-of-the-art variational energy) or the floor, whichever is larger. At the target our
@@ -193,6 +201,9 @@ def fermion_sampler(system, n_chains: int | None = None, p_exchange: float | Non
 
 
 def default_sampler(system, inst: dict):
+    if inst["model"] in I.BOSON_MODELS:
+        from . import bosons
+        return bosons.sampler(system)
     if isinstance(system.hilbert, __import__("netket").hilbert.Spin):
         return spin_sampler(system)
     if system.meta.get("model") == "tJ":            # (v1.9) exchanges of site occupations, never a double
@@ -207,6 +218,9 @@ def second_sampler(system, inst: dict, *, spin_chains=None):
     model), SECOND["spin_chains"] chains; for fermions hops up to graph distance SECOND["hop_d_max"] and site
     exchanges in equal parts, SECOND["fermion_chains"] chains."""
     import netket as nk
+    if inst["model"] in I.BOSON_MODELS:
+        from . import bosons
+        return bosons.sampler(system, second=True)
     if isinstance(system.hilbert, nk.hilbert.Spin):
         if system.meta.get("model") == "TFIsing":
             return nk.sampler.MetropolisLocal(system.hilbert, n_chains=spin_chains or SECOND["spin_chains"], sweep_size=system.n_sites)
@@ -222,6 +236,9 @@ def second_sampler(system, inst: dict, *, spin_chains=None):
 
 
 def sampler_description(inst: dict, second: bool, sampler=None, *, spin_chains=None) -> str:
+    if inst["model"] in I.BOSON_MODELS:
+        from . import bosons
+        return bosons.describe(inst, second)
     if not second:
         if is_spin(inst):
             moves = ("single flips" if inst["model"] == "TFIsing" else
@@ -363,6 +380,10 @@ def generic_local_energy(system, model, variables, x, chunk: int | None = None, 
     import jax
     import jax.numpy as jnp
     x = np.asarray(x)
+
+    if hasattr(system.hamiltonian, "reference"):            # phonons and bosons: a second code for the matrix elements
+        energy, ctl = system.hamiltonian.reference(lambda rows: np.asarray(model.apply(variables, jnp.asarray(rows))), x)
+        return (energy, ctl) if control else energy
 
     def reduce(mels, diff):
         terms = mels * np.exp(diff)
@@ -956,7 +977,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
             raise ValueError("spin batching requires a spin model and positive batch size")
         if second:
             chunk_size = min(chunk_size or OWN_CHUNK, spin_batch)
-    cfg = SPIN if spin else FERMION
+    cfg = settings(inst)
     if spin_burn is not None:
         if not spin or spin_burn < 1:
             raise ValueError("expected positive spin burn-in on a spin instance")
@@ -1027,6 +1048,12 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     card["variant"] = "second" if second else "first"
     card["budget_samples"] = budget
     card["sigma_target_per_site"] = tgt
+    if inst["model"] in I.BOSON_MODELS:
+        from . import bosons
+        card["physics_gates"] = [bosons.floor_gate(inst, card["energy_total"], card["sigma_total"])]
+        card["max_occupation"] = bosons.MAX_OCC           # the measured state is the submitted one cut to this many on a site
+        if not card["physics_gates"][0]["pass"]:
+            card["status"] = "fail"
     # qualified = a valid energy: the gates did not fail (stuck chains, transients, frozen sampler),
     # the budget was reached, the local energies agreed and the state repeated itself. sigma does not enter (2026-10-08).
     if not ser["repeat_check"]["pass"] or not all(c["pass"] for c in ser["kernel_checks"]):
@@ -1426,6 +1453,9 @@ def known_state(inst: dict) -> dict:
     tj_check, Hubbard the Fermi sea."""
     if is_spin(inst):
         return neel_check(inst)
+    if inst["model"] in I.BOSON_MODELS:
+        from . import bosons
+        return bosons.known_state(inst)
     if inst["model"] == "tJ":
         return tj_check(inst)
     if inst["model"] in ("Hchain", "Hsheet"):

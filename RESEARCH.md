@@ -27,7 +27,7 @@ What leaves every number as it is happens by itself, for `pair` and `score` alik
 
 | By itself | Where | What it does | When it steps back |
 |---|---|---|---|
-| Saved progress | Hubbard, t-J, spins | the same command continues a killed run | see the next section |
+| Saved progress | Hubbard, t-J, spins, phonons and bosons | the same command continues a killed run | see the next section |
 | Compact second estimator (`--spin-compact`) | spins, second sampler | skips connected rows with zero weight. Every block is checked against the dense estimator | if the first check differs, the block and the rest of the run use the dense estimator. The log and `compact_fallback` on the card say why |
 | Reuse of repeated inputs (`--spin-host-dedup`) | spins with a `c:` state, first sampler | evaluates runs of identical configurations once per energy call | if the first call with repeats differs in any bit, all calls are ordinary from then on. `spin_host_fallback` on the card says why |
 | Spin report (`--spin-diagnostics`) | spins, both samplers | writes `*.diagnostics.json` and prints warnings | it never stops a run, because its signs can be wrong |
@@ -281,6 +281,42 @@ Guide alone leaves production unchanged. Dense replays in both guided
 modes now use LU directly and skip unused inverse rebuilds.
 Check the [full-width diagnostic](https://github.com/jjoshua2/verifier/blob/research-stable/experiments/spin_production/refreshed/README.md)
 before planning a pair. Keep each run on its starting verifier revision.
+
+## Phonons and bosons on a lattice
+
+`score`, `pair`, `info`, `neel-check` and `probe` now take QMBL's `Holstein` (29 rows), `HubbardHolstein` (43) and
+`BoseHubbard` (8) instances. QMBL's verifier has no such route yet, so a pair is research evidence only.
+
+A state is log psi of occupation numbers, in plain integers:
+
+| Instance | One row of numbers |
+|---|---|
+| Holstein with spinless fermions, `f<N>` | electrons on sites 0 .. L-1, then phonons on sites 0 .. L-1 |
+| Holstein `e<N>`, Hubbard-Holstein | down electrons, then up electrons, then phonons, L numbers each |
+| Bose-Hubbard | bosons on sites 0 .. L-1, site (x, y) of a square is x L + y |
+
+Fermion signs follow the order of the row, as for Hubbard. An antiperiodic chain (`A`) has the opposite sign on the hop
+between the last site and the first. All state formats work (`jax:`, `flax`, `python:`, `torch:`, `c:`, `julia:`).
+
+**Nothing about a phonon cutoff has to be declared.** The verifier counts up to 127 bosons on a site and sets psi to zero above
+that, in the sampler and in the local energy alike. The number it measures is the energy of the state cut that way, and that
+is an upper bound for every state; a score is an estimate of it with an error bar. The card says `max_occupation`. What would break the bound is to sample below a cutoff and still count the amplitude
+above it in the local energy. A test has a state that lands below the exact ground state in that way, and the
+verifier's number for the same state stays above it. If your state has a cutoff of its own, return `-inf` above it.
+
+- **Samplers.** The first moves electrons along bonds, exchanges neighbouring sites together with their phonons and changes one
+  phonon at a time. The second moves electrons and phonons between any two sites, near ones more often, adds or removes
+  several phonons at once, and turns a window of sites by one, which flips a charge order. Settings: 64 and 128 chains, 1,024 warm-up sweeps, 131,072 samples. Bosons: moves along bonds, and
+  moves or exchanges between any two sites.
+- **Matrix elements** come from two codes. A compiled operator gives every energy. Plain loops over the formulas recompute 32
+  of them in the first block and 4 in every later one.
+- **Floor.** An energy more than three error bars below a proven lower bound fails. The bound completes the square of each
+  oscillator, and for bosons fills the lattice evenly. It is far from tight.
+- **Known state** (`neel-check`): shifted oscillators around fixed electrons, or all bosons in the uniform orbital, on the
+  instance itself.
+- **Saved progress** works as for the other lattices.
+
+Not covered: matrix product states, phonons on other lattices than a chain, and infinite systems.
 
 ## Research-stable 2.8.0
 

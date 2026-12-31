@@ -473,13 +473,13 @@ def main(argv=None):
                                                   "method": t.get("method"), "bound_type": t.get("bound_type")},
                 "qmbl_record": None if q is None else {"energy_per_site": q["energy"] / div,
                                                        "method": q.get("method"), "bound_type": q.get("bound_type")},
-                "budget_samples": (SC.SPIN if SC.is_spin(inst) else SC.FERMION)["min_samples"],
-                "sampler": SC.SPIN if SC.is_spin(inst) else SC.FERMION}
+                "budget_samples": SC.settings(inst)["min_samples"],
+                "sampler": SC.settings(inst)}
         info["known_state"] = SC.known_state(inst)
         print(SC.to_json(info))
         return 0
     if a.cmd == "neel-check":
-        r = SC.known_state(inst) if inst["model"] in ("tJ", "Hchain", "Hsheet", "Impurity") else SC.neel_check(inst)
+        r = SC.known_state(inst) if inst["model"] in I.BOSON_MODELS | {"tJ", "Hchain", "Hsheet", "Impurity"} else SC.neel_check(inst)
         print(SC.to_json(r))
         return 0 if r["pass"] else 1
     if a.cmd == "fermi-sea":
