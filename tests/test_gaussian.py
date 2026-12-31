@@ -21,20 +21,15 @@ ROWS = [d for p in sorted([*(ROOT / "instances/Atom").glob("*.json"), *(ROOT / "
         if str((d := json.loads(p.read_text()))["params"]["basis"]).lower() != "none"]
 BY = {d["instance_id"].split("/")[1]: d for d in ROWS}
 SMALL = [k for k in BY if k.endswith("sto3g")]
-MISSING = {"Be_q0_s0_augccpcv5z", "Li_q0_s1_augccpcv5z", "HLi-R3.015_q0_s0_augccpcv5z", "Li2-R5.051_q0_s0_augccpcv5z"}
 SIZE = {"augccpcvqz": (46, 109), "augccpcv5z": (80, 181), "sto3g": (1, 5), "6311g": (3, 13), "roosaugdzano": (9, 23)}
 quiet = dict(log=lambda *_: None)
 
 
 def test_every_instance():
-    """The number of functions of each published set, the electrons, and the four rows whose set is not published there."""
+    """The number of functions of each published set and the electrons."""
     assert len(ROWS) == 30
     for name, d in BY.items():
         assert chem.is_chem(d) and not I.in_space(d) and I.per_site_divisor(d) == 1.0
-        if name in MISSING:
-            with pytest.raises(ValueError, match="no aug-cc-pCV5Z functions for (Li|Be)"):
-                chem.molecule(d)
-            continue
         mol, p = chem.molecule(d), d["params"]
         h, heavy = SIZE[name.rsplit("_", 1)[1]]
         assert mol.nao == sum(h if mol.atom_symbol(k) == "H" else heavy for k in range(mol.natm))
@@ -81,10 +76,39 @@ def test_an_open_shell_is_sampled(second):
     assert np.allclose(x[np.isfinite(x)], w[0], atol=1e-7) and x.size >= 2048
 
 
+def test_an_element_that_a_set_lacks_is_refused():
+    with pytest.raises(ValueError, match="no aug-cc-pCV5Z functions for Na"):
+        chem.basis_set("aug-cc-pCV5Z", ["Na"])
+
+
 def _hf(d):
+    """pyscf's closed-shell or restricted open-shell Hartree-Fock."""
     from pyscf import scf
     mol = chem.molecule(d)
     return (scf.RHF if mol.spin == 0 else scf.ROHF)(mol).run(conv_tol=1e-11)
+
+
+@pytest.mark.parametrize("name,listed", [("Be_q0_s0_augccpcv5z", -14.57301), ("Li_q0_s1_augccpcv5z", -7.432747)])
+def test_the_listed_energies_of_the_core_set(name, listed, tmp_path):
+    """Li and Be in aug-cc-pCV5Z, read from Psi4's copy. The smallest overlap is 6e-7 to 1e-6, where pyscf drops a combination of the
+    functions and loses 0.2 mhartree. In all of the space, unrestricted Hartree-Fock gives the listed energies, and the
+    verifier the same for its determinant."""
+    from pyscf import scf
+    d = BY[name]
+    mol, (nu, nd) = chem.molecule(d), (d["params"]["N_up"], d["params"]["N_dn"])
+    X = chem.loewdin(mol.intor("int1e_ovlp"))
+    mf = scf.UHF(mol)
+    mf.conv_tol = 1e-11
+
+    def levels(f, s, **_):
+        e, c = zip(*(np.linalg.eigh(X.T @ f[k] @ X) for k in (0, 1)))
+        return np.array(e), np.array([X @ q for q in c])
+    mf.eig = levels
+    mf.kernel()
+    assert mf.converged and abs(mf.e_tot - listed) < 5e-6
+    ints = chem_large.factorised(d)
+    phi = [np.linalg.solve(ints["X"], mf.mo_coeff[k][:, :n]) for k, n in ((0, nu), (1, nd))]
+    assert min(chem_large.det_energy(ints, *phi), chem_large.det_energy(ints, *phi[::-1])) == pytest.approx(mf.e_tot, abs=1e-7)
 
 
 @pytest.mark.parametrize("name", ["O_q0_s2_sto3g", "H2O-ge8915f_q0_s0_6311g", "H2O-ge8915f_q0_s0_roosaugdzano"])

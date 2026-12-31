@@ -74,7 +74,7 @@ def params(inst: dict) -> dict:
 
 
 def basis_set(name: str, elements) -> dict | str:
-    """pyscf's basis set of this name, or the one of the folder basis/ (Basis Set Exchange) for the sets that pyscf lacks.
+    """pyscf's basis set of this name, or the one of the folder basis/ (basis/make.py) for the sets that pyscf lacks.
     Hydrogen has no core: its aug-cc-pCVnZ is aug-cc-pVnZ."""
     from pyscf import gto
     key = name.lower()
@@ -96,7 +96,7 @@ def basis_set(name: str, elements) -> dict | str:
             if use:
                 lines.append(line)
         if not lines:
-            raise ValueError(f"the Basis Set Exchange has no {name} functions for {e}, so this verifier cannot build the "
+            raise ValueError(f"this verifier has no {name} functions for {e}, so it cannot build the "
                              "Hamiltonian")
         out[e] = gto.basis.parse("\n".join(lines))
     return out
