@@ -500,6 +500,11 @@ def test_a_gas_card_keeps_all_gates_of_its_statistics():
                    dict(geweke_z=-3.7), dict(halves_z=4.0), dict(mser_cut_fraction=0.5), dict(alpha=2.5), dict(alpha=None),
                    dict(acceptance_mean=0.001), dict(chains_frozen_last_quarter=1), dict(acceptance_last_over_first=0.2), dict(mode_weight=0.3)):
         assert R.gate_evidence(inst, dict(c, values=dict(c["values"], **change))), change
+    late = [dict(g, status="warn") if g["name"] == "acceptance" else g for g in c["gates"]]         # no move in the first quarter
+    undefined = dict(c, gates=late, values=dict(c["values"], acceptance_last_over_first=None))
+    named = {"/values/acceptance_last_over_first": "nan"}
+    assert R.gate_evidence(inst, dict(undefined, nonfinite_fields=named)) is None and R.gate_evidence(inst, undefined)
+    assert R.gate_evidence(inst, dict(undefined, gates=c["gates"], nonfinite_fields=named))
     assert R.gate_evidence(inst, dict(c, values=None)) and R.gate_evidence(inst, dict(c, values={}))
 
 

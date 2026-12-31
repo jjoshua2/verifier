@@ -281,6 +281,12 @@ def crowded_evidence(c):
 SPREAD_GATES = {"rhat", "ess", "sigma_agreement", "thermalisation", "tails"}       # of every energy that isn't constant
 
 
+def finite_or_named(values, path, names):
+    """values with the nan and inf that measure.to_json took out of a saved card and named in nonfinite_fields. A bare null stays"""
+    names = names if isinstance(names, dict) else {}
+    return {k: float(names[path + k]) if v is None and names.get(path + k) in ("nan", "inf", "-inf") else v for k, v in values.items()}
+
+
 def gate_evidence(inst, c):
     """A truncated card cannot establish a full run just by keeping its verdict."""
     mps = c.get("kind") == "mps"
@@ -302,8 +308,8 @@ def gate_evidence(inst, c):
         if not constant and not SPREAD_GATES <= names:
             return "missing gates on the statistics of the energy"
         try:                                            # with a constant energy log psi can still vary
-            want = stats.grades(values, c["n_chains"])
-        except (KeyError, TypeError, ValueError):
+            want = stats.grades(finite_or_named(values, "/values/", c.get("nonfinite_fields")), c["n_chains"])
+        except (AttributeError, KeyError, TypeError, ValueError):
             want = None
         said = {g["name"]: g["status"] for g in gates if g["name"] in stats.GRADED}
         if want is None or constant != ("e_rhat" not in values) or said != want:
