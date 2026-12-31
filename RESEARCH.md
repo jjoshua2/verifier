@@ -376,6 +376,26 @@ verifier cuts every row after 24 sites, which leaves zigzag ends, the usual XC c
 
 `op_verify.py info` prints the bond counts, and `neel-check` scores a known configuration at the instance's full size.
 
+## Atoms and molecules in a Gaussian basis
+
+The routes for hydrogen in a Gaussian basis (sampled states, `det:` files, matrix product states, a state's own orbitals) now take
+QMBL's 30 `Atom` and `Molecule` rows in STO-3G, 6-311G, aug-cc-pCVQZ, aug-cc-pCV5Z and Roos-aug-DZ-ANO, with any N_up and N_dn. The file
+formats are the hydrogen ones. Energies are totals in hartree. A frozen core or a pseudopotential in a basis is refused.
+
+pyscf has no aug-cc-pCVnZ and names the Roos set differently, so these come from the Basis Set Exchange as files in `qrec_verify/basis/`.
+Hydrogen has no core functions: its aug-cc-pCVnZ is aug-cc-pVnZ.
+
+**Four rows are refused:** Li, Be, LiH and Li2 in aug-cc-pCV5Z. The Basis Set Exchange has no such set for Li and Be. A file with the
+published functions would be enough.
+
+**What the listed energies show.** They are checked against pyscf where the basis is small:
+
+- B, Be, C+, F, Ne in STO-3G and water in 6-311G: the listed Hartree-Fock energies are reproduced.
+- C, N and O in STO-3G: the listed -37.08959, -53.5545 and -73.6618 are the energies of the low-spin state (0, 1 and 0 unpaired
+  electrons). In the rows' own spin state Hartree-Fock gives -37.19839, -53.71901 and -73.80415.
+- Water in Roos-aug-DZ-ANO: the listed -76.0672 is below Hartree-Fock in the 41 functions of that set, -76.06384. The triple-zeta set of
+  the same family gives -76.06689, so the source probably used another set.
+
 ## Research-stable 2.8.0
 
 ### Harmonic quantum dots

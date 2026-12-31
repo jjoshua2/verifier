@@ -371,6 +371,13 @@ no other region exists.
   lattice and count bonds by brute force over images. The XC cylinder is counted the same way.
 - The chain is compared with a matrix from bit patterns, and at J2 = 1/2 with the exact dimer state.
 
+## Research fork (2026-12-30): atoms and molecules in a Gaussian basis
+
+- **Open shells.** NetKet's `from_pyscf_molecule` puts pyscf's (N_up, N_dn) into a space whose order is (down, up). With unequal
+  numbers the operator is therefore built from pyscf's transformed integrals, the route of a state's own orbitals.
+- **Basis files.** pyscf's loader returns every line of a file for an element that is not in it, which gives a wrong Hamiltonian without
+  an error. The verifier picks an element's lines itself and refuses an element without any. The files are part of the source digest.
+
 ## Open: ways not closed yet
 
 - **Weight the compression maps do not reach** (v1.13 sees only what its maps reach). Continuous space: for the
