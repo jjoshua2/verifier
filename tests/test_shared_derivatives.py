@@ -16,7 +16,7 @@ import jax  # noqa: E402
 jax.config.update("jax_enable_x64", True)
 import jax.numpy as jnp  # noqa: E402
 
-from qrec_verify import continuum as C, external as EX, isolate as ISO, molecule as M, research as R  # noqa: E402
+from qrec_verify import continuum as C, external as EX, instance as I, isolate as ISO, molecule as M, research as R  # noqa: E402
 
 INST = dict(instance_id="HEG3D/sc_7_P_7_0_5", model="HEG3D", lattice="sc", boundary="P", n_sites=7, rows=[],
             params=dict(N_up=7, N_dn=0, rs=5.0, twist="Gamma"))
@@ -155,7 +155,53 @@ def test_no_scale_overflows_into_agreement():
             ISO._apart(**dict(dict(h=0.0, g=ones, want=0.0, size=1.0, slope=ones), **bad))
 
 
-def test_configurations_of_bound_electrons_lie_on_all_sides():
+NUCLEI = """
+import jax, jax.numpy as jnp, numpy as np
+R = jnp.asarray(CENTRES)
+G = CELL
+
+def single(v, x):
+    r = x.reshape(-1, 3)
+    d = r[:, None] - R
+    q = jnp.sqrt((d ** 2).sum(-1)) if G is None else jnp.sqrt((jnp.sin(d @ jnp.asarray(G)) ** 2).sum(-1))
+    i, j = np.triu_indices(len(r), 1)
+    e = r[i] - r[j] if G is None else jnp.sin((r[i] - r[j]) @ jnp.asarray(G))
+    return -v["a"] * q.sum() + 0.3 * jnp.log1p(jnp.sqrt((e ** 2).sum(-1))).sum() + 0.1j * (jnp.cos(q) ** 2).sum()
+
+def build(inst):
+    return lambda v, x: jax.vmap(single, (None, 0))(v, x)
+"""
+
+
+@pytest.mark.parametrize("kind", ["atom", "molecule", "solid"])
+def test_states_with_nuclei(tmp_path, kind, monkeypatch):
+    """Cusps at the nuclei: the comparison goes close to them, and the energies agree there"""
+    from qrec_verify import atoms as A, solids as S
+    monkeypatch.setattr(ISO, "SHARED_FROM", 1)
+    if kind == "solid":
+        inst = next(json.loads(p.read_text()) for m in I.SOLID_MODELS for p in sorted((I.INSTANCES / m).glob("*.json")))
+        cell = S.solid_of(inst)
+        nuclei, grid = cell.protons, np.pi * np.linalg.inv(cell.A)
+    else:
+        inst = A.small_instance("Be:2,2" if kind == "atom" else "Li-H:3.015")
+        nuclei, grid = A.molecule_of(inst).atoms, None
+    text = NUCLEI.replace("CENTRES", repr(np.asarray(nuclei).tolist())).replace("CELL", repr(None if grid is None else grid.tolist()))
+    (tmp_path / "state.py").write_text(text)
+    np.savez(tmp_path / "p.npz", a=np.array(0.9))
+    st = EX.load_state(f"jax:{tmp_path / 'state.py'}:build", str(tmp_path / "p.npz"), inst)
+    assert st.info["shared_derivatives"]["used"], st.info
+    d = EX.n_dof(inst)
+    x = jnp.asarray(ISO._configurations(inst, d))
+    near = np.linalg.norm(np.asarray(x)[-1].reshape(-1, 1, 3) - np.asarray(nuclei), axis=-1).min(1)
+    assert near.max() < 1.2 and (np.asarray(x) > 0).any() and (np.asarray(x) < 0).any()
+    lp = C.logpsi_fn(st.model, st.variables)
+    a = M.kinetic_parts_batched(lp, d, "revrev")(x)
+    del lp.laplacian
+    for p, q in zip(a, M.kinetic_parts_batched(lp, d, "revrev")(x)):
+        np.testing.assert_allclose(p, q, rtol=1e-9, atol=1e-11)
+
+
+def test_configurations_of_a_dot_lie_on_all_sides():
     x = ISO._configurations(dict(model="QDot2D", n_sites=20), 40).reshape(3, 20, 2)
     assert ((x > 0).any((0, 1)) & (x < 0).any((0, 1))).all() and np.abs(x[2]).max() < np.abs(x[0]).max() / 3
 

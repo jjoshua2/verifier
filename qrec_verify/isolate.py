@@ -418,15 +418,24 @@ def _apart(h, g, want, size, slope) -> float:
 
 
 def _configurations(inst, d: int) -> np.ndarray:
-    """Configurations to compare exports at. A gas: uniform in its cell. Bound electrons: spread on both sides of the centre over
-    some bohr, and gathered within a tenth of that, near a nucleus in the centre"""
+    """Configurations to compare exports at. A gas: uniform in its cell. A solid: also gathered near its protons. Bound electrons:
+    spread by a bohr or two around the nuclei, or the centre of a dot, and gathered within a tenth of that"""
     from . import instance as I
     rng = np.random.default_rng(20261231)
-    if inst["model"] in I.HEG_MODELS:
-        from . import continuum as CT
-        cell = CT.cell_from_instance(inst)
-        return (rng.uniform(size=(2, cell.n, cell.dim)) @ cell.A).reshape(2, d)
-    return rng.normal(size=(3, d)) * np.array([[1.5], [0.7], [0.15]]) * max(d // 3, 1) ** (1 / 3)
+    if inst["model"] in I.HEG_MODELS or inst["model"] in I.SOLID_MODELS:
+        from . import continuum as CT, solids
+        solid = inst["model"] in I.SOLID_MODELS
+        cell = solids.solid_of(inst) if solid else CT.cell_from_instance(inst)
+        x = rng.uniform(size=(2, cell.n, cell.dim)) @ cell.A
+        if solid:
+            x[1] = cell.protons[rng.integers(len(cell.protons), size=cell.n)] + 0.15 * rng.normal(size=(cell.n, 3))
+        return x.reshape(2, d)
+    if inst["model"] == "QDot2D":
+        return rng.normal(size=(3, d)) * np.array([[1.5], [0.7], [0.15]]) * max(d // 2, 1) ** 0.5
+    from . import atoms, molecule
+    nuclei = np.asarray((atoms if I.in_space(inst) else molecule).molecule_of(inst).atoms)
+    x = rng.normal(size=(3, d // 3, 3)) * np.array([2.0, 0.8, 0.15])[:, None, None]
+    return (x + nuclei[rng.integers(len(nuclei), size=(3, d // 3))]).reshape(3, d)
 
 
 def frame_within(child, seconds: float) -> bytes:

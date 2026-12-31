@@ -311,6 +311,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         MOL.kinetic_paths(lambda m: local_energy_fn(model, variables, mol, m),
                           spread_pick(ser["compression_samples"], MOL.KINETIC_PATHS_SAMPLES), MOL.paths_methods(model, method),
                           sigma=card["sigma_total"], chunk=min(chunk, 64),
+                          names=tuple(MOL.kinetic_name(model, m) for m in MOL.paths_methods(model, method)),
                           recorded=spread_pick(ser["compression_t_lap"], MOL.KINETIC_PATHS_SAMPLES)[:, 0]),
         MOL.kinetic_estimators_gate(ser["t_lap"], ser["t_grad"], one_sided=True),
         *continuity_gates(lp, gx, mol.n, 3, through, length=1.0 / float(mol.charges.max()), seed=seed, what=" through the molecule"),
@@ -328,7 +329,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         from . import ecp
         gates.append(ecp.gate(mol, lp, gx))
     card.update(state_hash=Me.state_hash(variables), physics_gates=gates, stop=ser["stop"], step_bohr=ser["step"],
-                local_energy=f"verifier Coulomb pair sums + kinetic by {method} ({MOL._METHOD_NAMES.get(method, method)})",
+                local_energy=f"verifier Coulomb pair sums + kinetic by {method} ({MOL.kinetic_name(model, method)})",
                 variant="second" if second else "first", moves=moves, thin=cfg["thin"], budget_samples=budget)
     if not all(g["pass"] for g in gates):
         card["status"] = "fail"
