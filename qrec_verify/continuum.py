@@ -771,6 +771,7 @@ def hamiltonian_gate(cell: Cell, ewald: Ewald) -> dict:
 # electron needs of order N small moves to cross its own neighbourhood. burn_paths: the burn-in goes on until
 # it is burn_paths times the moves a random walk of the tuned step needs to cover the electron spacing. At low
 # density the step is a small part of the spacing (1.5 % for 64 electrons in 3D at rs = 100: 1,600 moves).
+BURN_BLOCK = 50
 HEG = dict(n_chains=128, n_burn=2000, thin=8, block=32, min_samples=65536, target_acc=0.5, burn_paths=4.0)
 
 
@@ -1058,9 +1059,9 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
             refresh_attempted += n_chains
             refresh_accepted += int(ar.sum())
         key, k = jax.random.split(key)
-        x, la, acc = run(k, x, la, step, 50)
+        x, la, acc = run(k, x, la, step, BURN_BLOCK)
         step = min(max_step, step * float(np.exp(np.mean(np.asarray(acc)) - target_acc)))
-        done += 50
+        done += BURN_BLOCK
         if swaps is not None:                       # one for each move of all electrons
             x, la = swaps.go(x, la, heg_spins.warm_up(done, n, moves) - swaps.tried)
         if expired():
@@ -1203,6 +1204,18 @@ def _spin_order(cell, ser, seed, moves, log, kernel):
     return result
 
 
+def sampler_description(moves, chains, thin, target_acc, refresh, kernel=None, exchanges=None):
+    desc = (f"{'one-electron' if moves == 'one' else 'all-electron'} Gaussian Metropolis, {chains} chains, "
+            f"{thin} moves per sample, step tuned to acceptance {target_acc} in burn-in")
+    if refresh:
+        desc += ", exact uniform redraw between burn-in blocks"
+    if kernel is not None:
+        desc += f", log|psi| and local energy by the compiled kernel {kernel}"
+    if exchanges is not None:
+        desc += f", {exchanges} exchanges of an up and a down electron per sample and chain, more in the warm-up"
+    return desc
+
+
 def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0,
              min_samples: int | None = None, method: str | None = None, state_id: str = "",
              log: Callable = print, second: bool = False, chunk: int = 64,
@@ -1233,11 +1246,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         cfg["n_burn"] *= cell.n
         cfg["burn_paths"] *= cell.n
     budget = min_samples or cfg["min_samples"]
-    desc = (f"{'all-electron' if moves == 'all' else 'one-electron'} Gaussian Metropolis, {cfg['n_chains']} chains, "
-            f"{cfg['thin']} moves per sample, step tuned to acceptance {cfg['target_acc']} in burn-in")
     refresh_burnin = bool(cfg.get("refresh_burnin", False))
-    if refresh_burnin:
-        desc += ", exact uniform redraw between burn-in blocks"
+    desc = sampler_description(moves, cfg["n_chains"], cfg["thin"], cfg["target_acc"], refresh_burnin)
     log(f"[heg] {inst['instance_id']}: {desc}; budget {budget} samples; cap {max_hours} h; seed {seed}")
     band_probe = None
     if heg_residuals:
@@ -1292,7 +1302,6 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         from . import research as R
         accelerated.update(evidence="accelerated", evaluator=f"compiled kernel {kernel.name}",
                            heg_kernel=dict(kernel.describe(), verifier_commit=R.revision()))
-        desc += f", log|psi| and local energy by the compiled kernel {kernel.name}"
     if ser.get("incomplete"):
         report = ser.pop("kernel_check", None)
         if kernel is not None:
@@ -1305,9 +1314,11 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                     **({"heg_workers": used} if "heg_workers" in cfg else {}))
     from .molecule import KINETIC_PATHS_SAMPLES, kinetic_estimators_gate, kinetic_paths, paths_methods
     if "spin_swaps" in ser:
-        desc += f", {ser['spin_swaps']['per_sample']} exchanges of an up and a down electron per sample and chain, more in the warm-up"
         accelerated["spin_swaps"] = ser["spin_swaps"]
+    desc = sampler_description(moves, cfg["n_chains"], ser["thin"], cfg["target_acc"], refresh_burnin,
+                               kernel.name if kernel is not None else None, ser.get("spin_swaps", {}).get("per_sample"))
     card = Me.scorecard(inst, ser, state_id=state_id or Me.state_hash(variables), sampler_desc=desc)
+    card.update(thin=ser["thin"], repeat_check=ser["repeat_check"])
     captured = {}
     methods = paths_methods(model, method)
     gates = ([hamiltonian_gate(cell, ser["ewald"]),

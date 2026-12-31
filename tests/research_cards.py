@@ -22,6 +22,13 @@ def evidence(inst, c, name, verdict):
     c["physics_gates"] = [g for g in c["physics_gates"] if g["name"] != gate["name"]] + [gate]
 
 
+def describe_gas(c):
+    name = c.get("heg_kernel", {}).get("name")
+    swaps = c.get("spin_swaps", {}).get("per_sample")
+    c["sampler"] = R.CT.sampler_description(c["moves"], c["n_chains"], c["thin"], R.CT.HEG["target_acc"],
+                                             "burnin_refresh" in c, name, swaps)
+
+
 def exchanges(c, n):
     """The spin exchanges of a run without --plain, for n electrons"""
     from qrec_verify import heg_spins as HS
@@ -29,6 +36,7 @@ def exchanges(c, n):
     c["spin_swaps"] = dict(warm_up=dict(tried=first, accepted=first // 4), per_sample=HS.SWAPS, protocol=HS.PROTOCOL,
                            all=dict(tried=first + HS.SWAPS * c["n_steps"], accepted=first // 4 + 2.5 * c["n_steps"]))
     c["research"]["heg_spin_swaps"] = True
+    describe_gas(c)
 
 
 def card(inst, fields, *, mps=False):
@@ -70,6 +78,16 @@ def card(inst, fields, *, mps=False):
                                    mser_cut_fraction=0.0, mser_cut_z=0.0, alpha=4.0, mode_weight=0.0, high_chain_delta_logabs=0.0,
                                    acceptance_mean=0.5, acceptance_last_over_first=1.0, chains_frozen_last_quarter=0)
             c.update(moves="one" if c["variant"] == "second" else "all", step_bohr=100.)
+            if inst["model"] in R.I.HEG_MODELS:
+                cfg, batch = R.CT.HEG, R.CT.BURN_BLOCK
+                meta["refresh"] = False
+                c.update(thin=max(cfg["thin"], inst["n_sites"]), minimum_burn=c["n_burn"], burn_cap_reached=False,
+                         n_burn=batch * ((c["n_burn"] + batch - 1) // batch),
+                         step_bohr=R.CT.step_limit(R.CT.cell_from_instance(inst)),
+                         repeat_check={"n": R.SC.repeat_rows(c["n_steps"] // cfg["block"]), "max_diff": 0.,
+                                       "tol": R.SC.REPEAT_CHECK["tol"], "pass": True})
+                next(g for g in c["physics_gates"] if g["name"] == "repeat")["value"] = 0.
+                describe_gas(c)
         else:
             block = (R.SC.SPIN if R.SC.is_spin(inst) else R.SC.FERMION)["block"]
             if c["variant"] == "second":

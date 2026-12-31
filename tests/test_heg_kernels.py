@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from qrec_verify import continuum as C, external as EX, heg_kernels as HK, molecule as M, research as R, score as SC
-from research_cards import card, exchanges
+from research_cards import card, describe_gas, exchanges
 
 DATA = Path(__file__).parent / "data" / "heg_kernels"
 needs_kernel = pytest.mark.skipif(HK.available() is not None, reason=str(HK.available()))
@@ -587,6 +587,7 @@ def test_potential_energies_of_a_large_cell_fit():
 def fallen_back(c):
     c = copy.deepcopy(c)
     del c["heg_kernel"]
+    describe_gas(c)
     c["physics_gates"] = [g for g in c["physics_gates"] if g["name"] != "heg_kernel"]
     c.update(heg_workers=4, speedups={"heg_kernel": {"used": False, "why_not": "r"}, "heg_workers": 4}, evidence="research")
     return c

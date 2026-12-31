@@ -152,6 +152,11 @@ differ. The scorecard lists each restart in `resumed_at`.
   it recomputes the final local energy and both kinetic estimates for up to 16 chains, limited to one
   energy chunk. This can catch a changed phase with unchanged amplitude. It adds no samples.
   Rejected files stay intact. Keep interrupted jobs on their original verifier revision.
+  The completed gas card records moves per sample in `thin` and the repeated amplitude comparisons
+  in `repeat_check`. Before combining scores, the audit checks the number of whole blocks needed
+  for the requested budget, burn-in boundaries and step limit, planned refresh counts, sampler
+  description and repeat evidence. Reaching the adaptive burn cap is still reported separately.
+  These checks establish internal consistency only. They cannot authenticate a card or establish mixing.
 
 A host state (`python:`, `c:`, `julia:`) also receives integer configurations without a detour
 through floating point. The numbers are the same. On 400,000 rows of 512 occupations the
