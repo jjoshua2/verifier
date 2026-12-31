@@ -321,8 +321,8 @@ Not covered: matrix product states, phonons on other lattices than a chain, and 
 ## Atoms and molecules with all electrons
 
 `score`, `pair` and `probe` now take QMBL's `Atom` (33 rows) and `Molecule` (253 rows) instances with basis `none` and all electrons,
-from 2 to 116 electrons. QMBL's verifier has no such route yet, so a pair is research evidence only. An instance with a
-pseudopotential, a frozen core or a basis set has another Hamiltonian and is refused by name.
+from 2 to 116 electrons. QMBL's verifier has no such route yet, so a pair is research evidence only. Rows with a pseudopotential
+or a basis set have sections of their own below.
 
 A state takes x of shape (batch, 3 N), positions in bohr in the frame of the instance's geometry (an atom sits at the origin),
 the N_up spin-up electrons first, and returns log psi or (sign, log|psi|), as for hydrogen in open space. The energy is the total
@@ -339,7 +339,26 @@ in hartree, with the nuclear repulsion.
 - **Samples.** 2^20 for up to 30 electrons, 2^18 above, the electron gas's rule. There is no saved progress in continuous space yet, so set `--max-hours`
   for the whole run.
 
-Not covered: pseudopotentials, frozen cores, basis sets and elements beyond krypton.
+Not covered: frozen cores and elements beyond krypton.
+
+## Pseudopotentials
+
+118 of QMBL's 146 `Atom` and `Molecule` rows with a pseudopotential are scored like the all-electron ones: ccECP, BFD and Stuttgart (without
+its core-polarization term), with the tables that pyscf ships, as the rows ask for. A state is a function of the valence electrons only.
+Nuclei without a potential in the row, usually hydrogen, keep all their electrons.
+
+A pseudopotential acts differently on s, p and d waves. For each electron near a core the verifier turns the electron around the
+nucleus and averages psi over the directions, 12 in the first measurement and 26 in the second, at a random angle that depends on the
+configuration and the seed. That average has no error in the mean for any psi, so the energy stays an upper bound. The locality
+approximation of other codes is not used. It costs up to 12 or 26 more evaluations of psi per electron close to a core.
+
+- **Checks.** Every score recomputes the potential on 4 samples with plain loops. The lower bound uses the potential itself, and for one
+  electron it is the exact energy up to 0.2 percent.
+- **Known states** (`neel-check`): pyscf's Hartree-Fock determinant with the same potential.
+
+**28 rows are refused:** those with eCEPP potentials. Their parameters are only in the supplement of J. Chem. Phys. 146, 204107
+(2017), which neither pyscf nor the Basis Set Exchange has. With that file, 14 rows without core polarization need a table and
+nothing else. The other 14 also need the core-polarization term, which couples the electrons in pairs.
 
 ## Hydrogen solids
 
