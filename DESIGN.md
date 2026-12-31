@@ -342,7 +342,7 @@ no other region exists.
 ## Research fork (2026-12-30): atoms and molecules (`qrec_verify/atoms.py`)
 
 - **Shared code.** Potential, kinetic energies, chains and gates are molecule.py's, which hydrogen uses. `collect` takes an optional
-  proposal and `compression_gate` optional anchor points. Hydrogen's results are bit for bit as before (tested).
+  proposal and `compression_gate` optional anchor points. Hydrogen's samples and energies are bit for bit as before (tested).
 - **Moves.** One Gaussian width is poor from Z = 3 on. All-electron moves use sigma(r) = step * scale(r) with the Hastings
   ratio prod (sigma / sigma')^3 exp(...). One-electron moves are symmetric: the width is log-uniform between the tuned one
   and 1 / (1 + Z) of it, so the two measurements share no rule. A test moves both through a known density.
@@ -350,7 +350,10 @@ no other region exists.
   charge Z centred on each nucleus, and the sum of the N lowest levels is concave in the Hamiltonian (Ky Fan), so it is
   at least that of one atom of charge Z, plus the nuclear repulsion.
 - **Anchors.** The first version pulled electrons to 1e-3 bohr of a nucleus and passed a well of width 1e-5 bohr. The maps now go
-  down to 1e-8 bohr.
+  down to 1e-8 bohr. The second version drew the electrons that are moved from all of them and used at most eight nuclei: with
+  both draws from one spin (4 to 20 of 40 seeds in small atoms) weight hidden by the other spin passed, and so did any at the
+  ninth nucleus or later (20 molecules have more than eight). Now every nucleus gets one electron of each spin, and the squeezed pairs
+  take the three combinations of spins in turn. Hydrogen in space, which had no such maps, uses them as well.
 - **Open.** Weight in a region of space no map leads to, away from nuclei and from other electrons, stays unseen.
 
 ## Research fork (2026-12-30): hydrogen solids (`qrec_verify/solids.py`)

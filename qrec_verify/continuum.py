@@ -537,7 +537,7 @@ def _compression_columns(n_chains, block, min_samples, per_chain=COMPRESSION["pe
 
 def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cell | None = None,
                      centre: np.ndarray | None = None, seed: int = 0, what: str = "", anchors: np.ndarray | None = None,
-                     **kw) -> dict:
+                     n_up: int | None = None, **kw) -> dict:
     """The samples carry the weight of |psi|^2 (v1.13).
 
     A state can put almost all of |psi|^2 where the local sampler never goes, for instance on configurations
@@ -552,7 +552,9 @@ def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cel
     A correct sampler fails with probability below delta + e^-margin. cell: periodic (the map acts on
     fractional coordinates, pairs by the nearest image); otherwise centre is the point squeezed towards. anchors (atoms.py):
     points towards which, and away from which, single electrons are moved as well, the nuclei. With more than eight of them every
-    one is used, each on its own share of the samples, for the same number of evaluations of psi."""
+    one is used, each on its own share of the samples, for the same number of evaluations of psi. n_up (the electrons are ordered, up
+    first): one electron of each spin goes to every anchor, and the pairs cover opposite, up and down spins in turn. Electrons of one
+    spin are alike, so no weight that sits there for one spin alone depends on which electrons were drawn."""
     c = dict(COMPRESSION, **kw)
     rng = np.random.default_rng([int(seed), 0xC5])
     x = np.asarray(x, dtype=float)
@@ -563,9 +565,19 @@ def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cel
         Ainv = np.linalg.inv(cell.A)
         f = r @ Ainv
         f -= np.floor(f)
-    pairs = [tuple(map(int, rng.choice(n, 2, replace=False)))
-             for _ in range(c["n_pairs"] if n >= 2 else 0)]
-    towards = [] if anchors is None else [(int(rng.integers(n)), np.asarray(a, float)) for a in anchors for _ in range(2)]
+    if n_up is None:
+        pairs = [tuple(map(int, rng.choice(n, 2, replace=False)))
+                 for _ in range(c["n_pairs"] if n >= 2 else 0)]
+        towards = [] if anchors is None else [(int(rng.integers(n)), np.asarray(a, float)) for a in anchors for _ in range(2)]
+    else:
+        spins = [s for s in (np.arange(n_up), np.arange(n_up, n)) if len(s)]
+        kinds = ([None] if len(spins) == 2 else []) + [s for s in spins if len(s) > 1]            # None: one of each spin
+        pairs = []
+        for q in range(c["n_pairs"] if kinds else 0):
+            kind = kinds[q % len(kinds)]
+            ij = [int(rng.choice(s)) for s in spins] if kind is None else [int(v) for v in rng.choice(kind, 2, replace=False)]
+            pairs.append(tuple(ij if rng.random() < 0.5 else ij[::-1]))
+        towards = [] if anchors is None else [(int(rng.choice(s)), np.asarray(a, float)) for a in anchors for s in spins]
     anchor_c = ANCHOR_C if cell is None else [c for c in ANCHOR_C if c < 1]
     n_maps = len(c["global_c"]) + len(pairs) * len(c["pair_c"]) + len(towards) * len(anchor_c)
     share = max(1, math.ceil(len(towards) / 16))

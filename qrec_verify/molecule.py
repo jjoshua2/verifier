@@ -736,7 +736,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
               *continuity_gates(ser["logpsi"], gx, mol.n, 3, through, length=1.0, seed=seed,
                                 what=" through the molecule"),
               compression_gate(ser["logpsi"], ser["compression_samples"], mol.n, 3, centre=mol.atoms.mean(axis=0),
-                               seed=seed, what=" (towards the centre of the nuclei)")]
+                               seed=seed, anchors=mol.atoms, n_up=mol.n_up, what=" (towards the centre of the nuclei)")]
              + state_gates(ser["logpsi"], mol, gx, seed=seed))
     card["state_hash"] = Me.state_hash(variables)
     card["physics_gates"] = gates

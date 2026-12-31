@@ -253,15 +253,8 @@ def coulomb_gate(mol: MOL.Molecule, x: np.ndarray, rtol: float = 1e-10) -> dict:
 
 
 def anchors(mol: MOL.Molecule) -> np.ndarray:
-    """One nucleus of each charge, at most eight, the heaviest first: the points of the single-electron compression maps."""
-    order = np.argsort(-mol.charges, kind="stable")
-    keep, seen = [], set()
-    for i in order:
-        if mol.charges[i] not in seen:
-            seen.add(mol.charges[i])
-            keep.append(i)
-    keep += [i for i in order if i not in keep]
-    return mol.atoms[keep[:8]]
+    """Every nucleus, the points of the single-electron compression maps."""
+    return mol.atoms
 
 
 def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0, min_samples: int | None = None,
@@ -314,7 +307,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                           recorded=spread_pick(ser["compression_t_lap"], MOL.KINETIC_PATHS_SAMPLES)[:, 0]),
         MOL.kinetic_estimators_gate(ser["t_lap"], ser["t_grad"], one_sided=True),
         *continuity_gates(lp, gx, mol.n, 3, through, length=1.0 / float(mol.charges.max()), seed=seed, what=" through the molecule"),
-        compression_gate(lp, ser["compression_samples"], mol.n, 3, centre=centre, seed=seed, anchors=anchors(mol),
+        compression_gate(lp, ser["compression_samples"], mol.n, 3, centre=centre, seed=seed, anchors=anchors(mol), n_up=mol.n_up,
                          what=" (towards the centre of the nuclei)"),
         MOL.antisymmetry_gate(lp, mol.n_up, mol.n, 3, gx, base, rng),
         MOL.decay_gate(lp, mol.n, 3, gx, base, rng, centre=centre, reach=reach, distances=(20.0, 40.0, 80.0),

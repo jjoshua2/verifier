@@ -139,6 +139,102 @@ def test_hidden_weight_at_a_nucleus_is_refused():
     assert not gates(card)["compression"] and not card["qualified"]
 
 
+def cloud(mol, chains=256, k=4, seed=0):
+    """(samples, logpsi(well, spin)): independent electrons in a cloud around every nucleus, sampled exactly. well: at the nucleus with this
+    number the electrons of one spin, or of both, hold nearly all weight within 1e-5 bohr, which no sample shows."""
+    rng, R = np.random.default_rng(seed), jnp.asarray(mol.atoms)
+    at = rng.integers(len(R), size=(chains * k, mol.n))
+    x = np.asarray(R)[at] + 0.7 * rng.standard_normal((chains * k, mol.n, 3))
+
+    def logpsi(well=None, spin=None):
+        of = np.ones(mol.n, bool) if spin is None else (np.arange(mol.n) < mol.n_up) == (spin == "up")
+
+        @jax.jit
+        def f(z):
+            d2 = jnp.sum((z.reshape(len(z), -1, 1, 3) - R) ** 2, -1)
+            smooth = 0.5 * jnp.sum(jax.scipy.special.logsumexp(-d2 / 0.98, axis=-1), axis=1)
+            return smooth if well is None else smooth + jnp.sum(60 * jnp.exp(-d2[:, of, well] / 1e-10), axis=1)
+        return f
+    return x.reshape(chains, k, -1), logpsi
+
+
+def verdict(mol, x, lp, seed):
+    return CT.compression_gate(lp, x, mol.n, 3, centre=mol.atoms.mean(axis=0), seed=seed, anchors=A.anchors(mol), n_up=mol.n_up)["pass"]
+
+
+@pytest.mark.parametrize("spec", ["Li:2,1", "He:1,1", "N:5,2"])
+def test_weight_of_one_spin_at_the_nucleus_is_found_with_every_seed(spec):
+    """Which electrons are moved is drawn from the seed. It must not matter."""
+    mol = A.molecule_of(A.small_instance(spec))
+    x, logpsi = cloud(mol)
+    for spin in ("up", "down", None):
+        lp = logpsi(0, spin)
+        assert not any(verdict(mol, x, lp, seed) for seed in range(40)), spin
+    honest = logpsi()
+    assert all(verdict(mol, x, honest, seed) for seed in range(40))
+
+
+@pytest.mark.parametrize("key", ["Molecule/C2H8-s22n8_q0_s0_none", "Molecule/C12H12O2-s22n22_q0_s0_none"])
+def test_hidden_weight_is_found_at_every_nucleus(key):
+    """10 and 26 nuclei: each of them, for each spin."""
+    mol = A.molecule_of(I.load(key))
+    x, logpsi = cloud(mol, chains=128)
+    assert len(A.anchors(mol)) == len(mol.atoms) > 8
+    wells = range(len(mol.atoms)) if len(mol.atoms) < 12 else (0, 8, 17, 25)
+    for w in wells:
+        for spin in ("up", "down"):
+            assert not verdict(mol, x, logpsi(w, spin), w), (w, spin)
+    honest = logpsi()
+    assert all(verdict(mol, x, honest, seed) for seed in range(3))
+
+
+@pytest.mark.parametrize("spins", ["up", "down", "both"])
+def test_a_crowd_of_two_electrons_is_found_with_every_seed(spins):
+    """Weight where two electrons of these spins meet: the pairs that are squeezed cover each combination."""
+    mol = A.molecule_of(A.small_instance("O:5,3"))
+    x, logpsi = cloud(mol)
+    up = np.arange(mol.n) < mol.n_up
+    i, j = np.triu_indices(mol.n, 1)
+    of = {"up": up[i] & up[j], "down": ~up[i] & ~up[j], "both": up[i] != up[j]}[spins]
+    i, j, smooth = i[of], j[of], logpsi()
+
+    @jax.jit
+    def lp(z):
+        r = z.reshape(len(z), -1, 3)
+        return smooth(z) + jnp.sum(60 * jnp.exp(-jnp.sum((r[:, i] - r[:, j]) ** 2, -1) / 0.1 ** 2), axis=1)
+    far = np.sum((x.reshape(-1, mol.n, 3)[:, i] - x.reshape(-1, mol.n, 3)[:, j]) ** 2, -1).min(axis=1).reshape(x.shape[:2]) > 0.35 ** 2
+    keep = far.all(axis=1)                                             # chains that never met the crowd
+    assert keep.sum() > 60 and not any(verdict(mol, x[keep], lp, seed) for seed in range(40))
+
+
+def test_hidden_weight_at_a_proton_of_a_hydrogen_chain_fails_a_score():
+    inst = I.load("Hchain/chain_10_O_R1.8_none")
+    mol = MOL.molecule_of(inst)
+    R, up = jnp.asarray(mol.atoms), jnp.arange(mol.n) < mol.n_up
+    for well in (False, True):
+        def fn(x, well=well):                                          # one electron on every proton, in the order of the chain
+            r = x.reshape(len(x), -1, 3)
+            d2 = jnp.sum((r[:, :, None] - R) ** 2, -1)
+            phi = jnp.exp(-jnp.sqrt(d2 + 1e-12))
+            smooth = sum(jnp.linalg.slogdet(phi[:, s, k::2])[1] + 0j + jnp.log(jnp.linalg.slogdet(phi[:, s, k::2])[0] + 0j)
+                         for k, s in ((0, slice(0, mol.n_up)), (1, slice(mol.n_up, None))))
+            return smooth + (jnp.sum(jnp.where(up, 0.0, 60 * jnp.exp(-d2[:, :, 9] / 1e-10)), axis=1) if well else 0.0)
+        card = MOL.evaluate(inst, *state(fn), seed=6, min_samples=2 ** 12, **quiet)
+        assert gates(card)["compression"] == (not well), card["physics_gates"]
+    assert not card["qualified"]
+
+
+def test_weight_of_one_spin_at_the_nucleus_fails_a_score():
+    inst = A.small_instance("Li:2,1")
+    model, _, _, _ = A.uhf_model(inst)
+    for name, of in (("up", [0, 1]), ("down", [2])):
+        def fn(x, of=np.array(of)):
+            r2 = jnp.sum(x.reshape(len(x), 3, 3) ** 2, -1)
+            return model.apply({}, x) + jnp.sum(60.0 * jnp.exp(-r2[:, of] / 1e-10), axis=1)
+        card = A.evaluate(inst, *state(fn), seed=6, min_samples=2 ** 13, **quiet)
+        assert not gates(card)["compression"] and not card["qualified"], name
+
+
 def test_kink_is_refused():
     """|psi| of an antisymmetric state has the right density and hides the kinetic energy at its nodes."""
     def fn(x):
