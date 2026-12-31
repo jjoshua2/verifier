@@ -187,6 +187,111 @@ def loewdin(S: np.ndarray) -> np.ndarray:
     return (U / np.sqrt(w)) @ U.T
 
 
+SAVE_EVERY = 300.0            # seconds between saved states of a long integral transformation
+OWN_FROM = 600                # basis functions from which own_integrals takes over from pyscf's ao2mo
+
+
+def own_integrals(mol, C: np.ndarray, tol: float = 1e-13, max_gb: float = 2.0, log=None, state=None, save=None) -> np.ndarray:
+    """(ij|kl) of the orbitals C (n_ao, m), packed over pairs i >= j, for few orbitals out of a large basis.
+
+    pyscf's ao2mo writes m^2 n_ao^2 / 4 numbers to disk (250 GB for 128 orbitals of 2,750 functions). Here a run of basis-function
+    pairs (cd) is transformed on the left and added up on the right at once. Pairs of functions whose integrals are all
+    below tol by the Schwarz inequality, distant ones, are left out on both sides. state (part, matrix) continues a
+    stopped transformation, save(part, matrix) is called every SAVE_EVERY seconds and at the end."""
+    import time
+    from pyscf.ao2mo import _ao2mo
+    n, m = C.shape
+    ao, npair = mol.ao_loc_nr(), n * (n + 1) // 2
+    size = np.diff(ao)
+    opt = _ao2mo.AO2MOpt(mol, "int2e_sph", "CVHFnr_schwarz_cond", "CVHFsetnr_direct_scf")
+    i, j = np.tril_indices(m)
+    V = np.zeros((len(i), len(i))) if state is None else state[1]
+    Q = np.zeros((mol.nbas, mol.nbas))
+    for k in range(mol.nbas):
+        for l in range(k + 1):
+            d = mol.intor("int2e_sph", shls_slice=(k, k + 1, l, l + 1, k, k + 1, l, l + 1))
+            Q[k, l] = math.sqrt(max(0.0, np.einsum("abab->ab", d).max()))
+    near = Q * Q.max() > tol                                                   # shell pairs that have an integral above tol
+    first = np.empty(n, int)                                                   # the first partner of each function in a near pair
+    for k in range(mol.nbas):
+        first[ao[k]:ao[k + 1]] = ao[np.nonzero(near[k, :k + 1])[0].min()]
+    blocks = []                                                                # 64 functions a and their near partners b <= a
+    for a in range(0, n, 64):
+        r, lo = np.arange(a, min(a + 64, n)), int(first[a:a + 64].min())
+        c = np.arange(lo, r[-1] + 1)
+        inside = (c[None] <= r[:, None]) & (c[None] >= first[r][:, None])
+        cols = np.where(inside, r[:, None] * (r[:, None] + 1) // 2 + c[None], 0)
+        blocks.append((cols, inside * np.where(c[None] == r[:, None], 0.5, 1.0), lo, a))
+    cap = max(int(max_gb * 1e9 / 8 / npair), int(size.max()) ** 2)
+    todo = []                                                                  # runs (k, l0, l1, rows): one call each, which uses all cores
+    for k in range(mol.nbas):
+        l0 = int(np.nonzero(near[k, :k + 1])[0].min())
+        while l0 <= k:
+            l1, rows = l0, 0
+            while l1 <= k and rows + size[k] * size[l1] <= cap:
+                rows += int(size[k] * size[l1] if l1 < k else size[k] * (size[k] + 1) // 2)
+                l1 += 1
+            todo.append((k, l0, l1, rows))
+            l0 = l1
+    at, t0, saved = 0 if state is None else state[0], time.perf_counter(), time.perf_counter()
+    buf = np.empty((cap, npair))
+    while at < len(todo):
+        k, l0, l1, rows = todo[at]
+        at += 1
+        p = k * (k + 1) // 2
+        x = _ao2mo.nr_e1fill("int2e_sph", (p + l0, p + l1, rows), mol._atm, mol._bas, mol._env, "s4", 1, opt, out=buf).reshape(rows, npair)
+        ab = [np.meshgrid(np.arange(ao[k], ao[k + 1]), np.arange(ao[l], ao[l + 1]), indexing="ij") for l in range(l0, l1)]
+        lam, sig = (np.concatenate([(q[z] if l < k else q[z][q[0] >= q[1]]).ravel() for l, q in zip(range(l0, l1), ab)]) for z in (0, 1))
+        half = np.zeros((len(x), m, m))
+        for cols, weight, lo, a in blocks:
+            T = (np.take(x, cols, axis=1) * weight).reshape(-1, cols.shape[1]) @ C[lo:lo + cols.shape[1]]
+            half += np.tensordot(T.reshape(rows, len(cols), m), C[a:a + len(cols)], axes=(1, 0))
+        half = half[:, i, j] + half[:, j, i]
+        W = C[lam][:, i] * C[sig][:, j] + C[sig][:, i] * C[lam][:, j]
+        W[lam == sig] *= 0.5
+        V += W.T @ half
+        now = time.perf_counter()
+        if now - saved > SAVE_EVERY or at == len(todo):
+            saved = now
+            if log:
+                log(f"[chem] integrals of {m} orbitals in {n} functions: part {at} of {len(todo)}, {now - t0:.0f} s")
+            if save:
+                save(at, V)
+    return 0.5 * (V + V.T)
+
+
+def _large(inst: dict, mol, X: np.ndarray) -> np.ndarray:
+    """own_integrals with its progress in a file of the user's cache directory (QREC_CACHE, or ~/.cache/qrec-verify), so that a
+    killed run continues and the second score of a pair does not start over. The file name is a hash of the nuclei, the
+    basis functions, the orbitals and this code."""
+    import hashlib
+    import inspect
+    import os
+    import zipfile
+    import pyscf
+    h = hashlib.sha256(inspect.getsource(own_integrals).encode() + pyscf.__version__.encode())
+    for a in (mol._atm, mol._bas, mol._env, X):
+        h.update(np.ascontiguousarray(a).tobytes())
+    folder = Path(os.environ.get("QREC_CACHE") or Path.home() / ".cache" / "qrec-verify")
+    path, state = folder / f"integrals-{h.hexdigest()[:32]}.npz", None
+
+    def save(at, V):
+        folder.mkdir(parents=True, exist_ok=True)
+        part = path.with_suffix(f".{os.getpid()}.npz")
+        np.savez(part, at=at, V=V, check=hashlib.sha256(V.tobytes()).hexdigest())
+        os.replace(part, path)
+    m = X.shape[1]
+    if path.exists():
+        try:
+            with np.load(path, allow_pickle=False) as z:
+                at, V = int(z["at"]), z["V"]
+                if V.shape == (m * (m + 1) // 2,) * 2 and str(z["check"]) == hashlib.sha256(V.tobytes()).hexdigest():
+                    state = (at, V)
+        except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile) as exc:
+            print(f"[chem] {path} is not readable ({exc}), the integrals start again", flush=True)
+    return own_integrals(mol, X, state=state, save=save, log=lambda s: print(s, flush=True))
+
+
 def integrals(inst: dict, max_orbitals: int = MAX_ORBITALS) -> dict:
     """E_nuc, h (n, n) and the chemists' (pq|rs) (n, n, n, n) in the Loewdin orbitals."""
     from pyscf import ao2mo
@@ -197,7 +302,7 @@ def integrals(inst: dict, max_orbitals: int = MAX_ORBITALS) -> dict:
                          f"(the two-electron integrals alone are {8 * n ** 4 / 1e9:.1f} GB)")
     X = orbitals(inst, mol)
     h = X.T @ (mol.intor("int1e_kin") + mol.intor("int1e_nuc")) @ X
-    eri = ao2mo.restore(1, ao2mo.kernel(mol, X, compact=True), n)
+    eri = ao2mo.restore(1, ao2mo.kernel(mol, X, compact=True) if mol.nao < OWN_FROM else _large(inst, mol, X), n)
     # exact index symmetry (h_pq = h_qp, the 8-fold symmetry of real (pq|rs)): NetKet's sparse operator builder
     # pairs every element with its partner and fails on rounding-level asymmetry
     h = 0.5 * (h + h.T)

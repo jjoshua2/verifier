@@ -239,6 +239,12 @@ orbitals are empty, so the energy is an upper bound for the whole basis. Nothing
 picks this route from the instance and the file, and says so when a file doesn't fit it. Determinants (`det:`) are scored
 as before. [MPS_FORMAT.md](MPS_FORMAT.md) has the file format and `adapters/mps_block2.py` writes it from block2.
 
+From 600 basis functions on, the integrals of a state's own orbitals are added up piece by piece in memory, where pyscf would write up to
+250 GB to disk. Pairs of functions without any integral above 1e-13 are skipped. The largest rows, 50 atoms in cc-pV5Z with 2,750 functions,
+take hours on a few cores, once for each set of orbitals: the work is saved every 5 minutes in `~/.cache/qrec-verify` (or `QREC_CACHE`), a
+killed run continues there, and the second score of a pair reuses it. Set `OMP_NUM_THREADS` to the number of free cores,
+since threads that wait for busy cores slow this step down many times.
+
 When the second cut fits the memory and operation limits, the energies must agree within
 `1e-9 * max(1, abs(E))`. A skipped cut produces a warning. The sampling check also warns if it
 cannot run, including above 80 orbitals or when too many configurations are connected. Both scores of a pair contract the same sum, so a pair checks the
