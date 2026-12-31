@@ -135,10 +135,20 @@ def constant_tolerance(inst: dict, a: dict, b: dict) -> float:
 
 
 def combine(inst: dict, a: dict, b: dict) -> dict:
-    """Two measurements of one state -> one entry, against the live target."""
+    """Validate the shape of imported evidence before performing pair arithmetic."""
+    try:
+        if not isinstance(a, dict) or not isinstance(b, dict):
+            raise ValueError("expected two scorecard objects")
+        return _combine(inst, a, b)
+    except (KeyError, IndexError, AttributeError, TypeError, ValueError, ArithmeticError) as exc:
+        return dict(instance_id=inst.get("instance_id"), verifier=VERSION, verified=False,
+                    claim_ready=False, new_record=False, problems=[f"malformed scorecard: {exc}"])
+
+
+def _combine(inst, a, b):
     div = I.per_site_divisor(inst) or 1.0
     out = {"instance_id": inst["instance_id"], "verifier": VERSION,
-           "measurements": [{k: c.get(k) for k in ("seed", "energy_per_site", "sigma_per_site", "status",
+           "measurements": [{k: c.get(k) for k in ("instance_id", "hamiltonian_sha256", "seed", "energy_per_site", "sigma_per_site", "status",
                                                     "qualified", "n_samples", "wall_s", "state_hash", "variant",
                                                     "verifier")}
                             for c in (a, b)]}
@@ -159,6 +169,9 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
     out["unreliable_sigma_seeds"] = [c.get("seed") for c in (a, b) if R.unreliable_sigma(c)]
     if any(R.spin_screen(c) for c in (a, b)):
         problems.append("spin screens cannot contribute to a pair")
+        return out
+    if any(c.get("instance_id") != inst["instance_id"] or
+           c.get("hamiltonian_sha256") != R.hamiltonian_digest(inst) for c in (a, b)):
         return out
     if not all(R.valid_estimate(c) for c in (a, b)):
         return out
@@ -538,6 +551,13 @@ def main(argv=None):
         except (ValueError, OSError) as exc:
             ap.error(str(exc))
         orbitals_sha = hashlib.sha256(pathlib.Path(a.orbitals).read_bytes()).hexdigest()
+
+    if a.cmd == "score" and a.kernel and inst["model"] in I.MOLECULE_MODELS:
+        from qrec_verify import chem_large
+        nc = chem_large.factorised_connections(inst)
+        if nc is not None and nc > chem_large.MAX_CHECK_CONN:
+            ap.error(f"cannot check a submitted --kernel on {nc} connected configurations per sample "
+                     f"(limit {chem_large.MAX_CHECK_CONN}). Use at most 128 orbitals with --orbitals.")
 
     # (v1.12) What the child that runs the state may read but never change: the score's directory, the instance file
     # and the configurations (the state's own files are added by load_state).

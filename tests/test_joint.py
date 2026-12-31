@@ -45,7 +45,13 @@ def test_hydrogen_orbital_evidence(tmp_path):
     c = card(inst, dict(energy_per_site=-.1, sigma_per_site=.01, status="pass", seed=4,
                         qualified=True, state_hash="h", variant="first"))
     c.update(research=plan, orbitals={"sha256": R.file_digest(path), "n": 10})
+    for i, g in enumerate(c["kernel_checks"]):
+        g.update(n=R.SC.KERNEL_CHECK["n" if not i else "n_block"], rtol=R.SC.KERNEL_CHECK["rtol"],
+                 max_abs_diff=0., max_rel=0.)
     assert not R.audit_card(inst, c, "A")
     assert R.audit_card(inst, dict(c, research={k: v for k, v in plan.items() if k != "orbitals_sha256"}), "A")
+    odd = dict(plan, orbitals_sha256="z" * 64)
+    assert R.audit_card(inst, dict(c, research=odd, orbitals={"sha256": "z" * 64, "n": 10}), "A")
+    assert R.audit_card(inst, dict(c, orbitals=dict(c["orbitals"], n=11)), "A")                 # more than the basis has
     c["orbitals"]["sha256"] = "other"
     assert R.audit_card(inst, c, "A")

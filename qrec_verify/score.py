@@ -55,6 +55,8 @@ SECOND_SWEEPS = 4                                  # spins: sweeps between its s
                                                    # samples, and one sweep apart settled chains fail R-hat
 OWN_CHUNK = 8192                                   # (v1.12) configurations per compiled call of own_local_energy_fn
 SIGMA_FLOOR = {"spin": 1e-5, "fermion": 3e-5}      # per site, QMBL's per-site units
+SUBMITTED = "submitted kernel, cross-checked"                       # what a card says about its local energies
+DET_KERNEL = "verifier's determinant kernel (factorised integrals)"
 KERNEL_CHECK = dict(n=32, n_block=4, rtol=1e-7)    # local energy vs generic estimator: first block, every later block
 REPEAT_CHECK = dict(n_block=8, keep=64, tol=1e-8)  # log psi of earlier samples asked again (v1.11)
 MAX_HOURS_DEFAULT = 8.0
@@ -267,6 +269,17 @@ def default_sampler(system, inst: dict):
         from . import tj
         return tj.sampler(system, FERMION["n_chains"], FERMION["p_exchange"])
     return fermion_sampler(system, pairs="any" if in_a_basis(inst) else None)
+
+
+def sample_dtype(inst: dict):
+    """The number type of default_sampler's configurations. A large Gaussian basis is asked without its integrals, which take minutes."""
+    from . import chem, hamiltonians as Hm
+    if chem.is_chem(inst) and chem.n_orbitals(inst) > chem.MAX_ORBITALS:
+        import netket as nk
+        p = chem.params(inst)
+        hi = chem.hilbert(chem.n_orbitals(inst), p["n_up"], p["n_dn"])
+        return nk.sampler.MetropolisSampler(hi, nk.sampler.rules.LocalRule()).dtype
+    return default_sampler(Hm.build(inst), inst).dtype
 
 
 def second_sampler(system, inst: dict, *, spin_chains=None):
@@ -488,12 +501,14 @@ def generic_local_energy(system, model, variables, x, chunk: int | None = None, 
 
 
 def kernel_check(system, model, variables, kernel, x, rtol: float | None = None, ek=None, *, control=None,
-                 fast=True, batch=None) -> dict:
+                 fast=True, batch=None, at=None) -> dict:
     """The local energies ek (or kernel(variables, x)) against the generic estimator on x. Since v1.11 the scorer
-    passes ek: values taken out of the full batch it measured, at positions the verifier draws."""
+    passes ek: values taken out of the full batch it measured, at the positions `at` that the verifier draws."""
     rtol = KERNEL_CHECK["rtol"] if rtol is None else rtol
     if getattr(system.hamiltonian, "factorised", False):     # (v1.10) large-basis hydrogen: no NetKet operator
-        from . import chem_large
+        from . import chem_large, chem_sampled
+        if getattr(kernel, "sampled_doubles", False):
+            return chem_sampled.kernel_check(kernel, variables, x, rtol, ek=ek, at=at)
         return chem_large.kernel_check(system, model, variables, kernel, x, rtol, ek=ek)
     how = {"batch": batch} if batch is not None else {} if fast else {"fast": False}
     if control is not None:
@@ -782,6 +797,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             kernel.compact_work.update(old["compact_work"])
         elif old["fallback"] is not None:
             kernel.use_ordinary(old["fallback"])
+        if getattr(kernel, "sampled_doubles", False):
+            kernel.calls = b                                  # one call for each block: the next one gets new draws
         if old["row_batch"] is not None:
             batch.restore(old["row_batch"])
         if old["host"] is not None:
@@ -884,7 +901,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
                 z_b.append(kernel.zero_mean.pop().reshape(nc, block))
         idx = rng.choice(len(flat), size=min(KERNEL_CHECK["n" if b == 0 else "n_block"], len(flat)), replace=False)
         ctrl = z_b[-1].reshape(-1)[idx] if own and getattr(kernel, "compact_work", None) is not None else None
-        c = kernel_check(system, model, vs.variables, kernel, flat[idx], ek=e.reshape(-1)[idx], control=ctrl,
+        c = kernel_check(system, model, vs.variables, kernel, flat[idx], ek=e.reshape(-1)[idx], control=ctrl, at=idx,
                          fast=fast, batch=batch)
         if b == 0 and ctrl is not None and fallback and not c["pass"]:
             # The shortcut differs from the ordinary estimator on this state: say so and measure without it.
@@ -1061,6 +1078,13 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     budget = min_samples or cfg["min_samples"]
     if spin_chains is not None and (not spin or not second or spin_chains < 2):
         raise ValueError("custom chain count is only for a second spin sampler with at least two chains")
+    from . import chem_large
+    factorised = getattr(system.hamiltonian, "factorised", False)
+    determinant = isinstance(kernel, chem_large.DeterminantKernel)
+    if factorised and kernel is not None and not determinant:
+        nc = chem_large.n_connected(system.n_sites, system.meta["n_dn"], system.meta["n_up"])
+        if nc > chem_large.MAX_CHECK_CONN:
+            raise ValueError(f"cannot check a submitted kernel on {nc} connected configurations")
     sampler = second_sampler(system, inst, spin_chains=spin_chains) if second else default_sampler(system, inst)
     if spin_sweeps is not None and (not spin or not second or type(spin_sweeps) is not int or spin_sweeps < 1):
         raise ValueError("a spacing of samples is only for a second spin sampler, a whole number from 1 on")
@@ -1070,14 +1094,19 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     if spin_sweeps > 1:
         desc += f", a sample every {spin_sweeps} sweeps"
     own = False
+    if factorised and (kernel is None or (second and not determinant)):
+        from . import chem_sampled
+        sampler, desc, occupation = chem_sampled.sampler(system, inst, model, variables, seed=seed, second=second, n_chains=sampler.n_chains)
+        kernel = chem_sampled.LocalEnergy(system, model, seed=seed, second=second, occupation=occupation, chunk_size=chunk_size)
+        log(f"[score] {kernel.rows} connected configurations asked for each sample, the double excitations drawn at random")
+    drawn = getattr(kernel, "sampled_doubles", False)
     if second:
-        # (v1.12) the other local-energy code: the verifier's own estimator, the submitted kernel unused (it was
-        # checked in the first measurement); factorised integrals have no connected elements, so their states keep
-        # the verifier's determinant kernel
-        if not getattr(system.hamiltonian, "factorised", False):
+        # A submitted kernel is never the second estimator. Use drawn excitations above
+        # the dense cutoff. Only the built-in determinant keeps the same exact code.
+        if not factorised:
             kernel, own = own_local_energy_fn(system, model, chunk_size, compact=spin_compact), True
         le_desc = ("verifier's own estimator over the connected elements (compiled), cross-checked against the "
-                   "unchunked one" if own else "verifier's determinant kernel (factorised integrals: no second code)")
+                   "unchunked one" if own else DET_KERNEL)
     log(f"[score] {inst['instance_id']}: {desc}; budget {budget} samples"
         + (f", then until sigma/site <= {tgt:.2g}" if tgt else "") + f"; cap {max_hours} h; seed {seed}")
     ser = collect_adaptive(system, model, variables, sampler, seed=seed, n_burn=cfg["n_burn"],
@@ -1102,11 +1131,16 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     card["stop"] = "budget" if ser["stop"] == "target" and not tgt else ser["stop"]
     card["kernel_checks"] = ser["kernel_checks"]          # since v1.11 also without a kernel: NetKet's values
     card["repeat_check"] = ser["repeat_check"]
+    if inst["model"] in I.MOLECULE_MODELS and "integral_checks" in system.meta.get("integrals", {}):
+        card["integral_checks"] = system.meta["integrals"]["integral_checks"]
+    if drawn:
+        card["sampled_doubles"] = kernel.report()
     if spin and second:
         card["sweeps_per_sample"] = spin_sweeps
     if not getattr(system.hamiltonian, "factorised", False):
         card["speedups"] = ser["speedups"]                # how the independent local energies were evaluated
-    card["local_energy"] = (le_desc if second else "submitted kernel, cross-checked" if kernel is not None
+    card["local_energy"] = (kernel.description if drawn else le_desc if second else DET_KERNEL if determinant
+                            else SUBMITTED if kernel is not None
                             else "netket generic, cross-checked")
     if spin_guide is not None:
         card["guided_burn"] = ser["guided_burn"]

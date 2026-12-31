@@ -23,11 +23,21 @@ from . import stats as S
 
 def state_hash(variables) -> str:
     import jax
+    # Parameter identity only. The research stamp binds implementation and configuration.
+    leaves, structure = jax.tree_util.tree_flatten(variables)
     h = hashlib.sha256()
-    for leaf in jax.tree_util.tree_leaves(variables):
-        a = np.ascontiguousarray(np.asarray(leaf))
-        h.update(str(a.dtype).encode() + str(a.shape).encode() + a.tobytes())
-    return h.hexdigest()[:16]
+    def part(data):
+        h.update(len(data).to_bytes(8, "big"))
+        h.update(data)
+    part(str(structure).encode())
+    for leaf in leaves:
+        a = np.asarray(leaf)
+        if a.dtype.hasobject:
+            raise TypeError("state variables must have a deterministic binary representation")
+        part(str(a.dtype).encode())
+        part(str(a.shape).encode())
+        part(a.tobytes(order="C"))
+    return h.hexdigest()
 
 
 def default_sampler(system, n_chains: int, kind: str = "auto", sweep_size: int | None = None):

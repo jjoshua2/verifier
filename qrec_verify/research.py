@@ -7,6 +7,7 @@ import json
 import math
 from numbers import Real
 from pathlib import Path
+import re
 import platform
 import subprocess
 
@@ -21,6 +22,19 @@ def fingerprint(inst):
     # Include the references too. A change of targets should be explicit.
     data = json.dumps(inst, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(data.encode()).hexdigest()
+
+
+def hamiltonian_digest(inst):
+    """Bind the model and unit convention independently of changing reference rows."""
+    return fingerprint(dict(instance={k: v for k, v in inst.items() if k not in ("rows", "state_orbitals")},
+                            divisor=I.per_site_divisor(inst)))
+
+
+def state_identity(inst, meta, parameters):
+    # Measurement accelerators do not change the physical state.
+    return fingerprint(dict(hamiltonian=hamiltonian_digest(inst), variables=parameters,
+                            source={k: meta.get(k) for k in ("framework", "state_file_sha256",
+                                    "entry_point", "checkpoint_sha256", "orbitals_sha256")}))
 
 
 def file_digest(path):
@@ -143,7 +157,12 @@ def budget(inst):
     return SC.settings(inst)["min_samples"]
 
 
-def impurity_cross_check(card):
+def needs_cross_check(inst):
+    """Matrix product routes of this fork: only the samples test their operator against a second code."""
+    return inst["model"] == "Impurity" or inst["model"] in I.BOSON_MODELS
+
+
+def sampling_cross_check(card):
     """An exact expectation alone is useful as a screen, not a completed pair."""
     from .mps import SAMPLING_Z
     s = card.get("sampling")
@@ -172,11 +191,23 @@ def spin_screen(card, meta=None):
         meta.get(k) for k in ("early_abort", "spin_starts_sha256", "spin_warm_start_sha256"))))
 
 
+def mpo_gauge(inst, card):
+    """Ordinary lattice MPOs need independent QR normalization and sampling evidence."""
+    if inst["model"] == "Impurity" or inst["model"] in I.MOLECULE_MODELS:
+        return True  # Separate Hamiltonian and contraction implementations.
+    if not sampling_cross_check(card):
+        return False
+    qr, raw = card["sampling"].get("qr_log_norm_squared"), card.get("log_norm")
+    return (finite_number(qr) and finite_number(raw) and abs(qr - raw) <= 1e-8
+            and [g.get("status") for g in card["gates"] if isinstance(g, dict)
+                 and g.get("name") == "gauge"] == ["pass"])
+
+
 def full_budget(inst, card):
     if spin_screen(card):
         return False
     if card.get("kind") == "mps":
-        if inst["model"] == "Impurity" and not impurity_cross_check(card):
+        if not mpo_gauge(inst, card) or (needs_cross_check(inst) and not sampling_cross_check(card)):
             return False
         return (card.get("deterministic") is True and card.get("method") == "exact MPS contraction"
                 and card.get("sigma_per_site") == 0)
@@ -211,6 +242,10 @@ def standard_chains(inst, variant):
 
 
 def stamp(inst, card, meta):
+    card["hamiltonian_sha256"] = hamiltonian_digest(inst)
+    if card.get("kind") != "mps" and card.get("state_hash") and meta.get("state_file_sha256"):
+        params = card.setdefault("parameter_hash", card["state_hash"])
+        card["state_hash"] = state_identity(inst, meta, params)
     if I.provisional(inst):
         card["provisional"] = I.provisional(inst)
     if spin_screen(card, meta):
@@ -276,6 +311,15 @@ def crowded_evidence(c):
     return (verdict in (HC.CLEAR, HC.BORDERLINE, HC.NOT_RUN) and "detail" in result and len(lines) == 1 and lines[0] == HC.gate(result))
 
 
+def valid_cutoffs(inst, c):
+    """The largest number of bosons that each site of a matrix product state can hold, as the card lists it."""
+    from .bosons import MAX_OCC
+    cut = c.get("boson_cutoffs")
+    return (isinstance(cut, list) and len(cut) == inst["n_sites"] and all(type(v) is int and 0 <= v <= MAX_OCC for v in cut)
+            and all(type(c.get(k)) is int for k in ("boson_cutoff_min", "boson_cutoff_max"))
+            and (c["boson_cutoff_min"], c["boson_cutoff_max"]) == (min(cut), max(cut)))
+
+
 def gate_evidence(inst, c):
     """A truncated card cannot establish a full run just by keeping its verdict."""
     mps = c.get("kind") == "mps"
@@ -289,6 +333,10 @@ def gate_evidence(inst, c):
     if not required.issubset(g["name"] for g in gates):
         return "incomplete sampler or contraction gates"
     if mps:
+        if inst["model"] in I.BOSON_MODELS and [g["status"] for g in gates if g["name"] == "floor"] != ["pass"]:
+            return "missing lower bound of a phonon or boson model"
+        if inst["model"] in I.BOSON_MODELS and not valid_cutoffs(inst, c):
+            return "missing or inconsistent largest numbers of bosons on the sites"
         return None
     dot = inst["model"] == "QDot2D"
     atoms = I.in_space(inst)
@@ -352,6 +400,36 @@ def gate_evidence(inst, c):
             or not all(isinstance(g, dict) and g.get("pass") is True
                        and g.get("when") == f"block {i}" for i, g in enumerate(checks))):
         return "missing, incomplete or failed block checks"
+    if inst["model"] in I.MOLECULE_MODELS:
+        from . import chem_large, chem_sampled
+        meta = c.get("research") if isinstance(c.get("research"), dict) else {}
+        submitted = meta.get("kernel_sha256")
+        det = meta.get("framework") == "det"
+        if submitted is not None and (det or not isinstance(submitted, str)
+                                      or re.fullmatch("[0-9a-f]{64}", submitted) is None):
+            return "invalid Gaussian kernel provenance"
+        nc = None if "orbitals_sha256" in meta else chem_large.factorised_connections(inst)
+        above = nc is not None and nc > chem_large.MAX_CHECK_CONN
+        if submitted is not None and above:
+            return "cannot check a submitted kernel at this connection count"
+        drawn = nc is not None and not det and (submitted is None or c.get("variant") == "second")
+        for i, g in enumerate(checks):
+            if above and det:
+                # Only our analytic determinant can omit the exponential sum.
+                if (type(g.get("n")) is not int or g["n"] != 0 or g.get("rtol") != SC.KERNEL_CHECK["rtol"]
+                        or g.get("skipped") != chem_large.skip_reason(nc)):
+                    return "invalid determinant comparison exemption"
+                continue
+            expected = SC.KERNEL_CHECK["n" if i == 0 else "n_block"]
+            if nc is not None:
+                expected = chem_sampled.CHECKS if drawn else 1
+                if g.get("estimator") != (chem_sampled.CHECKED if drawn else "chem_large.connected"):
+                    return "wrong Gaussian local-energy estimator"
+            if ("skipped" in g or type(g.get("n")) is not int or g["n"] != expected
+                    or not finite_number(g.get("rtol")) or g["rtol"] != SC.KERNEL_CHECK["rtol"]
+                    or not finite_number(g.get("max_rel")) or not 0 <= g["max_rel"] <= g["rtol"]
+                    or not finite_number(g.get("max_abs_diff")) or g["max_abs_diff"] < 0):
+                return "missing or invalid Gaussian local-energy comparison"
     batch = (c.get("research") or {}).get("spin_batch") if isinstance(c.get("research"), dict) else None
     if batch is not None or any("spin_batch" in g for g in checks):
         if not SC.is_spin(inst) or type(batch) is not int or batch < 1:
@@ -568,6 +646,12 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
     meta = meta if isinstance(meta, dict) else {}
     require(c.get("instance_id") == inst["instance_id"] and meta.get("instance_sha256") == fingerprint(inst),
             "wrong or missing instance, settings or references")
+    require(c.get("hamiltonian_sha256") == hamiltonian_digest(inst), "wrong or missing Hamiltonian or units")
+    if c.get("kind") != "mps" and meta.get("state_file_sha256"):
+        params = c.get("parameter_hash")
+        require(isinstance(params, str) and bool(params.strip())
+                and c.get("state_hash") == state_identity(inst, meta, params),
+                "inconsistent state implementation, entry point or parameters")
     require(c.get("verifier") == VERSION and meta.get("verifier_sha256") == digest,
             "different or missing verifier version or source")
     require(bool(meta.get("dependencies")), "missing dependency versions")
@@ -578,12 +662,12 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
                 and type(used) is int and used > 0 and (count == "auto" or used == count),
                 "invalid or missing HEG worker count")
     if "orbitals_sha256" in meta or ("orbitals" in c and c.get("kind") != "mps"):
-        from .chem import MAX_ORBITALS, is_chem
+        from .chem import MAX_ORBITALS, is_chem, n_orbitals
         frame = c.get("orbitals")
         require(is_chem(inst) and c.get("kind") != "mps" and isinstance(frame, dict)
-                and isinstance(meta.get("orbitals_sha256"), str) and len(meta["orbitals_sha256"]) == 64
+                and isinstance(meta.get("orbitals_sha256"), str) and re.fullmatch("[0-9a-f]{64}", meta["orbitals_sha256"]) is not None
                 and frame.get("sha256") == meta["orbitals_sha256"]
-                and type(frame.get("n")) is int and 0 < frame["n"] <= MAX_ORBITALS, "missing or inconsistent orbital file")
+                and type(frame.get("n")) is int and 0 < frame["n"] <= min(MAX_ORBITALS, n_orbitals(inst)), "missing or inconsistent orbital file")
     if "heg_crowding" in meta:
         from . import heg_crowding as HC
         result = c.get("heg_crowding")
@@ -597,6 +681,9 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
                 and len(reports) == 1 and reports[0].get("verdict") == verdict
                 and reports[0].get("status") == status and reports[0].get("pass") is True,
                 "missing or inconsistent crowded-start evidence")
+    from . import chem_sampled
+    problem = chem_sampled.evidence_problem(inst, c, meta)
+    require(problem is None, problem)
     problem = speedup_problem(inst, c)
     require(problem is None, problem)
     groups = c.get("kernel_checks")
@@ -658,6 +745,7 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
             and c.get("evidence") == ("accelerated" if kernels else "research"),
             "full budget not established")
     if c.get("kind") == "mps":
+        require(mpo_gauge(inst, c), "missing or inconsistent MPS QR gauge or sampling cross-check")
         require(c.get("state_hash") == meta.get("checkpoint_sha256"), "MPS checksum mismatch")
         if inst["model"] in I.MOLECULE_MODELS:
             from .chem import MAX_ORBITALS, is_chem
@@ -676,7 +764,8 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
                     "impurity Hamiltonian checksum mismatch")
             require(meta.get("impurity_mps") == "endpoint-v1", "missing impurity protocol")
             require(meta.get("variance") in ("auto", "yes", "no"), "missing variance setting")
-            require(impurity_cross_check(c), "missing or invalid impurity sampling cross-check")
+        if needs_cross_check(inst):
+            require(sampling_cross_check(c), "missing or invalid sampling cross-check")
     else:
         require(bool(meta.get("state_file_sha256")), "state source missing")
         require(c.get("variant") in ("first", "second"), "unknown sampler")

@@ -179,14 +179,79 @@ def orbitals(inst: dict, mol) -> np.ndarray:
     """The orthonormal orbitals of the configurations (columns): the state's own ones, else the Loewdin orbitals."""
     if inst.get(FRAME_KEY) is not None:
         return np.asarray(inst[FRAME_KEY]["C"], dtype=np.float64)
-    return loewdin(mol.intor("int1e_ovlp"))
+    return loewdin(mol.intor("int1e_ovlp"), scoring=True)
 
 
-def loewdin(S: np.ndarray) -> np.ndarray:
+def loewdin(S: np.ndarray, *, scoring: bool = False) -> np.ndarray:
     w, U = np.linalg.eigh(S)
     if w.min() < 1e-10:
         raise ValueError(f"the basis is nearly linearly dependent (smallest overlap eigenvalue {w.min():.1e})")
+    if scoring and w.min() < FRAME_NORM ** -2:
+        raise ValueError(f"unstable Loewdin orbitals: smallest overlap eigenvalue {w.min():.3e}, "
+                         f"coefficient norm {w.min() ** -0.5:.3g} > {FRAME_NORM:g}. "
+                         "Use an explicit well-conditioned orbital frame.")
     return (U / np.sqrt(w)) @ U.T
+
+
+# Absolute discrepancy allowed for individual transformed Coulomb/exchange
+# integrals, in hartree. A spot check is not an error bound on an energy.
+INTEGRAL_TOL = 5e-6
+
+
+def integral_checks(mol, X, h, *, packed=None, Lp=None):
+    """Check the orbitals actually scored. PySCF direct J/K contracts AO
+    densities, independently of both AO-to-MO and Cholesky transformations.
+    Probe large coefficient columns (where rounding is amplified) and the
+    orbital with the lowest one-body diagonal. Never trim the basis.
+    """
+    from pyscf.scf import hf
+    S = mol.intor("int1e_ovlp")
+    w = np.linalg.eigvalsh(S)
+    norm = float(np.linalg.norm(X, 2))
+    dev = float(np.max(np.abs(X.T @ S @ X - np.eye(X.shape[1]))))
+    if not np.isfinite(h).all() or not np.isfinite(dev) or dev > FRAME_TOL or norm > FRAME_NORM:
+        raise ValueError(f"unstable orbital transform (coefficient norm {norm:.3g}, orthogonality error {dev:.3g})")
+    indices = np.unique(np.r_[np.argsort(-np.linalg.norm(X, axis=0))[:3], np.argmin(np.diag(h))])
+    C = X[:, indices]
+    i, j = indices[:, None], indices[None, :]
+    diagnostics = dict(overlap_min=float(w[0]), overlap_max=float(w[-1]), coefficient_norm=norm,
+                       orthogonality_error=dev, columns=indices.tolist(), tolerance=INTEGRAL_TOL)
+    from .chem_large import pair_index
+    pairs = pair_index(X.shape[1])
+    if packed is not None:
+        # Check the compact pair matrix before averaging permutations. Use
+        # slabs to avoid a second full allocation. (ij|ij) is nonnegative.
+        skew = 0.
+        for k in range(0, len(packed), 64):
+            slab = packed[k:k + 64]
+            if not np.isfinite(slab).all():
+                raise ValueError("non-finite transformed two-electron integrals")
+            skew = max(skew, float(np.max(np.abs(slab - packed[:, k:k + 64].T))))
+        least = float(np.min(np.diag(packed)))
+        if least < -1e-10 or skew > INTEGRAL_TOL:
+            raise ValueError(f"unstable transformed integrals: min (ij|ij) = {least:.3g}, asymmetry {skew:.3g}")
+        diagnostics.update(min_self=least, max_asymmetry=skew)
+        J = packed[pairs[i, i], pairs[j, j]]
+        K = packed[pairs[i, j], pairs[i, j]]
+    else:
+        if any(not np.isfinite(Lp[k:k + 32]).all() for k in range(0, len(Lp), 32)):
+            raise ValueError("non-finite transformed Cholesky vectors")
+        L = Lp[:, pairs[i, j]]
+        J, K = np.einsum("kii,kjj->ij", L, L), np.einsum("kij,kij->ij", L, L)
+    # Screen distant AO shells on the large, user-supplied frames. The
+    # direct driver contracts densities without caching n_ao^4 integrals.
+    opt = None
+    if mol.nao >= OWN_FROM:
+        direct = hf.SCF(mol)
+        direct.direct_scf_tol = 1e-15
+        opt = direct.init_direct_scf()
+    ref = hf.get_jk(mol, np.einsum("pi,qi->ipq", C, C), vhfopt=opt)
+    err = [float(np.max(np.abs(a - np.einsum("pi,jpq,qi->ij", C, b, C, optimize=True))))
+           for a, b in zip((J, K), ref)]
+    if not np.isfinite(err).all() or max(err) > INTEGRAL_TOL:
+        raise ValueError(f"unstable transformed integrals: direct AO J/K discrepancies {err} Ha "
+                         f"(limit {INTEGRAL_TOL:g} Ha). Use an explicit well-conditioned orbital frame.")
+    return dict(diagnostics, max_coulomb_error=err[0], max_exchange_error=err[1])
 
 
 SAVE_EVERY = 300.0            # seconds between saved states of a long integral transformation
@@ -322,14 +387,13 @@ def integrals(inst: dict, max_orbitals: int = MAX_ORBITALS) -> dict:
                          f"(the two-electron integrals alone are {8 * n ** 4 / 1e9:.1f} GB)")
     X = orbitals(inst, mol)
     h = X.T @ (mol.intor("int1e_kin") + mol.intor("int1e_nuc")) @ X
-    eri = ao2mo.restore(1, ao2mo.kernel(mol, X, compact=True) if mol.nao < OWN_FROM else _large(inst, mol, X), n)
-    # exact index symmetry (h_pq = h_qp, the 8-fold symmetry of real (pq|rs)): NetKet's sparse operator builder
-    # pairs every element with its partner and fails on rounding-level asymmetry
+    packed = ao2mo.kernel(mol, X, compact=True) if mol.nao < OWN_FROM else _large(inst, mol, X)
+    checks = integral_checks(mol, X, h, packed=packed)
+    # Impose exact 8-fold symmetry on the packed pairs, then expand once.
     h = 0.5 * (h + h.T)
-    eri = (eri + eri.transpose(1, 0, 2, 3) + eri.transpose(0, 1, 3, 2) + eri.transpose(1, 0, 3, 2)
-           + eri.transpose(2, 3, 0, 1) + eri.transpose(3, 2, 0, 1) + eri.transpose(2, 3, 1, 0)
-           + eri.transpose(3, 2, 1, 0)) / 8.0
-    return {"e_nuc": float(mol.energy_nuc()), "h": h, "eri": eri, "n_orb": n, "X": X, "mol": mol,
+    packed = 0.5 * (packed + packed.T)
+    eri = ao2mo.restore(1, packed, n)
+    return {"e_nuc": float(mol.energy_nuc()), "h": h, "eri": eri, "integral_checks": checks, "n_orb": n, "X": X, "mol": mol,
             "ao_labels": mol.ao_labels() if inst.get(FRAME_KEY) is None else [f"orbital {k}" for k in range(n)]}
 
 
@@ -377,9 +441,9 @@ def build(inst: dict):
     else:
         ints = integrals(inst)
         hi = hilbert(n, p["n_up"], p["n_dn"])
-        # from_pyscf_molecule puts pyscf's (N_up, N_dn) into NetKet's (down, up), which differ in an open shell
-        H = (operator(ints["mol"], ints["X"]) if inst.get(FRAME_KEY) is None and p["n_up"] == p["n_dn"]
-             else operator_from_integrals(ints, p["n_up"], p["n_dn"]))
+        # Use the checked tensor. Repeating the transform in NetKet can give
+        # different integrals on sensitive bases, and swaps open-shell spins.
+        H = operator_from_integrals(ints, p["n_up"], p["n_dn"])
         if H.hilbert != hi:
             raise RuntimeError("NetKet's molecular Hilbert space differs from the verifier's")
     # hops for the sampler: every pair of orbitals (v1.10; v1.9 took the pairs with |h_ab| > 1e-6, which leaves the

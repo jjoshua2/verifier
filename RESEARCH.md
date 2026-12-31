@@ -261,6 +261,53 @@ The filled-in rows are now left out, and the number of rows per call grows from 
 batch might not fit the free memory. Samples, matrix elements and tolerances are the same, and no decision reads a
 clock. A checkpoint saves the selected batch size and any reason growth stopped.
 
+## Gaussian integral checks
+
+For scoring, the largest singular value of the orbital coefficients must be at most 1,000.
+This applies to full Löwdin bases and supplied orbitals. A full basis with a smallest overlap
+eigenvalue below 10⁻⁶ fails before two-electron work. The verifier never drops columns to pass
+this check. A state written in a well-conditioned subspace can supply that frame explicitly.
+
+The card records the overlap range, coefficient norm, orthogonality error and direct Coulomb
+and exchange comparisons in `integral_checks`. The comparisons use PySCF contractions in
+the atomic basis for three large-norm columns and the column of lowest one-body energy.
+Each tested difference must be at most 5 × 10⁻⁶ Ha. These spot checks cannot bound the
+energy error of every state. Dense scores also check symmetry and nonnegative self integrals
+before symmetrization. The sampled operator and MPS code use the same checked tensor.
+The Cholesky tolerance controls atomic-basis residuals only. Above a coefficient norm of 40
+it tightens from 10⁻¹⁰ to 10⁻¹³. Cards report the actual tolerance and rank.
+
+## Any state above 128 orbitals
+
+A sampled state over all functions of a larger basis, `--state flax:FILE.py --params PARAMS` as for a small one, is now scored. Before, only
+determinants and states with at most 128 orbitals of their own were. Nothing has to be switched on.
+
+A submitted `--kernel` is used only on the first measurement. Above 128 orbitals the verifier checks
+one configuration per block against the full connected sum. Beyond one million connections it refuses
+the submission before scoring. Omit `--kernel` to use random excitations for both measurements.
+The second measurement always uses random excitations on this route. A built-in `det:` state uses
+the analytic kernel twice, with an explicit exemption when the full check exceeds this limit.
+
+A sample of 10 electrons in 300 functions is connected with over 3 million configurations, too many to ask a state for. The verifier draws 1024
+double excitations for each sample, and 1024 single ones where there are more, with known probabilities, and divides by them
+(`qrec_verify/chem_sampled.py` has the formulas). The average over the draws is the exact local energy for every state and sample, so the
+energy means the same as below 128 orbitals. The draws add noise to every sample:
+
+- The error bar contains it. A configuration that comes back gets new draws, since a fixed draw would leave an error that never averages out
+  and that the error bar would miss.
+- `variance_total` contains it too, so it is above the state's own variance. The card says so in `sampled_doubles`.
+
+How well the draws are aimed depends on the state's mean occupations, which two short pilot runs count. The sampler uses them too: electrons
+go to orbitals that the state occupies, where uniform moves would mostly try empty ones. Both corrections are exact whatever the pilot runs
+gave. For a determinant of 10 electrons in 140 functions the noise is about twice the state's own variance.
+For a good state of beryllium in 181 functions it is some 20 times that, and the default 131,072 samples give an error of 4 millihartree. Ask
+for more samples with `--min-samples` on `score` where that matters.
+
+The second measurement draws with other probabilities, from pilot runs of its own, and also moves electrons to near orbitals at random. A few
+samples of every block are repeated by plain loops on the same draws. Tests compare the average over many draws with the sum over all
+configurations, and a full score with a known energy.
+Above about 900 functions two tables of integrals would pass 6 GB, and the verifier says so and stops. Determinants go on as before.
+
 ## Hydrogen above 128 orbitals
 
 `mps-score` and `run_pair.py --mps` now take matrix product states for hydrogen in a Gaussian basis, of any size.
@@ -354,7 +401,25 @@ verifier's number for the same state stays above it. If your state has a cutoff 
   instance itself.
 - **Saved progress** works as for the other lattices.
 
-Not covered: matrix product states, phonons on other lattices than a chain, and infinite systems.
+Not covered: phonons on other lattices than a chain, and infinite systems.
+
+### Matrix product states with phonons or bosons
+
+`mps-score` and `run_pair.py --mps` take matrix product states for all three models, on every one of their instances. The file is that of
+[MPS_FORMAT.md](MPS_FORMAT.md#phonons-and-bosons-research), with one tensor per site or with the electrons and the phonons of a site apart.
+`adapters/mps_tenpy.py` writes it from TeNPy, `adapters/mps_numpy.py` from arrays.
+
+- The energy is contracted exactly with an operator built from the same bonds and parameters as in the sampled route, by blocks of N_up and
+  N_dn, or of the particle number.
+- Every tensor has its own cutoff. The variance counts the step H makes over the cutoff, which an operator cut at the same level misses.
+- At least 512 independent samples of the state are scored with the compiled operator of the sampled route, which has its own code for the matrix elements
+  and its own order of the electrons. Without that check a card is a screen.
+  Their spread can be smaller than the variance on the card. The samples never see configurations where the state is zero and H psi is not.
+- Operators of wide sites count against `--max-gb` before they are made. If the square of the operator would not fit, the variance is
+  left out and the card says so. The energy and the samples don't need it.
+- A spread of the sampled energies below 1e-11 of the energy is rounding and counts as zero. It occurs for exact ground states.
+- **What a pair shows.** Both seeds contract one file with one code, so the energies must agree. The two sets of samples are independent of
+  each other. This is not a pair of two independent measurements of the energy, as the two samplers of the sampled route are.
 
 ## Atoms and molecules with all electrons
 
@@ -465,9 +530,9 @@ The routes for hydrogen in a Gaussian basis (sampled states, `det:` files, matri
 QMBL's 30 `Atom` and `Molecule` rows in STO-3G, 6-311G, aug-cc-pCVQZ, aug-cc-pCV5Z and Roos-aug-DZ-ANO, with any N_up and N_dn. The file
 formats are the hydrogen ones. Energies are totals in hartree. A frozen core or a pseudopotential in a basis is refused.
 
-**What fits.** 10 of the 30 rows have at most 128 functions and take any state. The other 20 have 155 to 712. There the verifier scores
-Hartree-Fock determinants (`det:`) in the whole basis, and matrix product states or sampled states that come with their own orbitals, at
-most 128. A sampled state over all functions is refused, since the two-electron integrals alone would need gigabytes.
+**What fits.** Subject to the Gaussian integral checks above, 10 of the 30 rows have at most 128 functions and take any state. The other 20 have 155 to 712. There the verifier scores
+Hartree-Fock determinants (`det:`) in the whole basis, matrix product states or sampled states that come with their own orbitals, at
+most 128, and any other sampled state over all functions as the next section says.
 
 pyscf has no aug-cc-pCVnZ and names the Roos set differently, so these come from the Basis Set Exchange as files in `qrec_verify/basis/`
 (sources and licence in its `NOTICE.md`).
@@ -475,7 +540,8 @@ Hydrogen has no core functions: its aug-cc-pCVnZ is aug-cc-pVnZ.
 
 The Exchange has no aug-cc-pCV5Z for Li and Be. Those functions (Prascher and others, Theor. Chem. Acc. 128, 69 (2011)) come from Psi4's
 copy. They give the listed Hartree-Fock energies, -7.432747 and -14.57301. pyscf's own Hartree-Fock misses them by up to 0.2 mhartree,
-because it drops a nearly dependent combination of functions, which the verifier keeps.
+because it drops a nearly dependent combination of functions. The unscreened HF reference tests keep all the functions.
+Both full orbital frames exceed the scoring norm limit, so a score requires an explicit well-conditioned frame.
 
 **Samplers.** Half of the proposals move two electrons at once, and a sample is taken every 8 sweeps. In Hartree-Fock or natural orbitals the state
 between two hops often has amplitude zero by symmetry, and with single hops 22 of 64 chains of a full-CI beryllium state never moved. The first

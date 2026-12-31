@@ -1,0 +1,422 @@
+[
+  {
+    "pr": "160",
+    "instance": "TFIsing/square_64_O_3",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-lattice-dmrg/TFIsing-square_64_O_3-chi384.h5",
+    "instancefile": [
+      "instances",
+      "5127dd95ef41072cbc31c09ef174b7ed650f3f31",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/TFIsing/square_64_O_3.json"
+    ],
+    "instancefile_digest": "0dc5b80f96337497b1f77b89ef7317b171ceb2ec3506e4a36e5184b765aa4aab",
+    "sha": "bb7ea52643e54094b9c1da0c751353fa5cb523587014df38cde454e40ca020a7",
+    "group": 0
+  },
+  {
+    "pr": "161",
+    "instance": "TFIsing/square_100_O_3",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-lattice-dmrg/TFIsing-square_100_O_3-chi384.h5",
+    "instancefile": [
+      "instances",
+      "db3614fa5f3e123c7b458e99047200c83add0064",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/TFIsing/square_100_O_3.json"
+    ],
+    "instancefile_digest": "3cd6aef2f8c48126ddbcf857a48d0878f701019dfe34d02c90e8405404aed057",
+    "sha": "c3edc4abec5db73d95f8208c98f0cd4d1cb7afaa91572c7de4574b56d27bd011",
+    "group": 1
+  },
+  {
+    "pr": "162",
+    "instance": "TFIsing/square_121_O_3",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-lattice-dmrg/TFIsing-square_121_O_3-chi512.h5",
+    "instancefile": [
+      "instances",
+      "8471cce232999779993e1f4bb97fd83e7d2f34c9",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/TFIsing/square_121_O_3.json"
+    ],
+    "instancefile_digest": "20a30ae9ca379b1d14c75257bba89c70cb8eddc33c304f72d90f9479ed6e153b",
+    "sha": "12ff32df59470ed2a4d042bf8178aca8c4693d61a5d4fceeea90d5a0c2faa45f",
+    "group": 2
+  },
+  {
+    "pr": "163",
+    "instance": "TFIsing/square_121_O_2.9",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-lattice-dmrg/TFIsing-square_121_O_2.9-chi512.h5",
+    "instancefile": [
+      "instances",
+      "ef1c66bd09e7a92490027a458498078ca1f4016b",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/TFIsing/square_121_O_2.9.json"
+    ],
+    "instancefile_digest": "9b4da1794933a4710341477f6bf65c64044aa49993a2b64f5e7ad46538a5b74d",
+    "sha": "b100964f69e9c4cd93af1e28c12ee160cd2e029756af68e3d5351f9396924c30",
+    "group": 3
+  },
+  {
+    "pr": "164",
+    "instance": "TFIsing/square_121_O_2.8",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-lattice-dmrg/TFIsing-square_121_O_2.8-chi512.h5",
+    "instancefile": [
+      "instances",
+      "81d43ac4d970fb2b85384dc50532b203af3499fd",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/TFIsing/square_121_O_2.8.json"
+    ],
+    "instancefile_digest": "e984ce0ff37f3b77c5132c0a48cb0d7d960c2c3db71281535e98e42b92f05836",
+    "sha": "c91a2f7c4cc0e6188896f95b12bf45c5f96db2f98d217d66a1ab6ed07622ec1c",
+    "group": 4
+  },
+  {
+    "pr": "224",
+    "instance": "TFIsing/square_121_O_3.2",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-lattice-dmrg/TFIsing-square_121_O_3.2-chi640.h5",
+    "instancefile": [
+      "instances",
+      "5479b61691bfe4763729c7a13ec6e7b3fb045336",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/TFIsing/square_121_O_3.2.json"
+    ],
+    "instancefile_digest": "690fad07e51a08525058ffd6f93918f45083644c0f75b94c4ef0a4537362afa6",
+    "sha": "35882236070466a7315b144536efccf6ea461844864bfe62b276fb1c8c723cfb",
+    "group": 5
+  },
+  {
+    "pr": "226",
+    "instance": "J1J2/square_64_O_0.5",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-j1j2-su2-dmrg/J1J2-square_64_O_0.5-D1000.h5",
+    "instancefile": [
+      "instances",
+      "b8390e665dc4978981d99482efe488e6b6ae8359",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/J1J2/square_64_O_0.5.json"
+    ],
+    "instancefile_digest": "68425aa81f6a9a86d524b1a58d4550ed73d01bf2fa72a052b24f50ca4c631988",
+    "sha": "3f0178a247f2144ab75b7b70b492a3852ca4aec335e968d871a3ee2c1dd4fb0a",
+    "group": 6
+  },
+  {
+    "pr": "227",
+    "instance": "TFIsing/square_121_O_4",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-lattice-dmrg/TFIsing-square_121_O_4-chi384.h5",
+    "instancefile": [
+      "instances",
+      "b639c373edcddfd66c67e82d04a02e5f3413774a",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/TFIsing/square_121_O_4.json"
+    ],
+    "instancefile_digest": "55f5acb2be11700b18edfd6fc50c91c34271a05aa2d39b622f556a86bf8cb897",
+    "sha": "622b61e3da1a814ee587b3ab433e5f56d4a8f65ecf3015f03725319b4f3c78a2",
+    "group": 7
+  },
+  {
+    "pr": "228",
+    "instance": "J1J2/square_64_O_0.8",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-j1j2-su2-dmrg/J1J2-square_64_O_0.8-D1000.h5",
+    "instancefile": [
+      "instances",
+      "d57a6abc1c2a1d4cc6257ab3a0102dc7767c8ab7",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/J1J2/square_64_O_0.8.json"
+    ],
+    "instancefile_digest": "c3b4c9b84e79cfceb4bf6db374f949e5a6904a1eaacffae98967c92a9215dc07",
+    "sha": "bdf292c1ecd2eff61722c4473ec4f06c8924ac8ce3aa6db6bcd5099ed83f5c41",
+    "group": 0
+  },
+  {
+    "pr": "230",
+    "instance": "TFIsing/square_121_O_3.1",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/raw/f3455e198383993400a19abd47b9e1c1245912b3/lattice-dmrg/tfising-121-z2/square_121_O_3.1.h5",
+    "instancefile": [
+      "instances",
+      "8418444c6a0bdaf6d293e646e1e3027793b4546d",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/TFIsing/square_121_O_3.1.json"
+    ],
+    "instancefile_digest": "92b64544645b553ffcea6a6ee07c2e8aedabe3077eb9af5824cbdd4a3380ea07",
+    "sha": "8733e57db9247ed2a1a8391d0bfcda8e158adabb8cfb848e97a674bec4183183",
+    "group": 1
+  },
+  {
+    "pr": "231",
+    "instance": "TFIsing/square_121_O_2.5",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/raw/f3455e198383993400a19abd47b9e1c1245912b3/lattice-dmrg/tfising-121-z2/square_121_O_2.5.h5",
+    "instancefile": [
+      "instances",
+      "cc57345c1123b813fd7ee086f53d59f216a35473",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/TFIsing/square_121_O_2.5.json"
+    ],
+    "instancefile_digest": "dab1f37f8724f5394789159c2553f861ec7ac841a60a638664fa783bf7f1a6ad",
+    "sha": "b7bb052bb210bfc34cdadd12fbe041ee307c922cdbef7846635ef64bc2a93530",
+    "group": 2
+  },
+  {
+    "pr": "232",
+    "instance": "TFIsing/square_121_O_3.2",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/raw/f3455e198383993400a19abd47b9e1c1245912b3/lattice-dmrg/tfising-121-z2/square_121_O_3.2.h5",
+    "instancefile": [
+      "instances",
+      "5479b61691bfe4763729c7a13ec6e7b3fb045336",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/TFIsing/square_121_O_3.2.json"
+    ],
+    "instancefile_digest": "690fad07e51a08525058ffd6f93918f45083644c0f75b94c4ef0a4537362afa6",
+    "sha": "40e26a7f47c2d46ac460dbb7b4779ef97226ec0aef8222b567e63b0e290a35f8",
+    "group": 3
+  },
+  {
+    "pr": "233",
+    "instance": "TFIsing/square_121_O_3.5",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/raw/f3455e198383993400a19abd47b9e1c1245912b3/lattice-dmrg/tfising-121-z2/square_121_O_3.5.h5",
+    "instancefile": [
+      "instances",
+      "bb3dea3de1e1cd186aa0b25ae1fcc0061ee15191",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/TFIsing/square_121_O_3.5.json"
+    ],
+    "instancefile_digest": "b59cd9a1b843a356ceb2ed68dd653a1e297a8d4f77bad518c93d08f4ceb9f188",
+    "sha": "1fb224359b53515ed13e96a6f1e18efec5be1702b3c07c00e6033e3bbb82bca8",
+    "group": 4
+  },
+  {
+    "pr": "234",
+    "instance": "TFIsing/square_121_O_4",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/raw/f3455e198383993400a19abd47b9e1c1245912b3/lattice-dmrg/tfising-121-z2/square_121_O_4.h5",
+    "instancefile": [
+      "instances",
+      "b639c373edcddfd66c67e82d04a02e5f3413774a",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/TFIsing/square_121_O_4.json"
+    ],
+    "instancefile_digest": "55f5acb2be11700b18edfd6fc50c91c34271a05aa2d39b622f556a86bf8cb897",
+    "sha": "75002d4cdb1297588ae62c1cca9e4d99734dba81fe33ae5b7a38d06819b06044",
+    "group": 5
+  },
+  {
+    "pr": "288",
+    "instance": "J1J2/square_100_O_0.6",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-cylinder-dmrg/J1J2-square_100_O_0.6-sized.h5",
+    "instancefile": [
+      "instances",
+      "213e7b57ec410484232cc8e5d58b539fcf52b718",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/J1J2/square_100_O_0.6.json"
+    ],
+    "instancefile_digest": "9ecb899988074cb661d3f9fd9800524e9644428dacf0b3a0c242a1dc48809fa5",
+    "sha": "367ef7d342b0a6f4625985e85c8571be51d32df36b31326224ce2e50c220c2df",
+    "group": 6
+  },
+  {
+    "pr": "289",
+    "instance": "J1J2/square_100_O_0.7",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-cylinder-dmrg/J1J2-square_100_O_0.7-sized.h5",
+    "instancefile": [
+      "instances",
+      "073e42f6dcff49623f2374dfc80946b59f85b2bf",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/J1J2/square_100_O_0.7.json"
+    ],
+    "instancefile_digest": "9175c64af003c2c1b59822f478ea82ae6a4cd7e371ebed49964e79a24cbfd723",
+    "sha": "b0effac29b7b6dc3c1537d38bd06587637082ff249e49bb13e110eff381a0664",
+    "group": 7
+  },
+  {
+    "pr": "290",
+    "instance": "J1J2/square_100_O_0.8",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-cylinder-dmrg/J1J2-square_100_O_0.8-sized.h5",
+    "instancefile": [
+      "instances",
+      "3b6dbc5417f3a5fea4af5e4bfd3e9a4f3b23147c",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/J1J2/square_100_O_0.8.json"
+    ],
+    "instancefile_digest": "d2c72cca4fa7d8215d27b4d536b03d72921630d0b4199d1cc4f26c6afc7b0e04",
+    "sha": "3f2c420869210f23c1d1cb53f50b449f2d7f33a813d758587c3d62c53bd422f8",
+    "group": 0
+  },
+  {
+    "pr": "291",
+    "instance": "J1J2/square_144_O_0.6",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-j1j2-su2-dmrg/J1J2-square_144_O_0.6-D650.h5",
+    "instancefile": [
+      "instances",
+      "53bb5377abfb0f2e3ff23095115b3848e3980b24",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/J1J2/square_144_O_0.6.json"
+    ],
+    "instancefile_digest": "8e285461326b6ac25b0d9887597e078362595a00fc999a82d911445c1b900c7a",
+    "sha": "800ef42469bb97be4c77f02e0cd197f020bfd7df3b5eb007972e037ae452ebc5",
+    "group": 1
+  },
+  {
+    "pr": "292",
+    "instance": "J1J2/square_144_O_0.7",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-j1j2-su2-dmrg/J1J2-square_144_O_0.7-D650.h5",
+    "instancefile": [
+      "instances",
+      "648797f09371c651feb5fd62da58b867d8c8382d",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/J1J2/square_144_O_0.7.json"
+    ],
+    "instancefile_digest": "9ecab2b29d8edf373acb1098c38c95712f9169207780838d8dfac707b03329e3",
+    "sha": "37d95a56f8f4083fecb6d62272154215e48852a1dd9f299fe969cb9bdde2e339",
+    "group": 2
+  },
+  {
+    "pr": "293",
+    "instance": "J1J2/square_144_O_0.8",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-j1j2-su2-dmrg/J1J2-square_144_O_0.8-D650.h5",
+    "instancefile": [
+      "instances",
+      "01d3002d739a42e7288938f5b57ae66383f5d443",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/J1J2/square_144_O_0.8.json"
+    ],
+    "instancefile_digest": "c1df15973af886eb7bc7a2ee314d78bdcdf57da7b9f2f6ab9a68ab80bd45a17b",
+    "sha": "2b5426602fdc705d8aa9e766c1bf907a91445fde205fa4971561e2595baeda00",
+    "group": 3
+  },
+  {
+    "pr": "334",
+    "instance": "tJ/rectangular-6x8_48_O_h6_J0.4",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-lattice-dmrg/tJ-rectangular-6x8_48_O_h6_J0.4-su2-ysnake-D1000.h5",
+    "instancefile": [
+      "instances",
+      "a73d11c8d86cf7678191040996d612aa8b7ee6ea",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/tJ/rectangular-6x8_48_O_h6_J0.4.json"
+    ],
+    "instancefile_digest": "f69504f2cdfa9c8a6cbbf9dcfbd12194a57453486411b23f24415d3c1283f217",
+    "sha": "01a84dc5bcbdaf1aaad50d6c1c10faa133f1cb51ac92409acada6ebf84ec0653",
+    "group": 4
+  },
+  {
+    "pr": "335",
+    "instance": "tJ/rectangular-4x8_32_O_h4_J0.4",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-lattice-dmrg/tJ-rectangular-4x8_32_O_h4_J0.4-su2-ysnake-D1000.h5",
+    "instancefile": [
+      "instances",
+      "ae94aef35cea5ea6073dae0d6f97be22cacf374f",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/tJ/rectangular-4x8_32_O_h4_J0.4.json"
+    ],
+    "instancefile_digest": "0bfd159c7a5869124d2223a32d9ef319bfb9306eb6f56c28302caac1d49b2955",
+    "sha": "1951f49225099749c45b4048350f525ae8d3bad842c061fbb8522f2a610b3cb2",
+    "group": 5
+  },
+  {
+    "pr": "473",
+    "instance": "J1J2/square_64_O_0.2",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-j1j2-su2-dmrg/J1J2-square_64_O_0.2-D1000.h5",
+    "instancefile": [
+      "instances",
+      "1d4b66762ea58be6cd887f6101f89a0af96dc2d7",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/J1J2/square_64_O_0.2.json"
+    ],
+    "instancefile_digest": "403b6fbccb6c3e49b8706a53d76161a5c6ebd3cae48c6a245b2f6de65accb10a",
+    "sha": "fb9816dc744712786f98530e2fb48d07986bdef3b432477643c2aa96b4cce55b",
+    "group": 6
+  },
+  {
+    "pr": "474",
+    "instance": "J1J2/square_100_O_0.2",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-j1j2-su2-dmrg/J1J2-square_100_O_0.2-D800.h5",
+    "instancefile": [
+      "instances",
+      "205c96746122afd3c4d0c9a97ade954c69996761",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/J1J2/square_100_O_0.2.json"
+    ],
+    "instancefile_digest": "278ddfcc075a79fa5c22d395f2394e52ac12220bde543e04283c89493d631a2b",
+    "sha": "11b9c834261fadef950515b2268138ea6a7d45059ca17e98b77ae3937367958d",
+    "group": 7
+  },
+  {
+    "pr": "523",
+    "instance": "J1J2/rectangular-8x16_128_PO_0.5",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-cylinder-dmrg/J1J2-rectangular-8x16_128_PO_0.5-D952.h5",
+    "instancefile": [
+      "instances",
+      "e58970dc550ee720fda54dd8b9d4310d13267df2",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/J1J2/rectangular-8x16_128_PO_0.5.json"
+    ],
+    "instancefile_digest": "4024a77e762ba4db5b9b7305fa8f69358873bb2be8726ad1cddab73a55ef1d9a",
+    "sha": "a2972fb9018e94b556177c3ef117a966b5b9df83e62174009197407691531a31",
+    "group": 0
+  },
+  {
+    "pr": "524",
+    "instance": "J1J2/square_100_O_0.5",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-cylinder-dmrg/J1J2-square_100_O_0.5-sized.h5",
+    "instancefile": [
+      "instances",
+      "56ec1ca11f7ff4de091a68add7b6b6f0ee5bb45c",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/J1J2/square_100_O_0.5.json"
+    ],
+    "instancefile_digest": "3bdd9faa0e828ca28929fe0ed05f506ed129d609f0cd18435ea39e48609abda4",
+    "sha": "493ad9ccbf611e692d8952aab9c3844cf95a17c53fc0f55350023a36b3d6376b",
+    "group": 1
+  },
+  {
+    "pr": "525",
+    "instance": "J1J2/square_100_O_0.4",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-cylinder-dmrg/J1J2-square_100_O_0.4-sized.h5",
+    "instancefile": [
+      "instances",
+      "1b74ccc2e17f46927b98f07b776705463e4d89db",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/J1J2/square_100_O_0.4.json"
+    ],
+    "instancefile_digest": "b20675bd97d2c930a2bca8800544b78bac55dce0d6d17db3be3792405c7b6f6d",
+    "sha": "494f7341142b1f865b68edbcc371d568b64bbb496c702d237701cbe6215b6db2",
+    "group": 2
+  },
+  {
+    "pr": "526",
+    "instance": "J1J2/square_100_O_0.3",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-cylinder-dmrg/J1J2-square_100_O_0.3-sized.h5",
+    "instancefile": [
+      "instances",
+      "05cd13b282dc36b83c70e9e0f67f895f30efc427",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/J1J2/square_100_O_0.3.json"
+    ],
+    "instancefile_digest": "a2b07588290d2e223769f38b4f0fce2886fda85a85822836a5cfe5d0012f9813",
+    "sha": "4189b49f03f5546e3627b0fac2d020f4d6790e2c21b79bf446d55923c241fdfc",
+    "group": 3
+  },
+  {
+    "pr": "587",
+    "instance": "J1J2/square_100_O_0.2",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-cylinder-dmrg/J1J2-square_100_O_0.2-sized.h5",
+    "instancefile": [
+      "instances",
+      "205c96746122afd3c4d0c9a97ade954c69996761",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/J1J2/square_100_O_0.2.json"
+    ],
+    "instancefile_digest": "278ddfcc075a79fa5c22d395f2394e52ac12220bde543e04283c89493d631a2b",
+    "sha": "ba4e29564cfa3b8eb37edc883249ff58c72bdb8d686c4da83b694829f368e4f0",
+    "group": 4
+  },
+  {
+    "pr": "603",
+    "instance": "tJ/square_64_O_h8_J0.4",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-lattice-dmrg/tJ-square_64_O_h8_J0.4-su2-hilbert-D1000.h5",
+    "instancefile": [
+      "instances",
+      "68083b9c382eaa679dbfda36b6e85197f5d3f1a1",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/tJ/square_64_O_h8_J0.4.json"
+    ],
+    "instancefile_digest": "f60785f2c51d4c10ae447b5c830aa8283d23ae6abdd4847236ad1bf67187eddd",
+    "sha": "027bbdf5d0665d149849a7c520d83a2447fbe01bfd516ed1d72e1b142eb6b80a",
+    "group": 5
+  }
+]

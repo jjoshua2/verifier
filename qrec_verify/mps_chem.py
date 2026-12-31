@@ -621,7 +621,12 @@ def score(inst: dict, mps, card: dict, gate, lim: dict, n_samples: int, seed: in
         return None
     gate("size", "pass", f"{c['gb_energy']:.3g} GB, {c['tflop_energy']:.3g} Tflop")
     t0 = time.perf_counter()
-    ints = chem.integrals(inst)
+    try:
+        ints = chem.integrals(inst)
+    except ValueError as exc:
+        gate("integrals", "fail", str(exc))
+        return None
+    card["integral_checks"] = ints["integral_checks"]
     card["integrals_wall_s"] = time.perf_counter() - t0
     o = mps.order
     h, g = ints["h"][np.ix_(o, o)], ints["eri"][np.ix_(o, o, o, o)]

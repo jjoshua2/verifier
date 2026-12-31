@@ -410,8 +410,8 @@ def serve_export(kind_rest: str, params: str | None, init: dict, out) -> None:
     if cont:
         native = jnp.float64
     else:
-        from . import hamiltonians as Hm, score as SC
-        native = SC.default_sampler(Hm.build(inst), inst).dtype
+        from . import score as SC
+        native = SC.sample_dtype(inst)
     model = st.model
     variables = jax.tree_util.tree_map(jnp.asarray, _unfreeze(st.variables))
     d = EX.n_dof(inst)

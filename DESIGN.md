@@ -338,6 +338,10 @@ no other region exists.
   it after 256 sweeps), and a 32-site state failed the R-hat gate with the right energy. Pairs are now chosen as 1 / distance and a
   window of sites can turn by one with all it holds (R-hat 1.05).
 - **Open.** Weight that no chain reaches stays unseen, as for the other fermion models: there is no tempering here.
+- **Matrix product states** (`qrec_verify/mps_bosons.py`, 2026-12-31). Zero above the cutoff of its tensors, a state needs no projector: <psi|H|psi> is
+  exact with a cut H. <psi|H^2|psi> is not, it misses g^2 n^2 (M + 1) of the weight at the cutoff M. One empty level per tensor repairs it.
+  The samples use the compiled operator, so an error in the matrix product operator or in the signs of the electrons shows as disagreement
+  (tested with both).
 
 ## Research fork (2026-12-30): atoms and molecules (`qrec_verify/atoms.py`)
 

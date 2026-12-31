@@ -1,0 +1,39 @@
+name: Frozen MPO replay
+on:
+  push:
+    branches: [audit/dec31-mpo-replay]
+permissions:
+  contents: read
+jobs:
+  pair:
+    name: Frozen batch ${{ matrix.group }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 115
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        group: [0,1,2,3,4,5,6,7]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: python -m pip install -r requirements.txt h5py==3.16.0
+      - run: python -u recheck_mpo.py ${{ matrix.group }}
+        env:
+          OPENBLAS_NUM_THREADS: 2
+          MKL_NUM_THREADS: 2
+          OMP_NUM_THREADS: 2
+          NUMBA_NUM_THREADS: 2
+          JAX_ENABLE_X64: 1
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mpo-${{ matrix.group }}
+          path: records
+          retention-days: 30

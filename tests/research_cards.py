@@ -21,6 +21,11 @@ def card(inst, fields, *, mps=False):
             c.setdefault("sweeps_per_sample", R.SC.SECOND_SWEEPS)
     names = ("format", "size", "real", "sector", "stated energy", "sampling") if mps else ("chains", "acceptance", "modes")
     c["gates"] = [dict(name=name, status="pass") for name in names]
+    if mps and inst["model"] not in R.I.MOLECULE_MODELS and inst["model"] != "Impurity":
+        c["gates"].append(dict(name="gauge", status="pass"))
+        c.update(log_norm=0., n_samples=512, sampling=dict(seed=c["seed"], n_samples=512,
+                 qr_log_norm_squared=0., mean_total=c["energy_total"], stderr_total=0.,
+                 imag_mean=0., imag_stderr=0., imag_max=0., z=0.))
     if not mps:
         if inst["model"] in R.I.HEG_MODELS or R.MOL.is_continuum_hydrogen(inst):
             names = ["kinetic_paths", "kinetic_estimators", "continuity", "gradient", "compression", "antisymmetry"]
