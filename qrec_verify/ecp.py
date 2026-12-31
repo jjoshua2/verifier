@@ -223,11 +223,11 @@ def energy_fn(mol: PseudoMolecule, lp: Callable) -> Callable:
 
 
 def mismatch(a: complex, b: complex) -> float:
-    """|a - b| relative to b, or infinity if anything in it is not a finite number, the two sizes too: max(0, nan) is 0 in Python, and
+    """|a - b| relative to b, or infinity if the size of a, b or a - b is not a finite number: max(0, nan) is 0 in Python, and
     a finite number over a size that overflowed is 0."""
     with np.errstate(over="ignore", invalid="ignore"):
-        size, gap = float(np.abs(np.complex128(b))), float(np.abs(np.complex128(a) - b))
-    return gap / max(1.0, size) if all(map(np.isfinite, (a, b, size, gap))) else math.inf
+        ours, size, gap = (float(np.abs(np.complex128(v))) for v in (a, b, np.complex128(a) - b))
+    return gap / max(1.0, size) if all(map(math.isfinite, (ours, size, gap))) else math.inf
 
 
 def gate(mol: PseudoMolecule, lp: Callable, x: np.ndarray, rtol: float = 1e-8) -> dict:
