@@ -263,6 +263,15 @@ def unreliable_sigma(card):
                 and "sigma unreliable" in str(g.get("detail", "")) for g in gates)))
 
 
+def crowded_evidence(c):
+    """The crowded-start report of a hydrogen solid and its line among the physics gates say the same, and nothing was hidden."""
+    from . import heg_crowding as HC
+    result, gates = c.get("crowded_starts"), c.get("physics_gates")
+    verdict = result.get("verdict") if isinstance(result, dict) else None
+    lines = [g for g in gates if isinstance(g, dict) and g.get("name") == "crowded_starts"] if isinstance(gates, list) else []
+    return (verdict in (HC.CLEAR, HC.BORDERLINE, HC.NOT_RUN) and "detail" in result and len(lines) == 1 and lines[0] == HC.gate(result))
+
+
 def gate_evidence(inst, c):
     """A truncated card cannot establish a full run just by keeping its verdict."""
     mps = c.get("kind") == "mps"
@@ -566,6 +575,8 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
                 and len(reports) == 1 and reports[0].get("verdict") == verdict
                 and reports[0].get("status") == status and reports[0].get("pass") is True,
                 "missing or inconsistent crowded-start evidence")
+    if inst["model"] in I.SOLID_MODELS:
+        require(crowded_evidence(c), "missing or inconsistent crowded-start evidence")
     problem = speedup_problem(inst, c)
     require(problem is None, problem)
     groups = c.get("kernel_checks")

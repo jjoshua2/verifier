@@ -354,8 +354,10 @@ it is. The energy is the total of the cell in hartree with the proton repulsion,
 - **Coulomb energy.** Ewald sums of electrons and protons over all images with a conducting boundary, the electron gas's convention.
   Every score repeats it on 16 samples with plain sums over all charges and another splitting.
 - **Samplers, warm-up and samples** are the electron gas's: 128 chains and 65,536 samples, all-electron moves first, one-electron moves second.
-- **Hidden weight.** Crowded starts as for the electron gas, and single electrons are pulled towards up to eight protons, down to 1e-8 bohr.
-- **Floor.** An energy more than three error bars below a proven lower bound fails. The bound is 2 to 3 hartree per atom, far from tight.
+- **Hidden weight.** Crowded starts as for the electron gas, and single electrons are pulled towards every proton, down to 1e-8 bohr. In a cell with
+  more than eight protons each proton gets its share of the samples.
+- **Floor.** An energy more than three error bars below a lower bound fails. The bound is a proof up to one
+  number from a differential equation solver. It is 2 to 3 hartree per atom, far from tight.
 - **Known state** (`neel-check`): a determinant of plane waves mixed by the protons, whose energy has a closed form on the
   instance itself.
 
