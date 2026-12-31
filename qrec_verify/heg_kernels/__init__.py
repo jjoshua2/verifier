@@ -274,7 +274,7 @@ class Check:
 
     def __init__(self, kernel, logpsi, parts):
         self.kernel, self.lp, self.parts = kernel, logpsi, parts
-        self.worst, self.rows, self.spared, self.problem = {}, {}, {}, None
+        self.worst, self.share, self.rows, self.spared, self.problem = {}, {}, {}, {}, None
 
     def _note(self, name, error, limit, loose=None):
         error, limit = np.abs(np.asarray(error)), np.broadcast_to(limit, np.shape(error))
@@ -284,10 +284,13 @@ class Check:
             relaxed = np.maximum(limit, loose)
             if np.isfinite(relaxed).all() and (error <= relaxed).all():
                 self.spared[name] = self.spared.get(name, 0) + int(bad.sum())
-                bad = error > relaxed
+                limit, bad = np.where(bad, relaxed, limit), error > relaxed
         i = int(np.argmax(np.where(np.isfinite(error), error, np.inf)))
         self.rows[name] = self.rows.get(name, 0) + len(error)
         self.worst[name] = max(self.worst.get(name, 0.0), float(error[i]) if np.isfinite(error[i]) else float("inf"))
+        with np.errstate(all="ignore"):                             # of its limit: at most 1 where the row passed
+            part = np.where(finite, error / limit, np.inf)
+        self.share[name] = max(self.share.get(name, 0.0), float(part.max()))
         if bad.any() and self.problem is None:
             i = int(np.flatnonzero(bad)[0])
             self.problem = f"{name} differs from the packaged state by {error[i]:.3e} (limit {limit[i]:.1e})"
@@ -316,6 +319,7 @@ class Check:
             return self.energies(np.asarray(x[:SPARE]), chunk, rtol)
         for k, v in few.worst.items():
             self.worst[k] = max(self.worst.get(k, 0.0), v)
+            self.share[k] = max(self.share.get(k, 0.0), few.share[k])
             self.rows[k] = self.rows.get(k, 0) + few.rows[k]
         self.problem = self.problem or few.problem
         return few.problem is None
@@ -336,5 +340,5 @@ class Check:
         return self._note("recorded_potential", np.asarray(recorded) - r, TOL["atol"] + TOL["rtol"] * np.abs(r))
 
     def report(self):
-        return dict(worst=self.worst, rows=self.rows, spared=self.spared, tolerances=TOL, loose=LOOSE, start_rtol=START_RTOL,
+        return dict(worst=self.worst, share_of_limit=self.share, rows=self.rows, spared=self.spared, tolerances=TOL, loose=LOOSE, start_rtol=START_RTOL,
                     problem=self.problem, **{"pass": self.problem is None})

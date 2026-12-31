@@ -10,7 +10,8 @@ import jax.numpy as jnp  # noqa: E402
 
 import run_pair  # noqa: E402
 from op_verify import combine  # noqa: E402
-from qrec_verify import continuum as CT, heg_crowding as HC, heg_spins as HS, research as R  # noqa: E402
+from qrec_verify import continuum as CT, heg_spins as HS, research as R  # noqa: E402
+from research_cards import evidence  # noqa: E402
 from test_heg_kernels import accelerated_cards, instance  # noqa: E402
 
 QUIET = dict(log=lambda s: None)
@@ -172,16 +173,20 @@ def test_one_spin_has_nothing_to_settle():
 def test_pair_audit(verdict):
     inst, cards = accelerated_cards()
     for c in cards:
-        c["research"].update(heg_crowding=True, heg_spin_order=True)
-        c["heg_crowding"] = dict(verdict=HC.CLEAR, detail="test")
-        c["heg_spin_order"] = dict(verdict=verdict, detail="test")
-        c["physics_gates"] += [HC.gate(c["heg_crowding"]), HS.gate(c["heg_spin_order"])]
+        evidence(c, "heg_spin_order", verdict)
     a, b = cards
     assert combine(inst, a, b)["accelerated_pair"], combine(inst, a, b)["problems"]
     for wrong in (HS.UNSETTLED, HS.ONE_SPIN, HS.NOT_RUN, None):
         assert R.audit_card(inst, dict(b, heg_spin_order=dict(verdict=wrong)), "B", kernels=True)
     assert R.audit_card(inst, {k: v for k, v in b.items() if k != "heg_spin_order"}, "B", kernels=True)
     assert R.audit_card(inst, dict(b, physics_gates=b["physics_gates"][:-1]), "B", kernels=True)
+    # Without the check, its gate and its place in the plan the card is no older one but an incomplete one
+    for name, gate in (("heg_spin_order", "spin_order"), ("heg_crowding", "crowded_starts")):
+        bare = dict({k: v for k, v in b.items() if k != name}, research={k: v for k, v in b["research"].items() if k != name},
+                    physics_gates=[g for g in b["physics_gates"] if g["name"] != gate])
+        assert any("evidence" in p for p in R.audit_card(inst, bare, "B", kernels=True)) and not combine(inst, a, bare)["accelerated_pair"]
+        standard = {k: v for k, v in bare.items() if k not in ("heg_kernel", "speedups")}
+        assert any("evidence" in p for p in R.audit_card(inst, standard, "B"))
 
 
 def test_the_same_change_in_every_chain_is_no_silence():

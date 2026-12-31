@@ -532,16 +532,24 @@ def kernel_problem(inst, c):
     if (inst["model"] not in I.HEG_MODELS or (c.get("research") or {}).get("speedups") != "auto"
             or not isinstance(check, dict) or not all(isinstance(k.get(x), str) and k[x] for x in ("name", "form", "sources_sha256"))):
         return "missing or malformed kernel record"
-    rows, worst = check.get("rows"), check.get("worst")
-    from .heg_kernels import COMPARED
+    rows, worst, share, spared = (check.get(k) for k in ("rows", "worst", "share_of_limit", "spared"))
+    from .heg_kernels import COMPARED, LOOSE, SPARE, START_RTOL, TOL
     from .molecule import KINETIC_PATHS_SAMPLES
     names, n = set(COMPARED), c.get("n_samples")
     if (check.get("pass") is not True or not isinstance(rows, dict) or not isinstance(worst, dict)
             or set(rows) != names or set(worst) != names or not all(type(n) is int and n > 0 for n in rows.values())
             or not all(finite_number(w) and w >= 0 for w in worst.values())
-            or type(n) is not int or rows["scored_log_abs"] != n
+            or check.get("problem") is not None or type(n) is not int or rows["scored_log_abs"] != n
             or not rows["recorded_t_lap"] == rows["recorded_potential"] == min(n, KINETIC_PATHS_SAMPLES)):
         return "missing, incomplete or failed comparison with the packaged state"
+    # The numbers have to say the same as the verdict, with the limits of this version
+    if (check.get("tolerances") != TOL or check.get("loose") != LOOSE or check.get("start_rtol") != START_RTOL
+            or not isinstance(share, dict) or set(share) != names or not isinstance(spared, dict) or not set(spared) <= names
+            or not all(finite_number(s) and 0 <= s <= 1 for s in share.values())
+            or not all(type(m) is int and 0 < m <= rows[k] // SPARE for k, m in spared.items())
+            or max(worst["log_abs"], worst["phase"]) > TOL["logpsi"]
+            or worst["scored_log_abs"] > (LOOSE if "scored_log_abs" in spared else TOL["logpsi"])):
+        return "comparison with the packaged state outside its limits"
     gates = c.get("physics_gates")
     if not isinstance(gates, list) or not any(isinstance(g, dict) and g.get("name") == "heg_kernel" and g.get("pass") is True
                                               for g in gates):
@@ -579,26 +587,27 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
                 and isinstance(meta.get("orbitals_sha256"), str) and len(meta["orbitals_sha256"]) == 64
                 and frame.get("sha256") == meta["orbitals_sha256"]
                 and type(frame.get("n")) is int and 0 < frame["n"] <= MAX_ORBITALS, "missing or inconsistent orbital file")
-    if "heg_crowding" in meta:
+    gas = inst["model"] in I.HEG_MODELS and c.get("kind") != "mps"
+    if gas or "heg_crowding" in meta:
         from . import heg_crowding as HC
         result = c.get("heg_crowding")
         gates = c.get("physics_gates")
         reports = [g for g in gates if isinstance(g, dict) and g.get("name") == "crowded_starts"] if isinstance(gates, list) else []
         verdict = result.get("verdict") if isinstance(result, dict) else None
         status = "pass" if verdict == HC.CLEAR else "warn"
-        require(inst["model"] in I.HEG_MODELS and type(meta["heg_crowding"]) is bool
+        require(gas and type(meta.get("heg_crowding")) is bool
                 and verdict in (HC.CLEAR, HC.BORDERLINE, HC.NOT_RUN)
                 and (meta["heg_crowding"] or verdict == HC.NOT_RUN)
                 and len(reports) == 1 and reports[0].get("verdict") == verdict
                 and reports[0].get("status") == status and reports[0].get("pass") is True,
                 "missing or inconsistent crowded-start evidence")
-    if "heg_spin_order" in meta:
+    if gas or "heg_spin_order" in meta:
         from . import heg_spins as HS
         result, gates = c.get("heg_spin_order"), c.get("physics_gates")
         reports = [g for g in gates if isinstance(g, dict) and g.get("name") == "spin_order"] if isinstance(gates, list) else []
         verdict = result.get("verdict") if isinstance(result, dict) else None
         polarized = 0 in (inst["params"].get("N_up"), inst["params"].get("N_dn"))
-        require(inst["model"] in I.HEG_MODELS and meta["heg_spin_order"] is True
+        require(gas and meta.get("heg_spin_order") is True
                 and verdict in ((HS.ONE_SPIN,) if polarized else (HS.SETTLED, HS.BORDERLINE, HS.UNDECIDED))
                 and len(reports) == 1 and reports[0].get("verdict") == verdict and reports[0].get("pass") is True
                 and reports[0].get("status") == ("pass" if verdict in (HS.SETTLED, HS.ONE_SPIN) else "warn"),

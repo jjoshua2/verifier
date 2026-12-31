@@ -2,6 +2,14 @@
 from qrec_verify import research as R
 
 
+def evidence(c, name, verdict):
+    """Another verdict of heg_crowding or heg_spin_order, with its gate"""
+    from qrec_verify import heg_crowding as HC, heg_spins as HS
+    c[name] = dict(verdict=verdict, detail="test")
+    gate = (HC if name == "heg_crowding" else HS).gate(c[name])
+    c["physics_gates"] = [g for g in c["physics_gates"] if g["name"] != gate["name"]] + [gate]
+
+
 def card(inst, fields, *, mps=False):
     meta = dict(instance_sha256=R.fingerprint(inst), verifier_sha256=R.source_digest(),
                 state_file_sha256="test-code", checkpoint_sha256="h", dependencies={"test": "1"})
@@ -26,6 +34,12 @@ def card(inst, fields, *, mps=False):
             names = ["kinetic_paths", "kinetic_estimators", "continuity", "gradient", "compression", "antisymmetry"]
             names += ["madelung", "twist", "repeat"] if inst["model"] in R.I.HEG_MODELS else ["coulomb", "decay"]
             c["physics_gates"] = [{"name": name, "pass": True} for name in names]
+            if inst["model"] in R.I.HEG_MODELS:
+                from qrec_verify import heg_crowding as HC, heg_spins as HS
+                one = 0 in (inst["params"].get("N_up"), inst["params"].get("N_dn"))
+                evidence(c, "heg_crowding", HC.CLEAR)
+                evidence(c, "heg_spin_order", HS.ONE_SPIN if one else HS.SETTLED)
+                meta.update(heg_crowding=True, heg_spin_order=True)
             c.update(moves="one" if c["variant"] == "second" else "all", step_bohr=100.)
         else:
             block = (R.SC.SPIN if R.SC.is_spin(inst) else R.SC.FERMION)["block"]

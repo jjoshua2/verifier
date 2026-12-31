@@ -169,7 +169,8 @@ zeros the two calculations can lose digits. If one of the two start or eight fir
 energies fails its limits, a hundred rows decide instead. Comparisons of a hundred rows or
 more, the closing one among them, allow one finite
 outlier per complete hundred rows up to 1e-3 × max(1, |reference|) hartree, counted
-in `spared`. All independent `kinetic_paths` limits still apply.
+in `spared`. `share_of_limit` holds the largest difference over its limit, at most 1. The audit of a pair checks these
+numbers and the limits, not only the verdict. All independent `kinetic_paths` limits still apply.
 
 **The evidence is separate.** Cards say `evidence: accelerated` and hold the kernel's
 name, form, source hash, origin and verifier commit, and the comparison (`heg_kernel`).

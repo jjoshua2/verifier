@@ -62,14 +62,7 @@ def test_pair_records_and_forwards_workers(tmp_path, monkeypatch):
                             seed=234, qualified=True, state_hash="x", heg_workers=3))
         c["research"] = json.loads((dest/"plan.json").read_text())["provenance"]
         c["speedups"] = {"heg_kernel": {"used": False, "why_not": "no kernel"}, "heg_workers": 3}
-        from qrec_verify import heg_crowding as HC
-        assert c["research"]["heg_crowding"] is True
-        c["heg_crowding"] = dict(verdict=HC.CLEAR, detail="test")
-        c["physics_gates"].append(HC.gate(c["heg_crowding"]))
-        from qrec_verify import heg_spins as HS
-        polarized = 0 in (inst["params"]["N_up"], inst["params"]["N_dn"])
-        c["heg_spin_order"] = dict(verdict=HS.ONE_SPIN if polarized else HS.SETTLED, detail="test")
-        c["physics_gates"].append(HS.gate(c["heg_spin_order"]))
+        assert c["research"]["heg_crowding"] is c["research"]["heg_spin_order"] is True
         assert c["research"]["heg_workers"]==3
         (dest/"first.json").write_text(json.dumps(c))
         return 0
