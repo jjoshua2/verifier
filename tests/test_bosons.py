@@ -73,6 +73,7 @@ def test_exact_states_and_others(monkeypatch, tmp_path, spec, total, second):
     rows, H, e0, v = ED.ground(inst, total)
     card = score(inst, table(monkeypatch, tmp_path, rows, v, inst), second, 8192)
     assert abs(card["energy_total"] - e0) < 1e-7 and card["qualified"]          # zero variance
+    assert card["max_occupation"] == B.MAX_OCC
     noise = np.random.default_rng(5).normal(size=len(v))
     phi = v * np.exp(0.3 * noise - 0.03 * rows.sum(axis=1) * rows[:, -1])          # some other state, its energy by summation
     e = float(phi @ (H @ phi) / (phi @ phi))
