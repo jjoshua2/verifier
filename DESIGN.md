@@ -285,6 +285,13 @@ with "<samples> <budget> <seconds>". open-problems maintainer/remeasure.sh reads
 sample in 2 h, or whose rate projects more than 48 h for the budget (Open Problems #109: 24 h of XLA compilation, no
 sample). The measurement does not depend on it.
 
+## v1.14.4 (2026-12-28): float tolerance below the exact energy
+
+The check "below the exact energy" allows, besides 3 combined error bars, a relative 1e-9 (EXACT_RTOL, the same as
+open-problems maintainer/publish.mjs DETERMINISTIC_RTOL). A deterministic entry (exact diagonalization, an exact
+contraction) equal to the exact energy has no error bar, and float rounding put TFIsing/chain_8_P_2 1e-15 below it
+(Open Problems #67), which v1.14.3 flagged as a bug. Nothing else changes.
+
 ## v1.15: two-dimensional quantum dots
 
 QMBL's track 5 (`QDot2D`, RULES.md 16) in `quantum_dot.py`: H = sum_i (-lap_i / 2 + omega^2 r_i^2 / 2) + sum_{i<j}
