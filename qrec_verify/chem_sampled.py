@@ -356,16 +356,24 @@ def expected(inst: dict, c: dict, meta: dict) -> bool:
 
 
 def evidence_problem(inst: dict, c: dict, meta: dict) -> str | None:
-    """What is wrong with the record of the draws on a card, for the audit of a pair. The noise of the draws is part of its variance."""
+    """What is wrong with the record of the draws on a card, for the audit of a pair. The noise of the draws is part of its variance.
+    The route (framework, kernel, own orbitals) and what the score wrote about its local energies have to tell the same story."""
     from . import chem, score as SC
-    drawn = c.get("sampled_doubles")
+    drawn, checks, text = c.get("sampled_doubles"), c.get("kernel_checks"), c.get("local_energy")
     if not expected(inst, c, meta):
-        return None if "sampled_doubles" not in c else "draws of excitations on a score that makes none"
+        if ("sampled_doubles" in c or text == LocalEnergy.description
+                or any(isinstance(g, dict) and g.get("estimator") == CHECKED for g in (checks if isinstance(checks, list) else []))):
+            return "draws of excitations on a score that makes none"
+        above = chem.is_chem(inst) and c.get("kind") != "mps" and chem.n_orbitals(inst) > chem.MAX_ORBITALS
+        if above and "orbitals" not in c and text != (SC.DET_KERNEL if c.get("variant") == "second" else SC.SUBMITTED):
+            return "local energies that do not fit a determinant or a submitted kernel"
+        return None
+    if text != LocalEnergy.description:
+        return "local energies that are not the drawn ones"
     p = chem.params(inst)
     want = report(c.get("variant") == "second", p["n_up"] + p["n_dn"], chem.n_orbitals(inst))
     if not isinstance(drawn, dict) or any(type(drawn.get(k)) is not type(v) or drawn[k] != v for k, v in want.items()):
         return "missing or nonstandard draws of excitations"
-    checks = c.get("kernel_checks")
     for g in checks if isinstance(checks, list) and checks else [None]:
         rel = g.get("max_rel") if isinstance(g, dict) else None
         if (not isinstance(g, dict) or g.get("estimator") != CHECKED or type(g.get("n")) is not int or g["n"] != CHECKS or g.get("pass") is not True
