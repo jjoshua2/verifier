@@ -298,32 +298,6 @@ registry of checkers kept in this repository, exact arithmetic, one JSON result.
 proves cluster bounds for the Heisenberg-type models and Hubbard on the verifier's own bond lists. It has its own version
 string; the scorer's version, `score`, `mps-score`, `combine` and their outputs are unchanged.
 
-## Research fork (2026-12-29): crowded starts at the end of every electron-gas score
-
-A term that grows with the square of the local density, such as a three-electron factor without a limit, can give a tight
-cluster a larger |psi|^2 than any ordinary configuration. The chains start from uniform positions and rarely meet it, and
-the compression maps shrink too many electrons at once. The first state of Open Problems #158 (HEG2D square_114, rs 50)
-hid most of its weight that way.
-
-`qrec_verify/heg_crowding.py` runs after the measurement, on both samplers. 128 recorded samples each get one cluster of
-4 to N electrons, squeezed to 0.6, 0.4, 0.25 or 0.12 of its size. Each becomes a Metropolis chain in |psi|^2 with a step
-of its own. The number of moves is 5 % of the measurement's, at least 1,000 and at most 50 per electron (4,000 for small
-cells). "Ordinary" is the median of the recorded log|psi| and 8 robust standard deviations around it.
-
-| Verdict | Rule | Effect |
-|---|---|---|
-| clear | clusters dissolve, or stay at a log\|psi\| below the ordinary range | gate `crowded_starts` passes |
-| borderline | a chain stays crowded at an ordinary log\|psi\| after four times the moves | warning |
-| hidden weight | a chain is above the ordinary range in the second half of its moves | gate fails, the score is not qualified, the pair fails |
-| not run | skipped with `--no-heg-crowding`, fewer than three electrons, or an error in the check itself | warning |
-
-Why an ordinary log|psi| is only a warning: k electrons in a cluster squeezed to a fraction f have about
-dim (k - 1) ln(1/f) less room, so at equal density the region holds next to no weight.
-
-The check draws its own random numbers after the last sample. Energy, error bar and the other gates are the same bit for bit
-with and without it. It compares densities. It does not integrate the weight of a region, and "clear" does not prove that
-no other region exists.
-
 ## Research fork (2026-12-31): the spin order at the end of every electron-gas score with both spins
 
 The moves carry electrons, so which spins are neighbours changes only by electrons walking past each other. In a dilute gas
@@ -359,6 +333,32 @@ and the other gates are the same bit for bit.
 
 Tests (`tests/test_heg_spins.py`): chains started from a wrong spin order fail, chains started right pass, a model with
 frozen spins is not decided, a kernel that drifts is caught and the state takes over. RETRO_PLACEHOLDER
+
+## Research fork (2026-12-29): crowded starts at the end of every electron-gas score
+
+A term that grows with the square of the local density, such as a three-electron factor without a limit, can give a tight
+cluster a larger |psi|^2 than any ordinary configuration. The chains start from uniform positions and rarely meet it, and
+the compression maps shrink too many electrons at once. The first state of Open Problems #158 (HEG2D square_114, rs 50)
+hid most of its weight that way.
+
+`qrec_verify/heg_crowding.py` runs after the measurement, on both samplers. 128 recorded samples each get one cluster of
+4 to N electrons, squeezed to 0.6, 0.4, 0.25 or 0.12 of its size. Each becomes a Metropolis chain in |psi|^2 with a step
+of its own. The number of moves is 5 % of the measurement's, at least 1,000 and at most 50 per electron (4,000 for small
+cells). "Ordinary" is the median of the recorded log|psi| and 8 robust standard deviations around it.
+
+| Verdict | Rule | Effect |
+|---|---|---|
+| clear | clusters dissolve, or stay at a log\|psi\| below the ordinary range | gate `crowded_starts` passes |
+| borderline | a chain stays crowded at an ordinary log\|psi\| after four times the moves | warning |
+| hidden weight | a chain is above the ordinary range in the second half of its moves | gate fails, the score is not qualified, the pair fails |
+| not run | skipped with `--no-heg-crowding`, fewer than three electrons, or an error in the check itself | warning |
+
+Why an ordinary log|psi| is only a warning: k electrons in a cluster squeezed to a fraction f have about
+dim (k - 1) ln(1/f) less room, so at equal density the region holds next to no weight.
+
+The check draws its own random numbers after the last sample. Energy, error bar and the other gates are the same bit for bit
+with and without it. It compares densities. It does not integrate the weight of a region, and "clear" does not prove that
+no other region exists.
 
 ## Open: ways not closed yet
 
