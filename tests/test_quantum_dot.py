@@ -66,7 +66,9 @@ def test_units_and_dimensions():
 
 @pytest.mark.parametrize("change", [{"boundary": "P"}, {"lattice": "gaussian"}, {"n_sites": 5},
                                     {"params": {"omega": 1, "N_up": 3, "N_dn": 3, "B": 0.5}},
-                                    {"params": {"omega": 0, "N_up": 3, "N_dn": 3}}])
+                                    {"params": {"omega": 0, "N_up": 3, "N_dn": 3}}, {"n_sites": 6.5},
+                                    {"params": {"omega": 1, "N_up": 3.5, "N_dn": 2.5}},
+                                    {"params": {"omega": 1, "N_up": "3", "N_dn": 3}}])
 def test_other_hamiltonians_are_refused(change):
     with pytest.raises(ValueError):
         QD.dot_of(dict(I.load("QDot2D/harmonic_6_O_3_3_w1"), **change))
@@ -93,8 +95,33 @@ def test_two_electron_energy_is_converged(omega, m):
     assert a > omega * (2 + m)                                    # above the non-interacting level
 
 
+def _angle(omega, m, energy):
+    """The Pruefer angle, far out, of the regular solution f of the relative motion: f = R sin, r f' = R cos, in log r."""
+    from scipy.integrate import solve_ivp
+    e, a = energy - omega, m * m
+    end = (2 / omega ** 2) ** (1 / 3) + 12 * omega ** -0.5
+
+    def slope(t, y):
+        r = np.exp(t)
+        return np.cos(y) ** 2 - (a + r * r * (omega ** 2 * r * r / 4 - e) + r) * np.sin(y) ** 2
+    r0 = 1e-6 * min(1.0, omega ** -0.5)
+    s = r0 / (2 * m + 1)                                         # f ~ r^m (1 + r / (2 m + 1))
+    y0 = np.arctan2(1.0, m + s)
+    return solve_ivp(slope, (np.log(r0), np.log(end)), [y0], method="DOP853", rtol=1e-13, atol=1e-13).y[0, -1]
+
+
+@pytest.mark.parametrize("omega", [1e-5, 1e-3, 0.01, 0.28, 1.0, 100.0])
+@pytest.mark.parametrize("m", [0, 1])
+def test_two_electron_energy_is_bracketed_by_node_counts(omega, m):
+    """Sturm: the regular solution has no node at an energy below the ground state's and one above it. An independent
+    check from below, which the diagonalisation (an upper bound) cannot give."""
+    e = QD.two_electron_energy(omega, m)
+    assert _angle(omega, m, e * (1 - QD.FLOOR_RTOL)) < np.pi / 2
+    assert _angle(omega, m, e * (1 + QD.FLOOR_RTOL)) > np.pi
+
+
 def test_floor_lies_below_variational_rows():
-    """The proven lower bound holds for every variational row of the instances bundled here; two electrons: exact."""
+    """The lower bound holds for every variational row of the instances bundled here; two electrons: exact."""
     for iid in ("QDot2D/harmonic_6_O_3_3_w1", "QDot2D/harmonic_90_O_45_45_w0.1"):
         inst = I.load(iid)
         low = QD.floor(QD.dot_of(inst))["energy"]

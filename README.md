@@ -118,7 +118,7 @@ in effective bohr with the centre of the trap at the origin, the N_up spin-up el
 divisor for this model is 1 (RULES.md 16.2, `scripts/units.mjs`).
 
 The gates are hydrogen's, in units of the trap's length omega^-1/2 and energy omega, plus `floor`: an energy below a
-proven lower bound fails (the exact energy for two electrons). Give psi the electron-electron cusp (1 + r12 for
+lower bound fails (the exact energy for two electrons). Give psi the electron-electron cusp (1 + r12 for
 opposite spins): without it the variance of the local energy diverges in two dimensions and the `tails` gate warns.
 `tests/data/quantum_dot_slater_jastrow.py` is a complete two-parameter state.
 

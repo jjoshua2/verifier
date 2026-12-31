@@ -18,8 +18,9 @@ hartree: omega runs from 0.01 to 100 over QMBL's instances, so no fixed length f
   - kinetic_estimators: only the side that hides kinetic energy fails (molecule.kinetic_estimators_gate, one_sided);
   - decay: log|psi| falls as one electron moves 5, 10, 20 l beyond the outermost electron of the gate samples;
   - compression also stretches the dot (factors above 1), since a trap leaves weight at large radius to hide in;
-  - floor: the energy may not lie below a proven lower bound (`floor`): for two electrons the exact energy, for more
-    the larger of the non-interacting energy and the sum over pairs of exact two-electron energies.
+  - floor: the energy may not lie below a lower bound (`floor`): for two electrons the exact energy, for more the larger
+    of the non-interacting energy and the sum over pairs of two-electron energies. The inequalities are proven; the
+    two-electron energies in them are numerical, so FLOOR_RTOL is taken off.
 
 A state without the electron-electron cusp (psi ~ 1 + r12 for opposite spins) has a local energy ~ 1 / r12, whose
 variance diverges logarithmically in two dimensions: the `tails` gate warns (tail index 2). It does not fail.
@@ -41,6 +42,7 @@ import numpy as np
 from . import molecule as MOL
 
 QDOT = dict(n_chains=None, n_burn=4000, thin=50, block=16, target_acc=0.5)   # minima; see evaluate
+FLOOR_RTOL = 1e-8                                               # numerical error allowed to two_electron_energy
 BUDGET = {30: 2 ** 20, None: 2 ** 18}                           # samples up to 30 electrons, and above
 DECAY = (5.0, 10.0, 20.0)                                       # units of l beyond the outermost electron
 STRETCH = (0.98, 0.9, 0.7, 0.5, 1 / 0.98, 1 / 0.9, 1 / 0.7, 2.0)     # the compression gate's maps of all electrons
@@ -74,8 +76,11 @@ def dot_of(inst: dict) -> Dot:
     extra = sorted(set(p) - {"omega", "N_up", "N_dn"})
     if extra:
         raise ValueError(f"{iid}: parameters {extra} are not part of the Hamiltonian this verifier builds")
-    omega, n_up, n_dn = float(p["omega"]), int(p["N_up"]), int(p["N_dn"])
-    if not (math.isfinite(omega) and omega > 0) or min(n_up, n_dn) < 0 or n_up + n_dn != int(inst["n_sites"]):
+    omega, n_up, n_dn = float(p["omega"]), p["N_up"], p["N_dn"]
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v) for v in (n_up, n_dn)):
+        raise ValueError(f"{iid}: N_up {n_up!r} and N_dn {n_dn!r} must be whole numbers")
+    n_up, n_dn = int(n_up), int(n_dn)
+    if not (math.isfinite(omega) and omega > 0) or min(n_up, n_dn) < 0 or n_up + n_dn != inst["n_sites"]:
         raise ValueError(f"{iid}: omega {omega}, N_up {n_up}, N_dn {n_dn}, n_sites {inst['n_sites']} do not fit")
     return Dot(omega, n_up, n_dn)
 
@@ -175,12 +180,14 @@ def start_positions(rng: np.random.Generator, dot: Dot, n_conf: int, width: floa
 
 @lru_cache(maxsize=None)
 def two_electron_energy(omega: float, m: int = 0, size: int = 80) -> float:
-    """The exact energy of two electrons at relative angular momentum m (0: opposite spins, 1: equal spins).
+    """The energy of two electrons at relative angular momentum m (0: opposite spins, 1: equal spins), numerically exact.
 
     The centre of mass has energy omega; the relative motion is h = -lap + omega^2 r^2 / 4 + 1 / r. It is diagonalised
     in the functions r^m L_k^(2m+1)(b r) exp(-b r / 2), which contain the cusp, at the best of a few scales b. The
     integrands, 1 / r and m^2 / r^2 included, are polynomials times t^p e^-t with p = max(2 m - 1, 0), t = b r, so the
-    Gauss-Laguerre rule of that weight is exact."""
+    Gauss-Laguerre rule of that weight is exact. A diagonalisation in a finite basis converges from above, so this is
+    an upper bound: its error is below 1e-9 relative (80 against 110 functions), and tests/test_quantum_dot.py brackets
+    it from both sides by counting the nodes of the radial solution. `floor` takes FLOOR_RTOL off."""
     from scipy.linalg import eigh
     from scipy.special import eval_genlaguerre, gammaln, roots_genlaguerre
     a, k = 2 * m + 1, np.arange(size)
@@ -201,7 +208,9 @@ def two_electron_energy(omega: float, m: int = 0, size: int = 80) -> float:
 
 
 def floor(dot: Dot) -> dict:
-    """A lower bound on the energy of every state with N_up and N_dn electrons, exact for two.
+    """A lower bound on the energy of every state with N_up and N_dn electrons, for two the exact energy (less
+    FLOOR_RTOL). The inequalities below are proven; the two-electron energies are floating-point results, not certified
+    ones, so this guards against errors and is no certificate.
 
     H is the sum over pairs of [h_i + h_j + (N - 1) / r_ij] / (N - 1), and an antisymmetric state's mean of each term is
     at least that two-electron problem's lowest energy at the pair's symmetry, L^2 E_2(omega / L^2) with L = N - 1
@@ -212,10 +221,12 @@ def floor(dot: Dot) -> dict:
     L = n - 1
     same = math.comb(dot.n_up, 2) + math.comb(dot.n_dn, 2)
     pairs = L * sum(c * two_electron_energy(dot.omega / L ** 2, m) for c, m in ((dot.n_up * dot.n_dn, 0), (same, 1)) if c)
+    pairs *= 1 - FLOOR_RTOL
     if n == 2:
-        return {"energy": pairs, "how": "two electrons: the exact energy (radial equation)"}
-    return {"energy": max(free, pairs), "how": "proven lower bound: " + (
-        "exact two-electron energies summed over the pairs" if pairs > free else "the non-interacting energy")}
+        return {"energy": pairs, "how": f"two electrons: the exact energy (radial equation, less {FLOOR_RTOL:g} relative)"}
+    return {"energy": max(free, pairs), "how": "lower bound: " + (
+        f"two-electron energies summed over the pairs, less {FLOOR_RTOL:g} relative" if pairs > free else
+        "the non-interacting energy")}
 
 
 # ------------------------------------------------------------------ known states
@@ -344,7 +355,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         return 2 * (outer + 3 * dot.length) * u / np.linalg.norm(u)
     card = Me.scorecard(inst, ser, state_id=state_id or Me.state_hash(variables), sampler_desc=desc)
     low = floor(dot)
-    slack = 3 * card["sigma_total"] + 1e-8 * abs(low["energy"])
+    slack = 3 * card["sigma_total"] + 1e-12 * low["energy"]             # rounding, for states without an error bar
     rng, base = np.random.default_rng(seed), np.asarray(lp(gx))
     gates = [
         potential_gate(dot, gx),
@@ -369,7 +380,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                              f"({MOL._METHOD_NAMES.get(method, method)})",
                 variant="second" if second else "first", moves=moves, budget_samples=budget)
     if not gates[-1]["pass"]:
-        card["plausibility"] = f"BELOW a proven lower bound ({low['how']}): bug until shown otherwise"
+        card["plausibility"] = f"BELOW a lower bound ({low['how']}): bug until shown otherwise"
     if not all(g["pass"] for g in gates):
         card["status"] = "fail"
     elif card["status"] == "pass" and any(g.get("status") == "warn" for g in gates):
