@@ -165,3 +165,22 @@ if __name__ == "__main__":
                 failed += 1
                 print(f"FAIL {name}: {exc}")
     sys.exit(1 if failed else 0)
+
+
+def test_grades_from_the_kept_numbers_are_those_of_the_gates():
+    """stats.grades reads a card as diagnose wrote it: quiet and drifting series, few samples, heavy tails, constant energies"""
+    rng = np.random.default_rng(3)
+    seen = set()
+    noise = rng.normal(size=(128, 256))
+    chains = rng.normal(size=(128, 1))
+    series = [noise, noise[:16, :64], noise + np.linspace(0, 1, 256), noise + 0.3 * chains, noise + chains, rng.standard_t(1.5, size=(128, 256)),
+              np.cumsum(noise, 1), np.ones((128, 256)), np.where(np.arange(256) < 40, noise + 3, noise)]
+    for e in series:
+        for logabs in (None, noise[: len(e), : e.shape[1]], (noise + 2 * chains)[: len(e), : e.shape[1]], np.zeros_like(e)):
+            d = S.diagnose(e, logabs, np.full(e.shape, 0.5))
+            said = {g.name: g.status for g in d.gates}
+            want = S.grades(d.values)
+            assert all(said[k] == v for k, v in want.items()) and set(want) == set(said) & {
+                "rhat", "ess", "sigma_agreement", "thermalisation", "tails"}, (said, want)
+            seen |= set(want.items())
+    assert {("rhat", "pass"), ("rhat", "warn"), ("rhat", "fail"), ("ess", "warn"), ("tails", "warn"), ("thermalisation", "fail")} <= seen

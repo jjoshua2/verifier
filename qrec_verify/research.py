@@ -10,7 +10,7 @@ from pathlib import Path
 import platform
 import subprocess
 
-from . import external as EX, resume
+from . import stats, external as EX, resume
 from . import atoms as AT, continuum as CT, instance as I, molecule as MOL, quantum_dot as QD, score as SC, solids as SO
 
 VERSION = "research 2.11.0 (based on QMBL v1.14.3)"
@@ -299,10 +299,15 @@ def gate_evidence(inst, c):
         names = {g["name"] for g in gates}
         values = c.get("values")
         constant = "eigenstate" in names and c.get("sigma_total") == 0 and c.get("variance_total") == 0 and isinstance(values, dict)
-        if constant and "logabs_rhat" in values and "rhat" not in names:        # log psi can vary where the energy doesn't
-            return "missing gates on the statistics of log psi"
         if not constant and not SPREAD_GATES <= names:
             return "missing gates on the statistics of the energy"
+        try:                                            # with a constant energy log psi can still vary
+            want = stats.grades(values)
+        except (KeyError, TypeError, ValueError):
+            want = None
+        said = {g["name"]: g["status"] for g in gates}
+        if want is None or constant != ("e_rhat" not in values) or any(said.get(k) != v for k, v in want.items()):
+            return "gates and numbers of the statistics don't agree"
     dot = inst["model"] == "QDot2D"
     atoms = I.in_space(inst)
     solid = inst["model"] in I.SOLID_MODELS
@@ -578,7 +583,7 @@ def kernel_problem(inst, c):
     if (check.get("tolerances") != TOL or check.get("loose") != LOOSE or check.get("start_rtol") != START_RTOL
             or not isinstance(share, dict) or set(share) != names or not isinstance(spared, dict) or not set(spared) <= set(MAY_SPARE)
             or not all(finite_number(s) and 0 <= s <= 1 for s in share.values())
-            or not all(type(m) is int and 0 < m <= rows[k] // SPARE for k, m in spared.items())
+            or not all(type(m) is int and 0 < m <= rows[k] // SPARE and worst[k] > TOL["atol"] for k, m in spared.items())
             or max(worst["log_abs"], worst["phase"]) > TOL["logpsi"]
             or worst["scored_log_abs"] > (LOOSE if "scored_log_abs" in spared else TOL["logpsi"])):
         return "comparison with the packaged state outside its limits"

@@ -466,7 +466,9 @@ def test_the_numbers_of_the_comparison_have_to_fit_its_verdict():
     problem = lambda check: R.kernel_problem(inst, dict(c, heg_kernel=dict(c["heg_kernel"], check=check)))      # noqa: E731
     assert problem(check) is None and problem(good) is None
     for change in (dict(worst=dict(check["worst"], log_abs=1000.0)), dict(worst=dict(check["worst"], phase=2e-7)), dict(problem="x"),
-                   dict(spared={}), dict(spared=dict(energy=2)), dict(spared=dict(log_abs=1)), dict(spared=dict(phase=1)), dict(spared=dict(recorded_potential=1)),
+                   dict(spared={}), dict(spared=dict(energy=2)), dict(spared=dict(log_abs=1)),
+                   dict(worst=dict(good["worst"], scored_log_abs=0.0), share_of_limit=dict(good["share_of_limit"], scored_log_abs=0.0)),
+                   dict(worst=dict(good["worst"], energy=0.0), share_of_limit=dict(good["share_of_limit"], energy=0.0)), dict(spared=dict(phase=1)), dict(spared=dict(recorded_potential=1)),
                    dict(share_of_limit=dict(good["share_of_limit"], scored_log_abs=0.0)), dict(rows=dict(rows, energy=200, t_lap=200, t_grad=200)),
                    dict(spared=dict(energy=0)), dict(spared=dict(another=1)), dict(spared=None),
                    dict(share_of_limit=dict(check["share_of_limit"], t_lap=1.01)), dict(share_of_limit={}), dict(share_of_limit=None),
@@ -491,6 +493,12 @@ def test_a_gas_card_keeps_all_gates_of_its_statistics():
     assert R.gate_evidence(inst, still) is None and R.gate_evidence(inst, dict(still, values=None))
     assert R.gate_evidence(inst, dict(still, values=dict(logabs_rhat=1.2)))
     assert R.gate_evidence(inst, dict(still, values=dict(logabs_rhat=1.0), gates=[*few, dict(name="rhat", status="pass")])) is None
+    assert R.gate_evidence(inst, dict(still, values=dict(logabs_rhat=1.2), gates=[*few, dict(name="rhat", status="pass")]))
+    assert R.gate_evidence(inst, dict(still, values=c["values"]))
+    for change in (dict(e_rhat=1.03), dict(logabs_rhat=1.2), dict(e_rhat=float("nan")), dict(ess_tail=10.0), dict(sigma_ratio_max_min=2.0),
+                   dict(geweke_z=-3.7), dict(halves_z=4.0), dict(mser_cut_fraction=0.5), dict(alpha=2.5), dict(alpha=None)):
+        assert R.gate_evidence(inst, dict(c, values=dict(c["values"], **change))), change
+    assert R.gate_evidence(inst, dict(c, values=None)) and R.gate_evidence(inst, dict(c, values={}))
 
 
 def test_the_report_keeps_the_share_of_each_limit():
