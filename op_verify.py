@@ -80,6 +80,8 @@ VERSION = R.VERSION
 AGREE_SIGMAS = 2.5
 RECORD_SIGMAS = 2.0
 DETERMINISTIC_RTOL = 1e-11      # two exact evaluations of one state (sigma 0) must agree to this
+CONSTANT_RTOL = 1e-8            # see constant_tolerance: relative to the total energy,
+CONSTANT_ATOL = 1e-6            # and never more than this, hartree
 
 
 def load_instance(path: str) -> dict:
@@ -115,6 +117,21 @@ def hf_check(inst: dict, *, seed: int, min_samples: int = 4096) -> dict:
             "open_shell": ref["open_shell"], "vmc_per_electron": card["energy_per_site"],
             "sigma_per_electron": card["sigma_per_site"], "z": z, "kinetic_max_dev_total": dk,
             "physics_gates": card["physics_gates"], "pass": bool(ok)}
+
+
+def constant_tolerance(inst: dict, a: dict, b: dict) -> float:
+    """How far two scores of an exact eigenstate of electrons in space may lie apart, per site; 0 for every other pair.
+
+    Such a state has the same local energy at every point, so its score has no statistics: the error bar only measures the rounding of
+    the finite differences, and the two kinetic calculations differ by their own small errors. This applies only if the spread
+    of the single local energies, not of their mean, lies below the tolerance in both scores. Any other pair is held to its error bars."""
+    if not EX.continuous(inst):
+        return 0.0
+    total, spread = [c.get("energy_total") for c in (a, b)], [c.get("variance_total") for c in (a, b)]
+    if not all(R.finite_number(v) for v in total) or not all(R.finite_number(v) and v >= 0 for v in spread):
+        return 0.0
+    tol = min(CONSTANT_RTOL * max(1.0, *map(abs, total)), CONSTANT_ATOL)
+    return tol / (I.per_site_divisor(inst) or 1.0) if math.sqrt(max(spread)) <= tol else 0.0
 
 
 def combine(inst: dict, a: dict, b: dict) -> dict:
@@ -158,7 +175,10 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
         out["agreement_sigmas"] = abs(ea - eb) / s_ab
     else:   # deterministic (MPS contraction): equal up to rounding of the contraction order
         out["agreement_sigmas"] = 0.0 if abs(ea - eb) <= DETERMINISTIC_RTOL * max(1.0, abs(ea)) else math.inf
-    if out["agreement_sigmas"] > AGREE_SIGMAS:
+    constant = constant_tolerance(inst, a, b)
+    if s_ab > 0 and out["agreement_sigmas"] > AGREE_SIGMAS and abs(ea - eb) <= constant:
+        out["constant_local_energy_tolerance"] = constant             # accepted by this and not by the error bars
+    elif out["agreement_sigmas"] > AGREE_SIGMAS:
         problems.append(f"the two measurements differ by {out['agreement_sigmas']:.1f} sigma (limit {AGREE_SIGMAS})")
     if sa > 0 and sb > 0:
         scale = min(sa, sb)
@@ -169,6 +189,9 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
         if sa != sb:
             problems.append("one zero uncertainty and one nonzero uncertainty")
         e, s = ea / 2 + eb / 2, max(sa, sb)
+    if "constant_local_energy_tolerance" in out:                      # no statistics: the error is that of the finite differences
+        e, s = ea / 2 + eb / 2, max(math.hypot(sa, sb), abs(ea - eb))
+        out["sigma_from"] = "the difference of the two scores"
     out["energy_per_site"], out["sigma_per_site"] = e, s
     out["energy_total"], out["sigma_total"] = e * div, s * div
     if not R.valid_estimate(out):
@@ -196,14 +219,21 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
                                 "method": r.get("method")}
                                for r in inst["rows"] if r.get("bound_type") in ("projected", "extrapolated")
                                and not r.get("defect") and out["energy_total"] < r["energy"]]
-    ex = I.exact_record(inst)
+    from qrec_verify import atoms
+    note = atoms.not_comparable(inst)
+    if note:                                # another Hamiltonian: no comparison with a listed value and so no claim
+        out.update(listed_energies=note, target=None, gap=None, new_record=False, below_estimates=[], first_state_candidate=False)
+    assumed = I.provisional(inst)
+    if assumed:                             # verified for the Hamiltonian as built: no comparison with a listed value and so no claim
+        out.update(provisional=assumed, target=None, gap=None, new_record=False, below_estimates=[], first_state_candidate=False)
+    ex = None if note or assumed else I.exact_record(inst)
     if ex is not None:
         out["exact_check"] = I.exact_check(ex, out["energy_total"], out["sigma_total"])
         if out["exact_check"]["below"]:
             problems.append("below the exact energy: a bug, not a result")
     out["problems"] = problems
     out["verified"] = not problems
-    out["claim_ready"] = not problems and (not out["below_estimates"] or out["second_sampler"])
+    out["claim_ready"] = not (problems or note or assumed) and (not out["below_estimates"] or out["second_sampler"])
     if problems and out.get("first_state_candidate"):
         out["first_state_candidate"] = False
     if problems and out["new_record"]:
@@ -430,6 +460,16 @@ def main(argv=None):
         report = QD.info(inst) if a.cmd == "info" else QD.determinant_check(inst)
         print(SC.to_json(report))
         return 0 if a.cmd == "info" or report["pass"] else 1
+    if inst["model"] in I.SOLID_MODELS and a.cmd in ("info", "neel-check"):
+        from qrec_verify import solids
+        report = solids.info(inst) if a.cmd == "info" else solids.check(inst)
+        print(SC.to_json(report))
+        return 0 if a.cmd == "info" or report["pass"] else 1
+    if I.in_space(inst) and a.cmd in ("info", "neel-check"):
+        from qrec_verify import atoms
+        report = atoms.info(inst) if a.cmd == "info" else atoms.uhf_check(inst)
+        print(SC.to_json(report))
+        return 0 if a.cmd == "info" or report["pass"] else 1
     if a.cmd == "info" and MOL.is_continuum_hydrogen(inst):     # (v1.10) hydrogen in continuous space
         mol = MOL.molecule_of(inst)
         t, q = I.target(inst), I.record(inst)
@@ -475,13 +515,15 @@ def main(argv=None):
                                                   "method": t.get("method"), "bound_type": t.get("bound_type")},
                 "qmbl_record": None if q is None else {"energy_per_site": q["energy"] / div,
                                                        "method": q.get("method"), "bound_type": q.get("bound_type")},
-                "budget_samples": (SC.SPIN if SC.is_spin(inst) else SC.FERMION)["min_samples"],
-                "sampler": SC.SPIN if SC.is_spin(inst) else SC.FERMION}
+                "budget_samples": SC.settings(inst)["min_samples"],
+                "sampler": SC.settings(inst)}
         info["known_state"] = SC.known_state(inst)
         print(SC.to_json(info))
         return 0
+    if a.cmd == "neel-check" and inst["model"] == "Hubbard":        # no known state with a pass or fail on this lattice size
+        ap.error("neel-check has no known state for Hubbard. fermi-sea gives the free electrons' exact energy")
     if a.cmd == "neel-check":
-        r = SC.known_state(inst) if inst["model"] in ("tJ", "Hchain", "Hsheet", "Impurity") else SC.neel_check(inst)
+        r = SC.known_state(inst) if inst["model"] in I.BOSON_MODELS | I.MOLECULE_MODELS | {"tJ", "Impurity"} else SC.neel_check(inst)
         print(SC.to_json(r))
         return 0 if r["pass"] else 1
     if a.cmd == "fermi-sea":
@@ -635,8 +677,8 @@ def main(argv=None):
     if own_report and a.out and SC.is_spin(inst):
         a.abort_report = a.out + ".diagnostics.json"
     own_state = a.early_abort or a.spin_starts or a.spin_warm_start
-    a.checkpoint = bool(a.out and not a.plain and inst["model"] in resume.MODELS and not own_state)
-    if inst["model"] in resume.MODELS and not a.checkpoint:
+    a.checkpoint = bool(a.out and not a.plain and resume.keeps(inst) and not own_state)
+    if resume.keeps(inst) and not a.checkpoint:
         print("[score] progress is not saved: " + ("--plain" if a.plain else "no --out" if not a.out else
               "spin screens cannot be continued"), flush=True)
     from qrec_verify import progress
@@ -699,24 +741,37 @@ def main(argv=None):
     model, variables = st.model, st.variables
     if EX.continuous(inst):
         ev, unit = ((CT.evaluate, "E/electron") if inst["model"] in I.HEG_MODELS else
-                    (QD.evaluate, "E (total)") if inst["model"] == "QDot2D" else (MOL.evaluate, "E/atom"))
-        card = ev(inst, model, variables, seed=a.seed, max_hours=a.max_hours,
-                  min_samples=a.min_samples, state_id=str(pathlib.Path(a.params or a.state)), second=a.second,
-                  chunk=a.chunk_size or 64,    # (v1.14.2) --chunk-size bounds the local-energy batches here too
-                  **({"heg_workers": a.heg_workers or "auto", "kernel": "auto"} if speedups else {}),
-                  **({"spin_swaps": True} if speedups else {}),     # with or without a compiled kernel
-                  **({"heg_residuals": True} if a.heg_residuals else {}),
-                  **({"crowding": False} if a.no_heg_crowding else {}),
-                  **({"refresh_burnin": True} if a.heg_burnin_refresh else {}))
+                    (QD.evaluate, "E (total)") if inst["model"] == "QDot2D" else
+                    (R.AT.evaluate, "E (total)") if I.in_space(inst) else
+                    (R.SO.evaluate, "E/atom") if inst["model"] in I.SOLID_MODELS else (MOL.evaluate, "E/atom"))
+        try:
+            card = ev(inst, model, variables, seed=a.seed, max_hours=a.max_hours,
+                      min_samples=a.min_samples, state_id=str(pathlib.Path(a.params or a.state)), second=a.second,
+                      chunk=a.chunk_size or 64,    # (v1.14.2) --chunk-size bounds the local-energy batches here too
+                      **({"heg_workers": a.heg_workers or "auto", "kernel": "auto"} if speedups else {}),
+                      **({"spin_swaps": True} if speedups else {}),     # with or without a compiled kernel
+                      **({"heg_residuals": True} if a.heg_residuals else {}),
+                      **({"crowding": False} if a.no_heg_crowding else {}),
+                      **({"refresh_burnin": True} if a.heg_burnin_refresh else {}),
+                      **({"checkpoint": checkpoint} if checkpoint is not None else {}))
+        except resume.CannotContinue as exc:
+            st.close()
+            return refuse(exc)
         card["seed"] = a.seed
         R.stamp(inst, card, meta)
         card["state_spec"] = a.state
         card["state_framework"] = st.kind
         card["isolation"] = st.info
+        if checkpoint is not None:
+            card["resumed_at"] = checkpoint.resumed_at
         st.close()
         out = SC.to_json(card)
         if a.out:
-            pathlib.Path(a.out).write_text(out)
+            tmp = pathlib.Path(a.out + ".tmp")          # whole or absent, also after a stop at this point
+            tmp.write_text(out)
+            tmp.replace(a.out)
+        if checkpoint is not None:
+            checkpoint.finish()
         if card.get("incomplete"):
             print(f"[score] {card['stop']} after {card['n_samples']} samples, no estimate", flush=True)
             return 3
@@ -732,7 +787,8 @@ def main(argv=None):
                            spin_burn=a.spin_burn, spin_chains=a.spin_chains, spin_batch=a.spin_batch,
                            spin_watch=watch, spin_compact=a.spin_compact, spin_guide=a.spin_guide,
                            spin_hybrid=a.spin_hybrid, spin_host_dedup=a.spin_host_dedup, checkpoint=checkpoint,
-                           forecast=not a.plain, fallback=not a.plain, fast=not a.plain)
+                           forecast=not a.plain, fallback=not a.plain, fast=not a.plain,
+                           spin_sweeps=1 if a.plain and a.second and SC.is_spin(inst) else None)
     except resume.CannotContinue as exc:
         return refuse(exc)
     finally:

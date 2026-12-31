@@ -128,7 +128,7 @@ def test_zero_variance_and_fullsum_gate():
     variables = model.init(jax.random.key(0), jnp.asarray(system.hilbert.all_states()[:2]))
     e = SC.exact_energy_fullsum(system, model, variables)
     assert abs(e - float(w[0])) < 1e-9, (e, w[0])
-    card = SC.evaluate(inst, model, variables, seed=3, max_hours=0.2, min_samples=4096)
+    card = SC.evaluate(inst, model, variables, seed=3, max_hours=0.7, min_samples=4096)
     assert abs(card["energy_total"] - float(w[0])) < 1e-8 and card["sigma_total"] == 0.0, card["energy_total"]
     print(f"  ED {float(w[0]):.10f}: full sum {e:.10f}, scorer (PT, zero variance) {card['energy_total']:.10f}, "
           f"status {card['status']}, qualified {card['qualified']}")
@@ -311,17 +311,17 @@ def test_cli():
         py = sys.executable
         cli = str(ROOT / "op_verify.py")
         run = lambda cmd, *args: subprocess.run([py, cli, cmd, "--instance-file", str(inst_file), *args], cwd=ws,
-                                                capture_output=True, text=True, timeout=900)
-        # On CPU a full PT burn alone can exceed six minutes. Allow the same
-        # time as the full-sum test and insist on usable, complete estimates.
+                                                capture_output=True, text=True, timeout=3000)
+        # On one CPU core a full PT burn alone can take a quarter of an hour. Allow
+        # for that and insist on usable, complete estimates.
         for args in (["info"], ["neel-check"],
                      ["logpsi-check", "--state", "model.py:build_model", "--params", "state.msgpack", "--configs", "cfg.npz"],
                      ["ed-gate", "--state", "model.py:build_model", "--params", "state.msgpack", "--small",
                       "J1J2/square_16_P_0.2", "--seed", "1", "--rtol", "10"],
                      ["score", "--state", "model.py:build_model", "--params", "state.msgpack", "--seed", "5",
-                      "--out", "s5.json", "--max-hours", "0.2"],
+                      "--out", "s5.json", "--max-hours", "0.7"],
                      ["score", "--state", "model.py:build_model", "--params", "state.msgpack", "--seed", "6",
-                      "--out", "s6.json", "--max-hours", "0.2"],
+                      "--out", "s6.json", "--max-hours", "0.7"],
                      ["combine", "s5.json", "s6.json", "--out", "entry.json"]):
             r = run(*args)
             tail = (r.stdout.strip().splitlines() or [""])[-1][:160]

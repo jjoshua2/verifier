@@ -146,13 +146,13 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     if upstream and a.heg_burnin_refresh:
         p.error("uniform redraw is a research option")
     inst = json.loads(Path(a.instance_file).read_text())
-    a.checkpoint = not (a.plain or upstream or a.mps or inst["model"] not in resume.MODELS)
+    a.checkpoint = not (a.plain or upstream or a.mps or not resume.keeps(inst))
     old_plan = stopped_pair(p, a) if a.checkpoint else None
     seeds = a.seeds or (old_plan or {}).get("seeds") or random.SystemRandom().sample(range(2**32), 2)
     if seeds[0] == seeds[1] or not all(0 <= s < 2**32 for s in seeds):
         p.error("expected two different seeds from 0 to 4294967295")
-    if upstream and inst["model"] == "QDot2D":
-        p.error("the pinned upstream release lacks QDot2D. Use research mode")
+    if upstream and (inst["model"] == "QDot2D" or inst["model"] in R.I.BOSON_MODELS | R.I.ATOM_MODELS | R.I.SOLID_MODELS):
+        p.error(f"the pinned upstream release lacks {inst['model']}. Use research mode")
     if a.no_mps_variance and (upstream or not a.mps or inst["model"] != "Impurity"):
         p.error("--no-mps-variance requires a research impurity MPS pair")
     if a.spin_guide is not None and (upstream or a.mps or inst["model"] not in ("Heisenberg", "J1J2")):
@@ -179,7 +179,7 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         p.error("--heg-residuals requires a research HEG pair")
     if a.no_heg_crowding and (upstream or inst["model"] not in R.I.HEG_MODELS):
         p.error("--no-heg-crowding requires a research HEG pair")
-    if a.orbitals and (upstream or a.mps or inst["model"] not in ("Hchain", "Hsheet")):
+    if a.orbitals and (upstream or a.mps or inst["model"] not in R.I.MOLECULE_MODELS):
         p.error("--orbitals requires a research pair of a sampled hydrogen state in a Gaussian basis")
     if not (upstream or a.mps):
         R.automatic(inst, a)
@@ -369,7 +369,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     for i, c in enumerate(cards):
         problems.extend(check_score(inst, c, seeds[i], ("first", "second")[i], a.mps, meta, upstream))
     accelerated = not upstream and any(map(R.accelerated, cards))
-    if not result.get("claim_ready") and not accelerated:
+    sound = any(k in result for k in ("listed_energies", "provisional"))            # verified and never a claim, for a stated reason
+    if not result.get("claim_ready") and not accelerated and not sound:
         problems.append("claim_ready is false")
     if cards[0].get("verifier") != cards[1].get("verifier"):
         problems.append("different verifier versions")
@@ -408,6 +409,10 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     summary["nonfinite_fields_by_sampler"] = [c.get("nonfinite_fields", {}) for c in cards]
     if "sampling_warning" in plan:
         summary["sampling_warning"] = plan["sampling_warning"]
+    if "listed_energies" in result:
+        summary.update(listed_energies=result["listed_energies"], claim_ready=False)
+    if "provisional" in result:
+        summary.update(provisional=result["provisional"], claim_ready=False)
     if "exact_check" in result:
         summary["exact_check"] = result["exact_check"]
     text = Me.to_json(summary, indent=2)

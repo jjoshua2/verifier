@@ -160,6 +160,36 @@ def triangular_cluster(kind: str, size: int, boundary: str = "P") -> dict:
             "nn": bonds(TRI_NN), "nnn": bonds(TRI_NNN)}
 
 
+def chain_bonds(n: int, boundary: str = "P") -> tuple[list, list]:
+    """The J1 bonds (i, i + 1) and J2 bonds (i, i + 2) of a spin chain, as (i, j, +1)."""
+    if boundary not in ("P", "O"):
+        raise ValueError(f"spin chain boundary {boundary!r}")
+    if n < (5 if boundary == "P" else 2):
+        raise ValueError("a periodic chain needs 5 sites or more (bonds would repeat)")
+    return tuple([(i, (i + d) % n, 1) for i in range(n if boundary == "P" else n - d)] for d in (1, 2))
+
+
+def triangular_xc(w: int, L: int) -> dict:
+    """The XC cylinder of the triangular lattice: site (row y) * L + x at (x + (y mod 2) / 2, y sqrt 3 / 2), rows of L sites
+    along a1, w rows (even) around the circumference with the period w a2 - (w / 2) a1, straight around the cylinder. The two
+    ends are zigzag. coords are (c1, c2) in units of a1 and a2, as in triangular_cluster."""
+    if w % 2 or w < 6 or L < 3:
+        raise ValueError(f"XC{w} x {L}: the circumference must be even and at least 6, the length at least 3")
+    coords = [(x - y // 2, y) for y in range(w) for x in range(L)]
+    index = {c: i for i, c in enumerate(coords)}
+
+    def bonds(vectors):
+        out = []
+        for i, (x, y) in enumerate(coords):
+            for dx, dy in vectors:
+                hits = [index[c] for k in (-1, 0, 1) if (c := (x + dx - k * (w // 2), y + dy + k * w)) in index]
+                out += [(i, j, 1) for j in hits]
+        if len({frozenset(b[:2]) for b in out}) != len(out):
+            raise RuntimeError("a pair is a neighbour twice")
+        return out
+    return {"coords": coords, "nn": bonds(TRI_NN), "nnn": bonds(TRI_NNN)}
+
+
 _PYRO = ((0.125, 0.125, 0.125), (0.125, 0.375, 0.375), (0.375, 0.125, 0.375), (0.375, 0.375, 0.125))
 FRUSTRATED = {
     # name: (Bravais vectors, basis offsets, nearest-neighbour distance), lengths in units of the Bravais cell.
@@ -180,6 +210,13 @@ FRUSTRATED = {
                  ((-0.25, -0.25), (-0.25, 0.25), (0.25, 0.25), (0.25, -0.25), (0.0, -0.5), (0.5, 0.0)),
                  2 ** 0.5 / 4),
 }
+# the 36-site cell with edges b1 = 2 (a1 + a2) and b2 = 2 (2 a2 - a1) of length 2 sqrt 3: its 12 kagome cells, each with NetKet's
+# three sites in their order
+_K1, _K2 = FRUSTRATED["kagome"][0]
+FRUSTRATED["kagome-2r3x2r3"] = (
+    ((2 * (_K1[0] + _K2[0]), 2 * _K2[1]), (2 * (2 * _K2[0] - _K1[0]), 4 * _K2[1])),
+    tuple(((u - v + s) * _K1[0] + (u + 2 * v + k) * _K2[0] + t[0], (u + 2 * v + k) * _K2[1] + t[1])
+          for u in range(2) for v in range(2) for s, k in ((0, 0), (0, 1), (1, 0)) for t in FRUSTRATED["kagome"][1]), 0.5)
 SHURIKEN_SQUARE = ((0, 1), (1, 2), (2, 3), (0, 3))
 NNN_DISTANCE = {"honeycomb": 1.0}                     # second neighbours (J2 bonds) where a model needs them   # A-B, B-C, C-D, D-A of one cell (basis indices)
 
@@ -311,6 +348,16 @@ def spin_lattice(inst: dict, overrides: dict | None = None) -> dict:
                 "meta": {"lattice": "triangular", "cluster": (kind, size), "boundary": cl["boundary"],
                          "coords": cl["coords"]},
                 "dims": (size, size) if kind == "LxL" else (size, 3 * size)}
+    if lat == "chain":
+        nn, nnn = chain_bonds(int(inst["n_sites"]), inst.get("boundary", "P"))
+        return {"n": int(inst["n_sites"]), "nn": nn, "nnn": nnn, "J1": 1.0, "J2": J2,
+                "meta": {"lattice": "chain", "boundary": inst.get("boundary", "P")}, "dims": (int(inst["n_sites"]), 1)}
+    if I.triangular_xc_dims(inst):
+        w, L = I.triangular_xc_dims(inst)
+        cl = triangular_xc(w, L)
+        return {"n": w * L, "nn": cl["nn"], "nnn": cl["nnn"], "J1": 1.0, "J2": J2,
+                "meta": {"lattice": "triangular", "cluster": ("XC", (w, L)), "boundary": "PO", "coords": cl["coords"]},
+                "dims": (w, L)}
     if I.is_frustrated(inst):
         kind, ext = I.frustrated_dims(inst)
         if model != "Heisenberg" and not (model == "J1J2" and kind in NNN_DISTANCE):
@@ -472,11 +519,11 @@ def build(inst: dict, **overrides) -> System:
                 "U": par["U"], "J": par["J"], "Up": par["Up"], "soc": par["soc"], "blocks": par["blocks"],
                 "M": par["M"], "Nb": par["Nb"]}
         return System(inst["instance_id"], hi, H, g, n, n, 1, meta)
-    if model in ("Hchain", "Hsheet"):               # (v1.9) qrec_verify/chem.py, Gaussian basis only
+    if model in I.MOLECULE_MODELS:               # (v1.9) qrec_verify/chem.py, Gaussian basis only
         from . import chem
         if not chem.is_chem(inst):
             raise ValueError(f"{inst['instance_id']}: basis 'none' (continuous space) has no lattice Hamiltonian; "
-                             "it is scored in continuous space by qrec_verify/molecule.py (v1.10; op_verify.py score "
+                             "it is scored in continuous space by molecule.py or atoms.py (op_verify.py score "
                              "with a state of the electron positions)")
         hi, H, g, ints, p = chem.build(inst)
         n = ints["n_orb"]
@@ -484,6 +531,13 @@ def build(inst: dict, **overrides) -> System:
                     n_atoms=int(inst["n_sites"]), e_nuc=ints["e_nuc"], ao_labels=ints["ao_labels"],
                     integrals=ints)
         return System(inst["instance_id"], hi, H, g, n, n, 1, meta)
+    if model in I.BOSON_MODELS:                     # qrec_verify/bosons.py
+        from . import bosons
+        if overrides:
+            raise ValueError(f"{model}: change the instance, not single parameters")
+        hi, H, g, meta = bosons.build(inst)
+        n = int(inst["n_sites"])
+        return System(inst["instance_id"], hi, H, g, n, n, 1, dict(meta, model=model, units="total (t = 1)"))
     if model == "tJ":                               # (v1.9) qrec_verify/tj.py
         from . import tj
         hi, H, g, cl, p = tj.build(inst, overrides)
@@ -499,7 +553,8 @@ def build(inst: dict, **overrides) -> System:
                 "bonds": (nn, [])}
         return System(inst["instance_id"], hi, H, g, lx * ly, lx, ly, meta)
     if model == "ShastrySutherland" or (model in ("J1J2", "Heisenberg") and
-                                        (inst["lattice"] == "triangular" or I.is_frustrated(inst))):
+                                        (inst["lattice"] in ("triangular", "chain") or I.is_frustrated(inst)
+                                         or I.triangular_xc_dims(inst))):
         sl = spin_lattice(inst, overrides)
         hi, H, g = spin_model(sl["n"], sl["nn"], sl["nnn"], sl["J2"], sl["J1"])
         meta = dict(sl["meta"], J1=sl["J1"], J2=sl["J2"], units="Pauli total", bonds=(sl["nn"], sl["nnn"]))

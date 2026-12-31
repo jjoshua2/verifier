@@ -1,0 +1,124 @@
+{
+  "model": "Holstein",
+  "lattice": "chain",
+  "n_sites": 32,
+  "boundary": "P",
+  "params": {
+    "t": 1,
+    "w": 1,
+    "g": 1.41421356237,
+    "spinless": true,
+    "N": 1
+  },
+  "instance_id": "Holstein/chain_32_P_f1_w1_g1.41421",
+  "rows": [
+    {
+      "energy": -2.99802,
+      "sigma": null,
+      "energy_variance": null,
+      "dof": 1,
+      "einf": null,
+      "v_score": null,
+      "method": "Global-Local variation",
+      "ansatz": null,
+      "method_detail": "",
+      "method_as_published": "Global-Local variation",
+      "family": "other",
+      "bound_type": "variational",
+      "bound_type_reason": "variational ansatz at a stated size; energy is an upper bound (assigned during source reading)",
+      "reference": "Romero, Brown & Lindenberg, Converging toward a practical solution of the Holstein molecular crystal model, J. Chem. Phys. 109, 6540 (1998), doi:10.1063/1.477305, arXiv:cond-mat/9710321",
+      "peer_reviewed": true,
+      "source": "sweep-allresults-2026-11-16",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-16",
+        "method": "source text of arXiv:cond-mat/9710321 read locally (arXiv HTML or pypdf layout text); value copied from the harvested cell and the text, no LLM transcription of numbers; first reading and an adversarial second reading (2026-11-16)",
+        "reported_as": "- 2.99802",
+        "note": "Table 2, row Global-Local variation (this paper), (J/ħω, g) = (1, √2) (line 290); version read: arXiv text (sources/cond-mat-9710321.txt); the journal version was not reached from this session, to be read on the verification pass (RULES.md 8) | Eqs. (1)-(4), lines 88-94: H = -J sum a+_n (a_n+1 + a_n-1) + ħω sum b+b - għω sum a+_n a_n (b+_n + b_n), one electron, periodic boundaries on N sites (lines 96-97); energies in units of ħω (Table 1, line 234) at J/ħω = 1, so t = ω = 1 and the instance's g is the printed g (1 and √2). Global-Local energies computed on 32-site lattices (line 148).",
+        "secondary_of": null,
+        "journal_read": {
+          "checked_on": "2026-11-18",
+          "scope": "value",
+          "method": "arXiv:cond-mat/9710321v2 (qmbl sources/cond-mat-9710321.txt) and journal J. Chem. Phys. 109, 6540 (1998), AIP PDF in Safari, accessibility text dump (run sources/safari-JCP-6540-dump-s6.txt; minus signs not exposed there, digits and row labels are)",
+          "location": "Table 2 (journal Table II), row 'Global-Local variation, Figure 1, this paper' (arXiv line 290)",
+          "reported_as": "- 2.99802 in units of ħω, (J/ħω, g) = (1, √2)",
+          "conversion": "total, no shift: H_el-ph = −għω Σ a†a (b†+b), H_ph = ħω Σ b†b; J/ħω = 1 so t = ω = 1 and the instance g = printed g",
+          "note": "Same digits in arXiv v2 and the journal table. Cluster inferred: 'We presume periodic boundary conditions on a one-dimensional lattice of N sites' and 'We typically computed complete energy band structures on 32-site lattices for every parameter set' (arXiv Sec. 2; the journal page text with this sentence was not exposed by the Safari dump); journal Fig. 3 caption ties the Table I value to the complete GL band. Own variational computation → variational. Bonča et al. 1999 Table I quotes the same two values (no duplicate row in data/).",
+          "source_entry": "SP1-holstein#32 (qmbl-verify 2026-11-18)"
+        }
+      }
+    },
+    {
+      "energy": -2.99833,
+      "sigma": null,
+      "energy_variance": null,
+      "dof": 1,
+      "einf": null,
+      "v_score": null,
+      "method": "variational state",
+      "ansatz": null,
+      "method_detail": "superposition of large- and small-polaron Bloch states, k = 0",
+      "method_as_published": "Variational, superposition of large- and small-polaron Bloch states (k = 0)",
+      "family": "other",
+      "bound_type": "variational",
+      "bound_type_reason": "variational ansatz at a stated size; energy is an upper bound (assigned during source reading)",
+      "reference": "V. Cataudella, G. De Filippis & G. Iadonisi, Polaron features of the one-dimensional Holstein molecular crystal model, Phys. Rev. B 62, 1496 (2000), doi:10.1103/PhysRevB.62.1496, arXiv:cond-mat/0011180",
+      "peer_reviewed": true,
+      "source": "sweep-allresults-2026-11-26",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-26",
+        "method": "source text of arXiv:cond-mat/0011180 read locally (arXiv HTML or pypdf layout text); value copied from the harvested cell and the text, no LLM transcription of numbers; re-read 2026-11-26 and a filing check 2026-11-26",
+        "reported_as": "-2.99833",
+        "note": "Table 1, row 'This paper (N = 32), column g = sqrt(2)' (arXiv line 637, journal Table I); version read: arXiv text (sources/cond-mat-0011180.txt) and the journal PDF text layer (PRB 62, 1496, qmbl-runs/qmbl-worklist/2026-11-24-holstein/txt/0011180-prb.txt), Table I agrees digit for digit | Eq. (1) (arXiv lines 155-158): H = -t sum_<i,j> c+_i c_j + w0 sum_q a+_q a_q + (w0 g/sqrt(N)) sum_{i,q} c+_i c_i [e^{iqR_i} a_q + h.c.], one electron, no zero-point term; in real space the coupling is w0 g n_i (b+_i + b_i), so the instance's g is w0 g = g at w0 = 1. Table 1 caption (arXiv lines 449-453): w0/t = 1, 'energies ... are given in units of w0', so t = w0 = 1 and the energy is a total in units of t. g = 1 and g = sqrt(2) are the two column headings. N is the number of lattice sites (Eq. (1) carries 1/sqrt(N); the paper counts parameters 'depends on the number of lattice sites'). Implied, not stated (RULES.md 8): periodic boundaries. Evidence: (1) the trial state is a translationally invariant Bloch state |psi_k> = N^(-1/2) sum_n e^{ikR_n}|psi_k(R_n)> (Eq. (2), lines 161-168) with phonon wave vectors q of the N-site lattice (Eq. (1)), and the table energy is the k = 0 ground state (line 'we will limit our attention to the one-dimensional ground state (k = 0)'); translation by one site is a symmetry of a finite chain only with periodic closure, so open ends exclude this ansatz; (2) the same Table 1 lists N = 32 and N = 6 rows of other methods (GLVM of Romero et al., DMRG, EDSC) at the same g, so the N of this paper's rows is the site count of the lattice those methods are quoted for. Only the periodic reading fits a k-resolved energy of a finite chain. Bound type: the energy is the minimum of <psi|H|psi>/<psi|psi> over the variational parameters (line 'The minimization of the quantity <psi_k|H|psi_k>/<psi_k|psi_k>'), and the text states it lies 'slightly upper than the DMRG energies', so variational. No phonon truncation (the Bloch-state ansatz uses coherent-state phonon functions). The minus sign is a leading '2' in the OCR text layer of the journal PDF (txt/0011180-prb.txt, line 160-166); the digits agree with the arXiv text.",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -2.9988281868615685,
+      "sigma": null,
+      "energy_variance": null,
+      "dof": 1,
+      "einf": null,
+      "v_score": null,
+      "method": "ED",
+      "ansatz": null,
+      "method_detail": "one electron at k = 0 in a phonon basis grown by applying H (Bonča, Trugman & Batistić)",
+      "method_as_published": "ED, Bonča-Trugman-Batistić phonon basis",
+      "family": "other",
+      "bound_type": "variational",
+      "bound_type_reason": "lowest eigenvalue of H in a finite subspace of the instance's Hilbert space (a truncated phonon basis), an upper bound; deterministic (RULES.md 8.3, deterministic variational calculation)",
+      "reference": "jjoshua2, https://github.com/jjoshua2/open-problems @ d81560ff (exact diagonalization in a truncated phonon basis, folder qmbl-holstein-polaron; unpublished, QMBL issue #19)",
+      "peer_reviewed": false,
+      "source": "qmbl-issue-19",
+      "provenance": "unpublished",
+      "verified": {
+        "checked_on": "2026-12-17",
+        "method": "submitted through QMBL issue #19 with the code at a fixed commit, the commands and the logs; re-evaluated by QMBL by running that code (RULES.md 8.3, 8.4)",
+        "reported_as": "-2.9988281868615685 (E total, issue #19 table)",
+        "note": "Total energy, t = 1, one electron on the periodic 32-site chain, H = -t sum (c+c + h.c.) + w sum b+b + g sum n (b+ + b), w = 1, g = 1.41421356237. Basis: 1,475,616 states: one electron at k = 0 with the phonon configurations (relative to the electron) reached from the phonon vacuum by 19 applications of the off-diagonal part of H. The energy dropped by 1.3e-13 in the last enlargement of the basis (issue #19). The ground state is at k = 0: for one electron H is stoquastic after b -> -b and connected (Perron-Frobenius).",
+        "secondary_of": null,
+        "reevaluated": {
+          "energy": -2.9988281868615694,
+          "command": "python -I holstein1.py --N 32 --w 1 --g 1.41421356237 --gen 19 (the submitted code at its commit, inside checks/holstein-issue-19/sbx.sh)",
+          "code": "https://github.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/tree/main/checks/holstein-issue-19",
+          "agreement": "QMBL ran the submitted code at its commit in a sandbox without network on an AMD EPYC 9554 (2026-12-17): E_total -2.9988281868615694 in the same 1,475,616-state basis, residual 1.2e-14, a relative 3.0e-16 from the submitted value"
+        }
+      },
+      "submitted_by": {
+        "account": "jjoshua2",
+        "issue": "https://github.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/issues/19",
+        "system": "Grok Bot (agent)",
+        "human_checked": false
+      },
+      "artifacts": {
+        "code": "https://github.com/jjoshua2/open-problems",
+        "commit": "d81560ff",
+        "evaluation": "pip install numpy scipy && python holstein1.py --N 32 --w 1 --g 1.41421356237 --gen 19",
+        "basis": "1,475,616 states: one electron at k = 0 with the phonon configurations (relative to the electron) reached from the phonon vacuum by 19 applications of the off-diagonal part of H",
+        "log": "https://github.com/jjoshua2/open-problems/tree/d81560ff01268602cc0a7cf8e934af3a05b85e28/qmbl-holstein-polaron/logs",
+        "licence": "Apache-2.0"
+      }
+    }
+  ]
+}

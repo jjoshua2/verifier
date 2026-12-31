@@ -1,0 +1,69 @@
+{
+  "model": "Holstein",
+  "lattice": "chain",
+  "n_sites": 12,
+  "boundary": "O",
+  "params": {
+    "t": 1,
+    "w": 1,
+    "g": 1,
+    "spinless": false,
+    "N_up": 2,
+    "N_dn": 2
+  },
+  "instance_id": "Holstein/chain_12_O_e4_w1_g1",
+  "rows": [
+    {
+      "energy": -10.782,
+      "sigma": null,
+      "energy_variance": null,
+      "dof": 4,
+      "einf": null,
+      "v_score": null,
+      "method": "DMRG",
+      "ansatz": null,
+      "method_detail": "up to 2^5 − 1 = 31 phonons per site, up to 400 density-matrix eigenstates kept",
+      "method_as_published": "DMRG, m = 400",
+      "family": "tensor network",
+      "bound_type": "variational",
+      "bound_type_reason": "variational ansatz at a stated size; energy is an upper bound (assigned during source reading)",
+      "reference": "Chakraborty, Tezuka & Min, Interacting-Holstein and extended-Holstein bipolarons, Phys. Rev. B 89, 035146 (2014), doi:10.1103/PhysRevB.89.035146, arXiv:1306.4751",
+      "peer_reviewed": true,
+      "source": "sweep-allresults-2026-11-16",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-16",
+        "method": "source text of arXiv:1306.4751 read locally (arXiv HTML or pypdf layout text); value copied from the harvested cell and the text, no LLM transcription of numbers; first reading and an adversarial second reading (2026-11-16)",
+        "reported_as": "−10.782",
+        "note": "Table I, 12 sites, column E4 (DMRG) (line 118); version read: arXiv text (sources/1306.4751.txt); the journal version was not reached from this session, to be read on the verification pass (RULES.md 8) | Eq. (1), lines 46-56: H = -sum (t c+_i,s c_i+1,s + h.c.) + ω sum a+a + gω sum f_j(i) n_i,s (a+_j + a_j) + U sum n n; Holstein for f_j(i) = δ_ij and U = 0; λ = ω g^2 / (2t) for the Holstein case (Eq. 3, lines 71-75), so the coefficient of n_i(a+ + a) is G = gω with λ = G^2/(2tω); ω = 1, λ = 0.5 gives G = 1. Table I (lines 110-121): E4 in units of t, four electrons (2 up, 2 down, line 129); SC-VAED in periodic and DMRG in open boundaries (lines 130-132).",
+        "secondary_of": null,
+        "journal_read": {
+          "checked_on": "2026-11-18",
+          "scope": "value",
+          "method": "arXiv:1306.4751v2 (qmbl sources/1306.4751.txt) and journal Phys. Rev. B 89, 035146 (2014), APS PDF (run sources/J-PhysRevB.89.035146.txt, pypdf layout)",
+          "location": "Table I, 12 sites, column E4 (DMRG) (arXiv lines 118-121; journal p. 035146-2)",
+          "reported_as": "−10.782 total, units of t, four electrons (2 up, 2 down), ω = 1.0, λ = 0.5",
+          "conversion": "total, no shift: H has + gω Σ f_j(i) n_i,σ (a†_j + a_j) and ω Σ a†a without zero-point term; Holstein f_j(i) = δ_ij; λ = ωg²Σf²/(2t) = 0.5 at ω = 1 gives g = 1 and coefficient gω = 1 = instance g",
+          "note": "Value, boundaries, filling and couplings agree; the journal prints the same digits as the arXiv text. Corrected on the same pass: method_detail (method_names.mjs).",
+          "source_entry": "SP1-holstein#12 (qmbl-verify 2026-11-18)"
+        }
+      },
+      "compute": {
+        "parameters": null,
+        "gpu_hours": null,
+        "device": null,
+        "n_devices": null,
+        "samples": null,
+        "wall_clock": null,
+        "cpu_core_hours": null,
+        "bond_dimension": 400,
+        "iterations": null,
+        "reported_as": "method string: \"DMRG, m = 400\"",
+        "source": "the row's published method string (scripts/method_names.mjs, 2026-09-17)",
+        "scope": "row",
+        "confidence": "high",
+        "note": "Only the numbers the method string states; nothing else about this run's cost is recorded."
+      }
+    }
+  ]
+}
