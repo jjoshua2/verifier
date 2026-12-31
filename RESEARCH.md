@@ -349,11 +349,13 @@ Nuclei without a potential in the row, usually hydrogen, keep all their electron
 
 A pseudopotential acts differently on s, p and d waves. For each electron near a core the verifier turns the electron around the
 nucleus and averages psi over the directions, 12 in the first measurement and 26 in the second, at a random angle that depends on the
-configuration and the seed. That average has no error in the mean for any psi, so the energy stays an upper bound. The locality
-approximation of other codes is not used. It costs up to 12 or 26 more evaluations of psi per electron close to a core.
+configuration and the seed. One such average is a random estimate of the
+exact one. Over all angles it has no error for any psi, so a pair's energy is an estimate of the state's true energy, with the usual
+error bars and no bias from the angles. The two measurements use other angles and other sets of directions, and their agreement
+tests this. The locality approximation of other codes is not used. It costs up to 12 or 26 more evaluations of psi per electron close to a core.
 
-- **Checks.** Every score recomputes the potential on 4 samples with plain loops. The lower bound uses the potential itself, and for one
-  electron it is the exact energy up to 0.2 percent.
+- **Checks.** Every score recomputes the potential on 4 samples with plain loops. The lower bound uses the potential itself, with levels from a
+  fine grid and a margin of 0.2 percent. For one electron it is the exact energy up to that margin.
 - **Known states** (`neel-check`): pyscf's Hartree-Fock determinant with the same potential.
 
 - **eCEPP** (28 rows). The tables are those of J. R. Trail and R. J. Needs, J. Chem. Phys. 146, 204107 (2017), CC BY 4.0, as copied by the

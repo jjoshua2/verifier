@@ -41,13 +41,17 @@ def ecepp(folder: Path) -> dict:
 
 
 if __name__ == "__main__":
-    out = {"source": f"pyscf {__version__}"}
+    out = {"source": f"pyscf {__version__} (Apache-2.0)",
+           "source of ecepp": "J. R. Trail and R. J. Needs, J. Chem. Phys. 146, 204107 (2017), CC BY 4.0, "
+                              "repository.cam.ac.uk/items/09dddc1a-3c6d-4d65-944f-fea0fd110a95, as copied by "
+                              "github.com/QMCPACK/pseudopotentiallibrary at commit ff8f002e7079"}
     for name, elements in ELEMENTS.items():
         out[name] = {}
         for e in elements.split():
             core, channels = load_ecp(name, e)
             t = {"core": core, "channels": {}}
             for l, powers in channels:
+                assert l <= 3 and not any(x for rows in powers for _, _, *so in rows for x in so)      # no spin-orbit part to lose
                 terms = [[k - 2, float(a), float(c)] for k, rows in enumerate(powers) for a, c, *so in rows if c != 0]
                 t["channels"]["local" if l < 0 else str(l)] = terms
             out[name][e] = t
