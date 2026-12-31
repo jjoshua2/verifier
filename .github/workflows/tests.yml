@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [isolation, second, resume, score, heg, basis, space, pseudo, spins, continuum, rest]
+        group: [isolation, second, resume, score, heg, basis, space, pseudo, spins, continuum, scripts, rest]
     name: ${{ matrix.group }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -30,7 +30,7 @@ jobs:
           cache: pip
           cache-dependency-path: requirements*.txt
       - run: python -m pip install -r requirements.txt -r requirements-chem.txt -r requirements-mps.txt -r requirements-test.txt
-      - if: matrix.group == 'rest'
+      - if: matrix.group == 'rest' || matrix.group == 'scripts'
         run: python -m pip install -r requirements-torch.txt --index-url https://download.pytorch.org/whl/cpu
       # A submitted state runs in namespaces of its own (qrec_verify/isolate.py), which Ubuntu 24.04 forbids to ordinary users.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
