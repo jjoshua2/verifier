@@ -461,6 +461,6 @@ def info(inst: dict) -> dict:
             "units": "hartree, total energy with the nuclear repulsion", **rows, "lower_bound": floor(mol),
             "budget_samples": budget_of(mol), "sampler": dict(ATOMS, n_chains=MOL.CHAINS),
             "known_state": "neel-check scores the UHF determinant (6-31G) against pyscf's UHF energy",
-            **({"note": "Listed energies of the rows with core polarization seem to leave out the part that couples electrons. For Be the "
-                        "whole term, used here, is 1.1 millihartree higher (RESEARCH.md)"}
+            **({"note": "The source of the listed energy shows core polarization without the part that couples electrons. The whole term is "
+                        "used here, for Be about 1.1 millihartree higher (RESEARCH.md)"}
                if any("polarization" in t for _, t in getattr(mol, "potentials", ())) and mol.n > 1 else {})}
