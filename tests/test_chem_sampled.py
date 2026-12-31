@@ -244,3 +244,20 @@ def test_a_call_takes_as_many_samples_as_fit_in_one_batch(monkeypatch):
     kernel({}, some(system, 40))
     per = CS.ROWS // kernel.rows
     assert per > 1 and sizes == [per] * -(-40 // per)
+
+
+@pytest.mark.parametrize("second", [False, True])
+def test_the_state_never_gets_more_than_the_chunk_a_caller_asks_for(monkeypatch, second):
+    d, system = small(monkeypatch, 3, 2)
+    model, sizes = Rough(2 * system.n_sites), []
+
+    class Seen:
+        def apply(self, variables, x):
+            sizes.append(len(x))
+            return model.apply(variables, x)
+    x = some(system, 5)
+    want = CS.LocalEnergy(system, model, seed=4, second=second, doubles=64)({}, x)
+    k = CS.LocalEnergy(system, Seen(), seed=4, second=second, doubles=64, chunk_size=50)
+    e = k({}, x)
+    assert k.rows > 50 and np.allclose(e, want, rtol=1e-12, atol=0)
+    assert CS.kernel_check(k, {}, x, 1e-9, ek=e)["pass"] and max(sizes) == 50

@@ -1090,7 +1090,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     if getattr(system.hamiltonian, "factorised", False) and kernel is None:      # (research) any state above chem.MAX_ORBITALS
         from . import chem_sampled
         sampler, desc, occupation = chem_sampled.sampler(system, inst, model, variables, seed=seed, second=second, n_chains=sampler.n_chains)
-        kernel = chem_sampled.LocalEnergy(system, model, seed=seed, second=second, occupation=occupation)
+        kernel = chem_sampled.LocalEnergy(system, model, seed=seed, second=second, occupation=occupation, chunk_size=chunk_size)
         log(f"[score] {kernel.rows} connected configurations asked for each sample, the double excitations drawn at random")
     drawn = getattr(kernel, "sampled_doubles", False)
     if second:
