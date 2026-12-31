@@ -19,7 +19,7 @@ own samples.
     --state python:file.py:NAME [--params FILE]            numpy host function
 
     python op_verify.py info        --instance-file F
-    python op_verify.py neel-check  --instance-file F          (spins: Neel state at full size; t-J: one configuration)
+    python op_verify.py neel-check  --instance-file F          (spins: Neel state at full size; t-J: one configuration; quantum dots: oscillator determinant)
     python op_verify.py fermi-sea   --instance-file F          (fermions: Fermi sea at full size)
     python op_verify.py logpsi-check --instance-file F --state model.py:build_model --params state.msgpack --configs x.npz
     python op_verify.py ed-gate     --instance-file F --state ... --params ... --small SPEC --seed S
@@ -65,7 +65,8 @@ from qrec_verify import score as SC            # noqa: E402
 from qrec_verify import external as EX         # noqa: E402
 from qrec_verify import continuum as CT       # noqa: E402
 
-VERSION = "op-verify 1 (qrec_verify v1.14)"
+VERSION = "op-verify 1 (qrec_verify v1.15)"
+EXACT_RTOL = 1e-9   # (v1.14.4) relative float tolerance of the below-exact check, as publish.mjs DETERMINISTIC_RTOL
 AGREE_SIGMAS = 2.5
 RECORD_SIGMAS = 2.0
 DETERMINISTIC_RTOL = 1e-11      # two exact evaluations of one state (sigma 0) must agree to this
@@ -168,7 +169,9 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
                                for r in inst["rows"] if r.get("bound_type") in ("projected", "extrapolated")
                                and not r.get("defect") and out["energy_total"] < r["energy"]]
     ex = I.exact_record(inst)
-    if ex is not None and out["energy_total"] < ex["energy"] - 3 * math.hypot(out["sigma_total"], ex.get("sigma") or 0.0):
+    # (v1.14.4) plus float rounding: a deterministic energy equal to the exact one may sit 1e-15 below it
+    if ex is not None and out["energy_total"] < ex["energy"] - 3 * math.hypot(out["sigma_total"], ex.get("sigma") or 0.0) \
+            - EXACT_RTOL * abs(ex["energy"]):
         problems.append("below the exact energy: a bug, not a result")
     out["problems"] = problems
     out["verified"] = not problems
@@ -198,6 +201,8 @@ def main(argv=None):
         p.add_argument("--kernel", default=None, help="file.py:factory(model, instance) -> fn(variables, x) -> e_loc")
         p.add_argument("--max-hours", type=float, default=SC.MAX_HOURS_DEFAULT)
         p.add_argument("--chunk-size", type=int, default=None)
+        p.add_argument("--progress", default=None,
+                       help="(v1.14.3) file the samplers rewrite after each block: '<samples> <budget> <seconds>'")
         p.add_argument("--min-samples", type=int, default=None)
         p.add_argument("--sigma-target", type=float, default=None)
         if name == "score":
@@ -263,7 +268,14 @@ def main(argv=None):
         r = hf_check(inst, seed=0)
         print(SC.to_json(r))
         return 0 if r["pass"] else 1
-    from qrec_verify import molecule as MOL
+    from qrec_verify import molecule as MOL, quantum_dot as QD
+    if a.cmd == "info" and inst["model"] == "QDot2D":           # (v1.15) electrons in a 2D harmonic trap
+        print(SC.to_json(QD.info(inst)))
+        return 0
+    if a.cmd == "neel-check" and inst["model"] == "QDot2D":
+        r = QD.determinant_check(inst)
+        print(SC.to_json(r))
+        return 0 if r["pass"] else 1
     if a.cmd == "info" and MOL.is_continuum_hydrogen(inst):     # (v1.10) hydrogen in continuous space
         mol = MOL.molecule_of(inst)
         t, q = I.target(inst), I.record(inst)
@@ -381,12 +393,17 @@ def main(argv=None):
         return 0 if ok else 1
 
     # score
+    from qrec_verify import progress
+    progress.start(getattr(a, "progress", None))
     st = load(inst)
     model, variables = st.model, st.variables
-    if inst["model"] in I.HEG_MODELS or MOL.is_continuum_hydrogen(inst):
-        ev = CT.evaluate if inst["model"] in I.HEG_MODELS else MOL.evaluate    # (v1.10) hydrogen, basis none
+    if EX.continuous(inst):
+        # the electron gas; (v1.15) a quantum dot; (v1.10) hydrogen, basis none
+        ev, unit = ((CT.evaluate, "E/electron") if inst["model"] in I.HEG_MODELS else
+                    (QD.evaluate, "E (total)") if inst["model"] == "QDot2D" else (MOL.evaluate, "E/atom"))
         card = ev(inst, model, variables, seed=a.seed, max_hours=a.max_hours,
-                  min_samples=a.min_samples, state_id=str(pathlib.Path(a.params or a.state)), second=a.second)
+                  min_samples=a.min_samples, state_id=str(pathlib.Path(a.params or a.state)), second=a.second,
+                  chunk=a.chunk_size or 64)    # (v1.14.2) --chunk-size bounds the local-energy batches here too
         card["seed"] = a.seed
         card["verifier"] = VERSION
         card["state_spec"] = a.state
@@ -396,7 +413,7 @@ def main(argv=None):
         out = SC.to_json(card)
         if a.out:
             pathlib.Path(a.out).write_text(out)
-        print(f"[score] E/{'electron' if inst['model'] in I.HEG_MODELS else 'atom'} {card['energy_per_site']:.8f} "
+        print(f"[score] {unit} {card['energy_per_site']:.8f} "
               f"+- {card['sigma_per_site']:.2g} Ha, "
               f"status {card['status']}, qualified {card['qualified']}")
         return 0

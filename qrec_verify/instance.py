@@ -49,6 +49,8 @@ def per_site_divisor(inst: dict) -> float | None:
         return float(inst["n_sites"])
     if inst["model"] in ("Hubbard", "tV") or inst["model"] in HEG_MODELS:
         return float(inst["n_sites"])   # the electron gas: hartree per electron
+    if inst["model"] == "QDot2D":                  # (v1.15) RULES.md 16.2, units.mjs: the total energy, divisor 1
+        return 1.0
     return None
 
 
@@ -190,7 +192,7 @@ def expected_dof(inst: dict) -> int | None:
         return int(inst["n_sites"])
     if inst["model"] == "tV":
         return int(inst["params"]["Nf"])
-    if inst["model"] in ("Hchain", "Hsheet"):      # RULES.md 13.2: dof is N
+    if inst["model"] in ("Hchain", "Hsheet", "QDot2D"):      # RULES.md 13.2, 16.2: dof is N
         return int(inst["n_sites"])
     if inst["model"] == "tJ":                      # DATA.md: N_up + N_dn
         return int(inst["params"]["N_up"]) + int(inst["params"]["N_dn"])
