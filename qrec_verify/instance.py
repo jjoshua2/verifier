@@ -61,6 +61,8 @@ def per_site_divisor(inst: dict) -> float | None:
 def lattice_dims(inst: dict) -> tuple[int, int]:
     """(lx, ly) of a square or rectangular lattice: 'square' is L x L, 'rectangular-AxB' is A x B."""
     lat, n = inst["lattice"], int(inst["n_sites"])
+    if lat == "chain":                              # an n x 1 strip, its second axis open (boundary_axes)
+        return n, 1
     if lat == "square":
         L = int(round(n ** 0.5))
         if L * L != n:
@@ -96,6 +98,27 @@ def triangular_dims(inst: dict) -> tuple[str, int]:
     raise ValueError(f"unsupported triangular cluster: {n} sites, boundary {b!r}")
 
 
+def triangular_xc_dims(inst: dict) -> tuple[int, int] | None:
+    """(w, L) of a triangular XC cylinder, lattice 'triangular-XC<w>x<L>', boundary 'PO': w rows around the periodic
+    circumference, L sites along the open axis, which is a nearest-neighbour direction. None for another lattice."""
+    m = re.fullmatch(r"triangular-XC(\d+)x(\d+)", inst.get("lattice", ""))
+    if not m:
+        return None
+    w, L = int(m.group(1)), int(m.group(2))
+    if w * L != int(inst["n_sites"]) or inst.get("boundary") != "PO":
+        raise ValueError(f"{inst['lattice']}: {inst['n_sites']} sites, boundary {inst.get('boundary')!r}; expected {w * L}, 'PO'")
+    return w, L
+
+
+def provisional(inst: dict) -> str | None:
+    """Why a result on this row is provisional: the verifier had to assume a part of its geometry. Such a pair can be verified for the
+    Hamiltonian as built, and is no claim or record on the row until QMBL or the source states that part."""
+    if inst.get("model") in ("J1J2", "Heisenberg") and inst.get("lattice", "").startswith("triangular-XC"):
+        return ("the shape of the cylinder's open ends is assumed: every row is cut after the same number of sites. The row's file does "
+                "not give it, and other ends shift the energy (RESEARCH.md)")
+    return None
+
+
 def is_frustrated(inst: dict) -> bool:
     """A kagome, pyrochlore or shuriken instance (v1.9; qrec-verifier v1.9)."""
     return re.match(r"(kagome|pyrochlore|shuriken|honeycomb)\b", inst.get("lattice", "")) is not None
@@ -106,6 +129,8 @@ def frustrated_dims(inst: dict) -> tuple[str, tuple[int, ...]]:
     site count (hamiltonians.frustrated_cluster):
       kagome-LxM        n = 3 L M: the L a1 x M a2 rhombic torus (VarBench kagome-2x3, -4x4, -6x6, -8x8);
                         Lauchli et al.'s named clusters (kagome-24, -36a, ...) are not supported;
+      kagome-2r3x2r3-LxM  n = 36 L M: the L x M torus of the 36-site cell with edges of 2 sqrt 3, turned by 30 degrees
+                        (arXiv:1011.3954's 576 = 36 x 4 x 4 sites);
       shuriken          n = 6 L^2: the L x L torus of the square cell;
       pyrochlore-AxBxC  n = 4 A B C: A x B x C primitive fcc cells ('pyrochlore', Astrakhantsev et al. and StdFace);
                         n = 16 A B C: A x B x C cubic cells ('pyrochlore-cubic', e.g. the 128-site 2x2x2)."""
@@ -122,6 +147,11 @@ def frustrated_dims(inst: dict) -> tuple[str, tuple[int, ...]]:
         L, M = int(m.group(1)), int(m.group(2))
         if 3 * L * M == n:
             return "kagome", (L, M)
+    m = re.fullmatch(r"kagome-2r3x2r3-(\d+)x(\d+)", lat)
+    if m:
+        L, M = int(m.group(1)), int(m.group(2))
+        if 36 * L * M == n:
+            return "kagome-2r3x2r3", (L, M)
     if lat == "shuriken":
         L = int(round((n / 6) ** 0.5))
         if 6 * L * L == n:
@@ -177,6 +207,10 @@ def tfising_dims(inst: dict) -> tuple[int, int, tuple[str, str], float]:
 def boundary_axes(inst: dict) -> tuple[str, str]:
     """QMBL boundary string per axis: 'P' -> (P, P), 'PA' -> (P, A), 'O' -> (O, O)."""
     b = inst.get("boundary", "P")
+    if inst.get("lattice") == "chain":
+        if b not in ("P", "A", "O"):
+            raise ValueError(f"chain boundary {b!r}")
+        return b, "O"
     if len(b) == 1:
         return b, b
     if len(b) == 2:

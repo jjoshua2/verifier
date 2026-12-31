@@ -194,14 +194,17 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
                                 "method": r.get("method")}
                                for r in inst["rows"] if r.get("bound_type") in ("projected", "extrapolated")
                                and not r.get("defect") and out["energy_total"] < r["energy"]]
-    ex = I.exact_record(inst)
+    assumed = I.provisional(inst)
+    if assumed:                             # verified for the Hamiltonian as built: no comparison with a listed value and so no claim
+        out.update(provisional=assumed, target=None, gap=None, new_record=False, below_estimates=[], first_state_candidate=False)
+    ex = None if assumed else I.exact_record(inst)
     if ex is not None:
         out["exact_check"] = I.exact_check(ex, out["energy_total"], out["sigma_total"])
         if out["exact_check"]["below"]:
             problems.append("below the exact energy: a bug, not a result")
     out["problems"] = problems
     out["verified"] = not problems
-    out["claim_ready"] = not problems and (not out["below_estimates"] or out["second_sampler"])
+    out["claim_ready"] = not problems and not assumed and (not out["below_estimates"] or out["second_sampler"])
     if problems and out.get("first_state_candidate"):
         out["first_state_candidate"] = False
     if problems and out["new_record"]:
@@ -488,6 +491,8 @@ def main(argv=None):
         info["known_state"] = SC.known_state(inst)
         print(SC.to_json(info))
         return 0
+    if a.cmd == "neel-check" and inst["model"] == "Hubbard":        # no known state with a pass or fail on this lattice size
+        ap.error("neel-check has no known state for Hubbard. fermi-sea gives the free electrons' exact energy")
     if a.cmd == "neel-check":
         r = SC.known_state(inst) if inst["model"] in I.BOSON_MODELS | {"tJ", "Hchain", "Hsheet", "Impurity"} else SC.neel_check(inst)
         print(SC.to_json(r))

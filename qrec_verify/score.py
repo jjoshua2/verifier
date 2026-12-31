@@ -1225,6 +1225,8 @@ def neel_check(inst: dict) -> dict:
         return stripe_check(inst)
     if I.is_frustrated(inst):
         return frustrated_check(inst)
+    if inst.get("lattice") == "chain" or I.triangular_xc_dims(inst):
+        return strip_check(inst)
     if I.is_shastry(inst):
         return shastry_check(inst)
     system = Hm.build(inst)
@@ -1312,7 +1314,8 @@ def frustrated_check(inst: dict) -> dict:
     kind, ext = system.meta["cluster"]
     n, nb = system.n_sites, system.meta["n_basis"]
     cells = n // nb
-    if kind == "kagome":
+    if kind.startswith("kagome"):
+        cells = n // 3
         if cells % 2:
             raise ValueError("the kagome known state needs an even number of cells")
         z = [(1, -1, 1 - 2 * (c % 2))[s] for c in range(cells) for s in range(3)]
@@ -1330,6 +1333,26 @@ def frustrated_check(inst: dict) -> dict:
         raise RuntimeError("known state is not in S^z = 0")
     z = np.array(z)
     return _known(inst, f"{kind} configuration pair (frustrated_check)", _diagonal_pair(system, [z, -z]), expected)
+
+
+def strip_check(inst: dict) -> dict:
+    """Known state at full size of a spin chain and a triangular XC cylinder: a configuration and its spin flip, which differ
+    everywhere, so the energy is H's diagonal (Pauli units, J1 = 1).
+      chain  Neel: N (J2 - 1) periodic (N even), -(N - 1) + (N - 2) J2 open;
+      XC     alternating rows: w (L - 1) bonds along the axis agree and w (2 L - 1) do not; of the second neighbours w L straight
+             around agree and w (2 L - 3) do not: -w L - w (L - 3) J2."""
+    system = Hm.build(inst)
+    n, J2 = system.n_sites, system.meta["J2"]
+    if inst["lattice"] == "chain":
+        if n % 2:
+            raise ValueError("the Neel pair needs an even chain")
+        z = np.array([1 - 2 * (i % 2) for i in range(n)])
+        expected = n * (J2 - 1.0) if system.meta["boundary"] == "P" else -(n - 1.0) + (n - 2) * J2
+    else:
+        w, L = system.meta["cluster"][1]
+        z = np.array([1 - 2 * (c[1] % 2) for c in system.meta["coords"]])
+        expected = -float(w * L) - w * (L - 3) * J2
+    return _known(inst, "configuration pair (strip_check)", _diagonal_pair(system, [z, -z]), expected)
 
 
 def shastry_check(inst: dict) -> dict:
@@ -1493,7 +1516,8 @@ def known_state(inst: dict) -> dict:
 
 def fermi_sea_reference(inst: dict) -> dict:
     """Exact energy of a free-fermion determinant of plane waves (uniform density) on the instance:
-    E_kin(FS) + U N_up N_dn / N (= einf when there are no V terms). The lowest single-particle
+    E_kin(FS) + U N_up N_dn / N (= einf when there are no V terms). With an open edge the density is not
+    uniform, and the U term is the sum of U n_up n_dn over the sites. The lowest single-particle
     levels of the verifier's own hopping matrix; a degenerate open shell is listed. With V terms
     the determinant's <n_i n_j> carries exchange holes, so no closed value is given here."""
     hp = I.hubbard_params(inst)
@@ -1503,7 +1527,7 @@ def fermi_sea_reference(inst: dict) -> dict:
         for i, j, s in bonds:
             h[i, j] += -t * s
             h[j, i] += -t * s
-    ev = np.sort(np.linalg.eigvalsh(h))
+    ev, orb = np.sort(np.linalg.eigvalsh(h)), np.linalg.eigh(h)[1]
     nu, nd = hp["n_up"], hp["n_dn"]
     ek = float(ev[:nu].sum() + ev[:nd].sum())
     if hp["V1"] or hp["V2"]:
@@ -1511,13 +1535,21 @@ def fermi_sea_reference(inst: dict) -> dict:
     else:
         einf = hp["U"] * nu * nd / n
     tol = 1e-9
+    note = ("valid for a determinant of momentum eigenstates (uniform density); a real "
+            "combination inside a partly filled degenerate shell can change the U term")
+    if einf is not None and "O" in str(inst.get("boundary", "P")):      # an open edge: the density differs from site to site
+        if all(k in (0, n) or ev[k] - ev[k - 1] > tol for k in (nu, nd)):
+            einf = float(hp["U"] * np.sum(np.sum(orb[:, :nu] ** 2, 1) * np.sum(orb[:, :nd] ** 2, 1)))
+            note = "the U term is summed over the sites, whose densities differ near an open edge"
+        else:
+            einf = None
+            note = "no U term: with an open edge it depends on the choice inside a partly filled degenerate shell"
     shell_up = (float(ev[nu - 1]), int(np.sum(np.abs(ev - ev[nu - 1]) < tol)), int(np.sum(ev[:nu] > ev[nu - 1] - tol)))
     tot = None if einf is None else ek + einf
     return {"instance_id": inst["instance_id"], "E_kin_FS": ek, "U_term": einf, "expected_total": tot,
             "expected_per_site": None if tot is None else tot / n,
             "last_shell": {"energy": shell_up[0], "degeneracy": shell_up[1], "occupied_in_shell": shell_up[2]},
-            "note": "valid for a determinant of momentum eigenstates (uniform density); a real "
-                    "combination inside a partly filled degenerate shell can change the U term"}
+            "note": note}
 
 
 # ------------------------------------------------------------------ decisions
@@ -1562,6 +1594,9 @@ def claim_rule(inst: dict, *cards: dict) -> dict:
     E, sig = c["energy_total"], c["sigma_total"]
     out.update({"energy_total": E, "sigma_total": sig, "energy_per_site": E / div, "sigma_per_site": sig / div,
                 "state": c.get("state_hash")})
+    if I.provisional(inst):
+        out.update(claim=False, why_not=f"provisional: {I.provisional(inst)}")
+        return out
     rec = I.target(inst)
     if rec is None:
         out.update(claim=False, why_not="the instance has no variational energy to beat")

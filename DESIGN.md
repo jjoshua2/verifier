@@ -366,6 +366,14 @@ no other region exists.
 - **Anchors on a torus.** The maps that pull an electron to a proton use its nearest image and only shrink, so they stay one to one.
 - **Open.** Weight that no map or crowded start leads to stays unseen, as for the electron gas.
 
+## Research fork (2026-12-30): spin chains and two clusters
+
+- Every new lattice goes through `hamiltonians.spin_lattice`, so the sampled Hamiltonian and the matrix product operator use the
+  same bonds. Hubbard's chain is an n x 1 strip with an open second axis, as for the Ising chain.
+- The 576-site kagome torus is one more entry of FRUSTRATED with a 36-site cell. Tests place each site on the infinite kagome
+  lattice and count bonds by brute force over images. The XC cylinder is counted the same way.
+- The chain is compared with a matrix from bit patterns, and at J2 = 1/2 with the exact dimer state.
+
 ## Open: ways not closed yet
 
 - **Weight the compression maps do not reach** (v1.13 sees only what its maps reach). Continuous space: for the
