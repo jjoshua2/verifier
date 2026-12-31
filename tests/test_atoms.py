@@ -47,6 +47,20 @@ def test_other_hamiltonians_are_refused(change):
         A.molecule_of(dict(inst, params=dict(inst["params"], **change)))
 
 
+def test_a_missing_basis_and_bad_nuclei_are_refused():
+    """A row that does not say "none" might mean a Gaussian basis, and a broken geometry is an invalid instance, no crash."""
+    inst = A.small_instance("Li-H:3.015")
+    geo = inst["params"]["geometry"]
+    bad = [dict(basis=None), dict(geometry=[geo[0], {"el": "H"}]), dict(geometry=[geo[0], {"r": [0, 0, 3.0]}]),
+           dict(geometry=[geo[0], {"el": "H", "r": [0, 0]}]), dict(geometry=[geo[0], {"el": "H", "r": [0, 0, "x"]}]),
+           dict(geometry=[geo[0], None]), dict(geometry=[geo[0], {"el": ["H"], "r": [0, 0, 3.0]}])]
+    for change in bad:
+        with pytest.raises(ValueError):
+            A.molecule_of(dict(inst, params=dict(inst["params"], **change)))
+    with pytest.raises(ValueError, match="basis"):
+        A.molecule_of(dict(inst, params={k: v for k, v in inst["params"].items() if k != "basis"}))
+
+
 def test_potential_and_floor():
     mol = A.molecule_of(A.small_instance("Li-H:3.015"))
     x = A.start_positions(np.random.default_rng(1), mol, 6)
