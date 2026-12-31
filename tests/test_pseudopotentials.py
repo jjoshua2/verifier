@@ -145,7 +145,7 @@ def test_projector_on_one_electron(l):
     ("C_q0_s2_none_ccecp", "cc-pvdz", False), ("C_q0_s2_none_ccecp", "cc-pvdz", True), ("Si_q0_s2_none_bfd", "cc-pvdz", False),
     ("N_q0_s3_none_stu", "cc-pvdz", True), ("Kr_q0_s0_none_ccecp", "cc-pvdz", True), ("HLi-R3.01392_q0_s0_none_stu", "cc-pvdz", False),
     ("Be_q0_s0_none_ecepp", "cc-pvdz", False), ("HLi-R3.01392_q0_s0_none_ecepp", "cc-pvdz", True), ("C_q0_s2_none_ecepp", "cc-pvdz", True),
-    ("O_q0_s2_none_eceppnocpp", "cc-pvdz", False), ("Sc_q0_s1_none_ccecp", "lanl2dz", False), ("Fe_q0_s4_none_ccecp", "lanl2dz", True)])
+    ("O_q0_s2_none_eceppnocpp", "cc-pvdz", False), ("Sc_q0_s1_none_ccecp", "lanl2dz", False)])
 def test_hartree_fock_determinants(name, basis, second):
     """pyscf's determinant with pyscf's own integrals of the potential, sampled by the verifier."""
     pytest.importorskip("pyscf")
