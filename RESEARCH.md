@@ -360,6 +360,22 @@ it is. The energy is the total of the cell in hartree with the proton repulsion,
 
 Not covered: other elements, twists, basis sets, and saved progress.
 
+## Spin chains, the open Hubbard chain and two clusters
+
+These rows are scored like the other spin and Hubbard rows, sampled or as a matrix product state:
+
+| Rows | Sites |
+|---|---|
+| `J1J2/chain_100_P_J2`, J2 0.1, 0.2, 0.3, 0.4 and 0.6 | position on the ring. J1 joins neighbours, J2 second neighbours |
+| `Hubbard/chain_24_O_10_8` | position on the open chain. 10 electrons of each spin |
+| `Heisenberg/kagome-2r3x2r3-4x4_576_P` | 4 x 4 copies of the 36-site cell with edges 2 (a1 + a2) and 2 (2 a2 - a1). In a cell, 12 kagome cells at u (1, 1) + v (-1, 2) + (0, 0), (0, 1) or (1, 0), each with its three sites in NetKet's order |
+| `J1J2/triangular-XC6x24_144_PO_0.12` | row y, then position x along the open axis: y 24 + x at (x + (y mod 2) / 2, y sqrt 3 / 2) |
+
+**One assumption.** QMBL's file gives the width, the length and the direction of the cylinder and not the shape of its open ends. This
+verifier cuts every row after 24 sites, which leaves zigzag ends, the usual XC cylinder. Other ends would shift the energy.
+
+`op_verify.py info` prints the bond counts, and `neel-check` scores a known configuration at the instance's full size.
+
 ## Research-stable 2.8.0
 
 ### Harmonic quantum dots

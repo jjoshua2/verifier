@@ -1201,6 +1201,8 @@ def neel_check(inst: dict) -> dict:
         return stripe_check(inst)
     if I.is_frustrated(inst):
         return frustrated_check(inst)
+    if inst.get("lattice") == "chain" or I.triangular_xc_dims(inst):
+        return strip_check(inst)
     if I.is_shastry(inst):
         return shastry_check(inst)
     system = Hm.build(inst)
@@ -1288,7 +1290,8 @@ def frustrated_check(inst: dict) -> dict:
     kind, ext = system.meta["cluster"]
     n, nb = system.n_sites, system.meta["n_basis"]
     cells = n // nb
-    if kind == "kagome":
+    if kind.startswith("kagome"):
+        cells = n // 3
         if cells % 2:
             raise ValueError("the kagome known state needs an even number of cells")
         z = [(1, -1, 1 - 2 * (c % 2))[s] for c in range(cells) for s in range(3)]
@@ -1306,6 +1309,26 @@ def frustrated_check(inst: dict) -> dict:
         raise RuntimeError("known state is not in S^z = 0")
     z = np.array(z)
     return _known(inst, f"{kind} configuration pair (frustrated_check)", _diagonal_pair(system, [z, -z]), expected)
+
+
+def strip_check(inst: dict) -> dict:
+    """Known state at full size of a spin chain and a triangular XC cylinder: a configuration and its spin flip, which differ
+    everywhere, so the energy is H's diagonal (Pauli units, J1 = 1).
+      chain  Neel: N (J2 - 1) periodic (N even), -(N - 1) + (N - 2) J2 open;
+      XC     alternating rows: w (L - 1) bonds along the axis agree and w (2 L - 1) do not; of the second neighbours w L straight
+             around agree and w (2 L - 3) do not: -w L - w (L - 3) J2."""
+    system = Hm.build(inst)
+    n, J2 = system.n_sites, system.meta["J2"]
+    if inst["lattice"] == "chain":
+        if n % 2:
+            raise ValueError("the Neel pair needs an even chain")
+        z = np.array([1 - 2 * (i % 2) for i in range(n)])
+        expected = n * (J2 - 1.0) if system.meta["boundary"] == "P" else -(n - 1.0) + (n - 2) * J2
+    else:
+        w, L = system.meta["cluster"][1]
+        z = np.array([1 - 2 * (c[1] % 2) for c in system.meta["coords"]])
+        expected = -float(w * L) - w * (L - 3) * J2
+    return _known(inst, "configuration pair (strip_check)", _diagonal_pair(system, [z, -z]), expected)
 
 
 def shastry_check(inst: dict) -> dict:

@@ -125,13 +125,16 @@ Every lattice state sees `x` as above: `int8` of shape `(n_conf, n_dof)`. What a
 | Heisenberg, J1-J2 | square, rectangular | `x * ly + y` | N | +-1 (spin up / down) |
 | Heisenberg, J1-J2 | triangular L x L (N = L^2, `P` or `O`) | `x * L + y` at `x a1 + y a2` (NetKet's `Triangular(extent=[L, L])`) | N | +-1 |
 | Heisenberg, J1-J2 | triangular C6v (N = 3 m^2, `P`) | three sublattice sites per cell, `hamiltonians.triangular_cluster` | N | +-1 |
+| Heisenberg, J1-J2 (research fork) | `triangular-XC<w>x<L>`, `PO`: w rows around, zigzag ends | `y * L + x` at `(x + (y mod 2) / 2, y sqrt 3 / 2)` | N | +-1 |
+| Heisenberg, J1-J2 (research fork) | chain, `P` or `O` | position on the chain | N | +-1 |
+| Heisenberg (research fork) | `kagome-2r3x2r3-LxM`, a torus of 36-site cells with edges 2 sqrt 3 | cells of `hamiltonians.FRUSTRATED["kagome-2r3x2r3"]`, 36 sites each | N | +-1 |
 | Heisenberg | `kagome-LxM` | NetKet's `Kagome(extent=[L, M])` | N | +-1 |
 | Heisenberg | `pyrochlore-AxBxC` | NetKet's `Pyrochlore(extent=[A, B, C])` (N = 4ABC), or the 16-site cubic cells (N = 16ABC) | N | +-1 |
 | Heisenberg | `shuriken` | L x L square cells of six sites (`hamiltonians.FRUSTRATED`) | N | +-1 |
 | Heisenberg, J1-J2 | `honeycomb-LxM` | NetKet's `Honeycomb(extent=[L, M])` | N | +-1 |
 | ShastrySutherland | square L x L, `P` or `O` | `x * L + y` | N | +-1 |
 | TFIsing | square, rectangular, chain | `x * ly + y` | N | +-1, no S^z constraint |
-| Hubbard | square (L x L, or the tilted square torus, sites as in `qrec_verify/tj.py`), rectangular | `x * ly + y` | 2N | occupations, NetKet's orbital order |
+| Hubbard | square (L x L, or the tilted square torus, sites as in `qrec_verify/tj.py`), rectangular, chain (research fork) | `x * ly + y` | 2N | occupations, NetKet's orbital order |
 | tJ | square (L x L, or the tilted square torus), `rectangular-WxL`, `ladder-WxL`, `honeycomb-flake24` | `qrec_verify/tj.py` | 2N | occupations as Hubbard, never two on a site |
 | Holstein, HubbardHolstein (research fork) | chain, boundary P, A or O | position on the chain | 2N spinless, 3N with spin | electrons (down, then up), then phonon numbers up to 127 (`qrec_verify/bosons.py`) |
 | BoseHubbard (research fork) | chain, square L x L | `x * L + y` | N | boson numbers |
