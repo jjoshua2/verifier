@@ -530,8 +530,10 @@ def test_one_boson_on_a_ring(tmp_path, spec, signs, energy):
     ts = [np.array([[[1.0, 0.0], [0.0, c[i]]], [[0.0, 1.0], [0.0, 0.0]]]) for i in order]     # nobody yet, or the boson placed
     ts[0], ts[-1] = ts[0][:1], ts[-1][:, :, 1:]
     path = write_mps(str(tmp_path / "s.h5"), ts, order, "boson")
-    card = MPS.evaluate(inst, path, n_samples=0, **QUIET)
+    card = MPS.evaluate(inst, path, n_samples=512, **QUIET)
     assert abs(card["energy_total"] - energy) < 1e-12 and abs(card["variance_total"]) < 1e-12 and card["qualified"]
+    s = card["sampling"]                                                   # the sampled code has the same sign: no spread at all
+    assert status(card)["sampling"] == "pass" and abs(s["mean_total"] - energy) < 1e-12 and s["stderr_total"] < 1e-12
 
 
 def test_instance_count():
