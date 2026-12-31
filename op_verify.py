@@ -80,6 +80,7 @@ VERSION = R.VERSION
 AGREE_SIGMAS = 2.5
 RECORD_SIGMAS = 2.0
 DETERMINISTIC_RTOL = 1e-11      # two exact evaluations of one state (sigma 0) must agree to this
+SAMPLED_RTOL = 1e-10            # sampled averages of a nearly exact state differ by rounding, its sigma can be smaller still
 
 
 def load_instance(path: str) -> dict:
@@ -156,7 +157,7 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
         out["agreement_sigmas"] = abs(ea - eb) / s_ab
     else:   # deterministic (MPS contraction): equal up to rounding of the contraction order
         out["agreement_sigmas"] = 0.0 if abs(ea - eb) <= DETERMINISTIC_RTOL * max(1.0, abs(ea)) else math.inf
-    if out["agreement_sigmas"] > AGREE_SIGMAS:
+    if out["agreement_sigmas"] > AGREE_SIGMAS and not (s_ab > 0 and abs(ea - eb) <= SAMPLED_RTOL * max(1.0, abs(ea))):
         problems.append(f"the two measurements differ by {out['agreement_sigmas']:.1f} sigma (limit {AGREE_SIGMAS})")
     if sa > 0 and sb > 0:
         scale = min(sa, sb)
