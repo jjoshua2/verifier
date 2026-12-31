@@ -305,8 +305,8 @@ above it in the local energy. A test has a state that lands below the exact grou
 verifier's number for the same state stays above it. If your state has a cutoff of its own, return `-inf` above it.
 
 - **Samplers.** The first moves electrons along bonds, exchanges neighbouring sites together with their phonons and changes one
-  phonon at a time. The second moves electrons and phonons between any two sites and also adds or removes
-  several phonons at once. Settings: 64 and 128 chains, 1,024 warm-up sweeps, 131,072 samples. Bosons: moves along bonds, and
+  phonon at a time. The second moves electrons and phonons between any two sites, near ones more often, adds or removes
+  several phonons at once, and turns a window of sites by one, which flips a charge order. Settings: 64 and 128 chains, 1,024 warm-up sweeps, 131,072 samples. Bosons: moves along bonds, and
   moves or exchanges between any two sites.
 - **Matrix elements** come from two codes. A compiled operator gives every energy. Plain loops over the formulas recompute 32
   of them in the first block and 4 in every later one.
