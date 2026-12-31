@@ -107,6 +107,9 @@ def test_a_comparison_that_overflows_fails():
         assert E.mismatch(a, b) == math.inf
     big = np.finfo(float).max                                                  # finite numbers whose size is not
     assert E.mismatch(big, complex(big, big)) == E.mismatch(complex(big, big), complex(big, big)) == E.mismatch(big, -big) == math.inf
+    x = np.finfo(float).max / math.sqrt(2)
+    y = np.nextafter(x, np.inf)                                                # only the size of the second one overflows
+    assert E.mismatch(complex(y, y), complex(x, x)) == E.mismatch(complex(x, x), complex(y, y)) == math.inf
     assert E.mismatch(2.0 + 0j, 2.0) == 0.0 and E.mismatch(-3.0, -4.0) == 0.25 and E.mismatch(0.5, 0.0) == 0.5
 
 
