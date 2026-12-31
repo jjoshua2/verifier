@@ -27,7 +27,7 @@ quiet = dict(log=lambda *_: None)
 
 def test_every_instance():
     """The number of functions of each published set and the electrons."""
-    assert len(ROWS) == 30
+    assert len(ROWS) == 30 and sum(chem.n_orbitals(d) > chem.MAX_ORBITALS for d in ROWS) == 20            # as RESEARCH.md says
     for name, d in BY.items():
         assert chem.is_chem(d) and not I.in_space(d) and I.per_site_divisor(d) == 1.0
         mol, p = chem.molecule(d), d["params"]

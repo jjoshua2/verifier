@@ -13,8 +13,11 @@ projector is an integral over the directions of one electron at fixed distance:
 
 The verifier replaces it by a sum over the points of a rule turned at random: the average over all turns of any rule is the integral,
 so the local energy has no error on average whatever psi is (no locality approximation; it is not used here). The turns come
-from a hash of the configuration and the seed, so a repeated evaluation returns the same number. The first measurement uses the 12
-corners of an icosahedron, the second the 26 points of an octahedral rule. Terms below 1e-10 hartree are left out.
+from a hash of the configuration and the seed, so a repeated evaluation returns the same number. For one configuration a turn gives
+one random estimate, not the integral. What is right is the mean over independent uniform turns, which the hash stands in for, so the
+energy of a finite run is an estimate with an error bar like any other. The first measurement uses the 12 corners of an icosahedron,
+the second the 26 points of an octahedral rule, with other turns. An electron and an atom with (2 l + 1) |U_l(r)| below 1e-10 hartree
+for every l are left out; what they would add is that number times the mean of |psi(x') / psi(x)|.
 
 eCEPP rows with core polarization add the energy of each core in the field of all other charges (Mueller, Flesch and Meyer 1984),
 which couples the electrons in pairs. d_i is the vector from the core to electron i, D_B the one to another nucleus:
@@ -66,6 +69,8 @@ def assignment(p: dict, elements: list) -> dict:
     present, name, on, polar = set(elements), None, None, True
     if v == "ccecp" and note == "ccECP on the second-row atoms (Na-Ar) only; first-row atoms and H all-electron":
         name, on = "ccecp", present & set("Na Mg Al Si P S Cl Ar".split())
+        if present - on - set("H He Li Be B C N O F Ne".split()):
+            on = None
     elif note is None and (m := re.fullmatch(r"ccecp \(([A-Z][a-z]?(?:, [A-Z][a-z]?)*); H all-electron\)", v)):
         name, on = "ccecp", set(m[1].split(", ")) & present
         if present - on - {"H"}:
@@ -135,7 +140,10 @@ def _radial(terms: list, r, xp):
 
 def channels(mol: PseudoMolecule) -> list:
     """The angular momenta that some potential singles out."""
-    return sorted({int(l) for _, t in mol.potentials for l in t["channels"] if l != "local"})
+    ls = sorted({int(l) for _, t in mol.potentials for l in t["channels"] if l != "local"})
+    if ls and ls[-1] > 3:
+        raise ValueError(f"a potential with a channel of angular momentum {ls[-1]}. This verifier projects up to 3")
+    return ls
 
 
 def local_fn(mol: PseudoMolecule) -> Callable:
@@ -251,7 +259,8 @@ def gate(mol: PseudoMolecule, lp: Callable, x: np.ndarray, rtol: float = 1e-8) -
             y2 = np.array(moved)
             l2 = np.concatenate([np.asarray(lp(jnp.asarray(y2[j:j + 256]))) for j in range(0, len(y2), 256)])
             e = e + np.sum(np.array(weight) * np.exp(l2 - base))
-        worst = max(worst, abs(ours[b] - e) / max(1.0, abs(e)))
+        gap = abs(ours[b] - e) / max(1.0, abs(e))
+        worst = max(worst, float(gap) if np.isfinite(ours[b]) and np.isfinite(e) else math.inf)       # max would pass over a NaN
     return {"name": "pseudopotential", "value": float(worst), "pass": bool(worst <= rtol),
             "detail": f"pseudopotential energy on {len(x)} samples vs plain loops over {len(q)} directions per electron and atom"}
 
@@ -260,7 +269,8 @@ def gate(mol: PseudoMolecule, lp: Callable, x: np.ndarray, rtol: float = 1e-8) -
 
 def atom_levels(charge: float, table: dict | None, n: int, share: float, fields: int = 1) -> float:
     """The sum of the n lowest levels of -1/2 lap + v / share for one atom's v, from three-point differences on 20,000 radii,
-    lowered by 0.2 percent (their error is below 1e-5 for the hydrogen levels). A core polarization counts `fields` times."""
+    lowered by 0.2 percent. The levels are numbers from a grid, not bounds from a proof: the margin is over 100 times their error
+    on hydrogen's levels (below 1e-5). A core polarization counts `fields` times."""
     if n == 0:
         return 0.0
     from scipy.linalg import eigh_tridiagonal

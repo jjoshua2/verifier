@@ -80,7 +80,8 @@ VERSION = R.VERSION
 AGREE_SIGMAS = 2.5
 RECORD_SIGMAS = 2.0
 DETERMINISTIC_RTOL = 1e-11      # two exact evaluations of one state (sigma 0) must agree to this
-SAMPLED_RTOL = 1e-8             # two sampled averages of an exact state differ by the step of the finite differences, not by its tiny sigma
+CONSTANT_RTOL = 1e-8            # see constant_tolerance: relative to the total energy,
+CONSTANT_ATOL = 1e-6            # and never more than this, hartree
 
 
 def load_instance(path: str) -> dict:
@@ -116,6 +117,21 @@ def hf_check(inst: dict, *, seed: int, min_samples: int = 4096) -> dict:
             "open_shell": ref["open_shell"], "vmc_per_electron": card["energy_per_site"],
             "sigma_per_electron": card["sigma_per_site"], "z": z, "kinetic_max_dev_total": dk,
             "physics_gates": card["physics_gates"], "pass": bool(ok)}
+
+
+def constant_tolerance(inst: dict, a: dict, b: dict) -> float:
+    """How far two scores of an exact eigenstate of electrons in space may lie apart, per site; 0 for every other pair.
+
+    Such a state has the same local energy at every point, so its score has no statistics: the error bar only measures the rounding of
+    the finite differences, and the two kinetic calculations differ by their own small errors. This applies only if the spread
+    of the single local energies, not of their mean, lies below the tolerance in both scores. Any other pair is held to its error bars."""
+    if not EX.continuous(inst):
+        return 0.0
+    total, spread = [c.get("energy_total") for c in (a, b)], [c.get("variance_total") for c in (a, b)]
+    if not all(R.finite_number(v) for v in total) or not all(R.finite_number(v) and v >= 0 for v in spread):
+        return 0.0
+    tol = min(CONSTANT_RTOL * max(1.0, *map(abs, total)), CONSTANT_ATOL)
+    return tol / (I.per_site_divisor(inst) or 1.0) if math.sqrt(max(spread)) <= tol else 0.0
 
 
 def combine(inst: dict, a: dict, b: dict) -> dict:
@@ -157,7 +173,10 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
         out["agreement_sigmas"] = abs(ea - eb) / s_ab
     else:   # deterministic (MPS contraction): equal up to rounding of the contraction order
         out["agreement_sigmas"] = 0.0 if abs(ea - eb) <= DETERMINISTIC_RTOL * max(1.0, abs(ea)) else math.inf
-    if out["agreement_sigmas"] > AGREE_SIGMAS and not (s_ab > 0 and abs(ea - eb) <= SAMPLED_RTOL * max(1.0, abs(ea))):
+    constant = constant_tolerance(inst, a, b)
+    if s_ab > 0 and out["agreement_sigmas"] > AGREE_SIGMAS and abs(ea - eb) <= constant:
+        out["constant_local_energy_tolerance"] = constant             # accepted by this and not by the error bars
+    elif out["agreement_sigmas"] > AGREE_SIGMAS:
         problems.append(f"the two measurements differ by {out['agreement_sigmas']:.1f} sigma (limit {AGREE_SIGMAS})")
     if sa > 0 and sb > 0:
         scale = min(sa, sb)
@@ -493,6 +512,8 @@ def main(argv=None):
         info["known_state"] = SC.known_state(inst)
         print(SC.to_json(info))
         return 0
+    if a.cmd == "neel-check" and inst["model"] == "Hubbard":        # no known state with a pass or fail on this lattice size
+        ap.error("neel-check has no known state for Hubbard. fermi-sea gives the free electrons' exact energy")
     if a.cmd == "neel-check":
         r = SC.known_state(inst) if inst["model"] in I.BOSON_MODELS | I.MOLECULE_MODELS | {"tJ", "Impurity"} else SC.neel_check(inst)
         print(SC.to_json(r))

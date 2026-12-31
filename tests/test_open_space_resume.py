@@ -3,8 +3,12 @@
     python -m pytest tests/test_open_space_resume.py
 """
 import json
+import os
 from pathlib import Path
+import signal
+import subprocess
 import sys
+import time
 
 import jax
 import numpy as np
@@ -139,6 +143,41 @@ def test_another_state_is_refused(tmp_path, monkeypatch, saves):
     assert resume.beside(path).read_bytes() == before
 
 
+def test_a_state_whose_phase_changed_is_refused(tmp_path, monkeypatch):
+    """The state reads a second file that the command line does not name. A new phase leaves every |psi| as it was."""
+    monkeypatch.setattr(sys.modules[__name__], "STATE", STATE.replace(
+        "def build(inst):", f"import numpy as np\n\n\ndef build(inst):\n    turn = float(np.load({str(tmp_path / 'phase.npy')!r}))").replace(
+        "-1)), -1) + 0j", "-1)), -1) + 1j * turn * x[:, 0]"))
+    np.save(tmp_path / "phase.npy", 0.0)
+    path = tmp_path / "s.json"
+    with pytest.raises(Stop):
+        once(tmp_path, monkeypatch, "atom", False, stopping(path, 8))
+    before = resume.beside(path).read_bytes()
+    np.save(tmp_path / "phase.npy", 0.3)
+    with pytest.raises(CannotContinue, match="other local energies"):
+        once(tmp_path, monkeypatch, "atom", False, stopping(path, 0))
+    assert resume.beside(path).read_bytes() == before
+    np.save(tmp_path / "phase.npy", 0.0)
+    assert once(tmp_path, monkeypatch, "atom", False, stopping(path, 0))["stop"] == "budget"
+
+
+@pytest.mark.parametrize("name,change", [
+    ("prev", lambda a: a[:, :-1]), ("prev", lambda a: a[:-1]), ("prev", lambda a: a + 1.0), ("positions", lambda a: a[:-1]),
+    ("positions", lambda a: np.where(np.arange(a.size).reshape(a.shape) == 0, np.nan, a)), ("e_b", lambda a: [np.full_like(b, np.nan) for b in a]),
+    ("l_b", lambda a: a[:-1])])
+def test_saved_arrays_that_do_not_fit_are_refused(tmp_path, monkeypatch, name, change):
+    """Files with a valid checksum but contents that no run writes: refused, and left as they were."""
+    path, real = tmp_path / "s.json", Checkpoint.save
+    with monkeypatch.context() as m, pytest.raises(Stop):
+        m.setattr(Checkpoint, "save", lambda self, vs, s, arrays, r: real(self, vs, s, dict(arrays, **{name: change(arrays[name])}) if s["b"] == 2
+                                                                         else arrays, r))
+        once(tmp_path, monkeypatch, "atom", False, stopping(path, 8))
+    before = resume.beside(path).read_bytes()
+    with pytest.raises(CannotContinue):
+        once(tmp_path, monkeypatch, "atom", False, stopping(path, 0))
+    assert resume.beside(path).read_bytes() == before
+
+
 def test_saves_take_a_small_share_of_the_time(tmp_path, monkeypatch):
     """With a slow disk, a save waits until the run has gone on 20 times as long as the last one took."""
     monkeypatch.undo()
@@ -192,3 +231,29 @@ def test_the_command_continues_a_killed_score(tmp_path, monkeypatch, capfd):
     card = dict(b, resumed_at=[dict(burn=4000, blocks=5)])
     assert op_verify.R.valid_stops(inst, card)
     assert not op_verify.R.valid_stops(inst, dict(card, resumed_at=[dict(burn=300, blocks=5)]))
+
+
+@pytest.mark.skipif(os.environ.get("QMBL_FULL_PAIR") != "1", reason="set QMBL_FULL_PAIR=1 for two full-budget pairs")
+def test_a_killed_pair_is_the_unbroken_pair(tmp_path):
+    """run_pair.py on helium, killed once in each of its two scores and given again."""
+    (tmp_path / "state.py").write_text(STATE)
+    np.savez(tmp_path / "p.npz", a=0.9)
+
+    def command(folder):
+        return [sys.executable, str(ROOT / "run_pair.py"), "--instance-file", str(I.INSTANCES / "Atom/He_q0_s0_none.json"), "--state",
+                f"jax:{tmp_path / 'state.py'}:build", "--params", str(tmp_path / "p.npz"), "--seeds", "5", "6", "--dir", str(tmp_path / folder)]
+    whole = subprocess.call(command("whole"))
+    for label in ("first", "second"):
+        proc, card = subprocess.Popen(command("cut"), start_new_session=True), tmp_path / "cut" / f"{label}.json"
+        while proc.poll() is None and not (resume.beside(card).exists() and Path(tmp_path / "cut" / f"{label}.progress").exists()):
+            time.sleep(0.05)
+        time.sleep(1.0)
+        assert proc.poll() is None and not card.exists(), "finished before it could be stopped"
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait()
+    assert subprocess.call(command("cut")) == whole
+    for label in ("first", "second"):
+        one, two = (json.loads((tmp_path / f / f"{label}.json").read_text()) for f in ("whole", "cut"))
+        assert one.pop("resumed_at") == [] and len(two.pop("resumed_at")) == 1
+        assert one["energy_total"] is not None and one.keys() == two.keys()
+        assert [k for k in one if one[k] != two[k] and "wall" not in k and k != "research"] == []

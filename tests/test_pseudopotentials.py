@@ -64,6 +64,42 @@ def test_other_potentials_are_refused(change):
         A.molecule_of(d)
 
 
+def test_a_potential_in_a_gaussian_basis_is_refused():
+    """The integrals of chem.py are all-electron ones. No row of QMBL asks for both."""
+    from qrec_verify import chem
+    d = BY["Be_q0_s0_none_ccecp"]
+    both = dict(d, params=dict(d["params"], basis="cc-pVDZ"))
+    assert chem.is_chem(both)
+    for call in (chem.params, chem.molecule, chem.integrals):
+        with pytest.raises(ValueError, match="pseudopotential"):
+            call(both)
+
+
+def test_nothing_is_assumed_about_a_potential():
+    """The wording for second-row atoms with all-electron first-row ones needs each atom to be one of the two; a channel above f is refused."""
+    words = dict(variant="ccecp", variant_note="ccECP on the second-row atoms (Na-Ar) only; first-row atoms and H all-electron")
+    assert set(E.assignment(words, ["Si", "O", "H"])) == {"Si"}
+    with pytest.raises(ValueError):
+        E.assignment(words, ["Si", "Fe"])
+    mol = A.molecule_of(BY["Li_q0_s1_none_ccecp"])
+    t = json.loads(json.dumps(mol.potentials[0][1]))
+    t["channels"]["4"] = [[0, 1.0, 1.0]]
+    with pytest.raises(ValueError, match="angular momentum 4"):
+        E.energy_fn(replace(mol, potentials=((0, t),)), lambda x: -x[:, 0] ** 2 + 0j)
+
+
+@pytest.mark.parametrize("bad", [jnp.nan, jnp.inf])
+def test_a_projector_that_is_not_a_number_fails(bad):
+    mol = A.molecule_of(BY["Li_q0_s1_none_ccecp"])
+    x = np.random.default_rng(0).normal(size=(4, 3)) * 0.5
+    good = lambda y: -jnp.linalg.norm(y, axis=-1) + 0j                      # noqa: E731
+    assert E.gate(mol, good, x)["pass"]
+    # only configurations that the sampler never gave: the turned electron
+    other = lambda y: jnp.where(jnp.min(jnp.max(jnp.abs(y[:, None] - x[None]), -1), 1) < 1e-14, good(y), bad)     # noqa: E731
+    r = E.gate(mol, other, x)
+    assert not r["pass"] and r["value"] == math.inf
+
+
 @pytest.mark.parametrize("second", [False, True])
 def test_rules_and_turns(second):
     from scipy.special import sph_harm_y
@@ -109,7 +145,7 @@ def test_projector_on_one_electron(l):
     ("C_q0_s2_none_ccecp", "cc-pvdz", False), ("C_q0_s2_none_ccecp", "cc-pvdz", True), ("Si_q0_s2_none_bfd", "cc-pvdz", False),
     ("N_q0_s3_none_stu", "cc-pvdz", True), ("Kr_q0_s0_none_ccecp", "cc-pvdz", True), ("HLi-R3.01392_q0_s0_none_stu", "cc-pvdz", False),
     ("Be_q0_s0_none_ecepp", "cc-pvdz", False), ("HLi-R3.01392_q0_s0_none_ecepp", "cc-pvdz", True), ("C_q0_s2_none_ecepp", "cc-pvdz", True),
-    ("O_q0_s2_none_eceppnocpp", "cc-pvdz", False)])
+    ("O_q0_s2_none_eceppnocpp", "cc-pvdz", False), ("Sc_q0_s1_none_ccecp", "lanl2dz", False), ("Fe_q0_s4_none_ccecp", "lanl2dz", True)])
 def test_hartree_fock_determinants(name, basis, second):
     """pyscf's determinant with pyscf's own integrals of the potential, sampled by the verifier."""
     pytest.importorskip("pyscf")

@@ -67,6 +67,37 @@ def test_a_stopped_transformation_continues(chain, monkeypatch, tmp_path):
     assert not np.allclose(chem._large(inst, mol, other), whole)
 
 
+def test_a_changed_saved_state_is_not_used(monkeypatch, tmp_path, capsys):
+    """Each field of the file on its own, everything else valid: the count of finished parts, the numbers, the type, the checksum."""
+    inst = dict(I.load("Hchain/chain_10_O_R1.8_ccpvdz"), n_sites=4)
+    inst["params"] = dict(inst["params"], N_up=2, N_dn=2)
+    mol = chem.molecule(inst)
+    C = orbitals(mol, 4)
+    monkeypatch.setenv("QREC_CACHE", str(tmp_path))
+    plain = chem.own_integrals
+    monkeypatch.setattr(chem, "own_integrals", lambda *a, **k: plain(*a, **dict(k, max_gb=1e-6)))
+    whole = chem._large(inst, mol, C)
+    (file,) = tmp_path.iterdir()
+    with np.load(file) as z:
+        good = {k: z[k] for k in z.files}
+    parts = int(good["at"])
+    assert parts > 2
+    nan = good["V"].copy()
+    nan[0, 0] = np.nan
+    changes = [dict(at=k) for k in (1, parts - 1, -1, parts + 1)] + [
+        dict(V=good["V"] * (1 + 1e-12)), dict(V=nan), dict(V=good["V"].astype(np.float32)), dict(V=good["V"][:-1]), dict(at="x"),
+        dict(check="0" * 64)]
+    capsys.readouterr()
+    for change in changes:
+        np.savez(file, **dict(good, **change))
+        assert np.array_equal(chem._large(inst, mol, C), whole), change
+        assert "start again" in capsys.readouterr().out, change
+    np.savez(file, **good)
+    assert np.array_equal(chem._large(inst, mol, C), whole) and "start again" not in capsys.readouterr().out
+    with pytest.raises(ValueError):
+        plain(mol, C, state=(10 ** 6, good["V"]))
+
+
 def test_a_state_through_the_new_route(chain, monkeypatch, tmp_path):
     """The restricted Hartree-Fock determinant as a matrix product state in its own 10 orbitals has pyscf's energy."""
     from pyscf import scf
