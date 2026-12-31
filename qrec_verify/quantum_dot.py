@@ -210,23 +210,26 @@ def two_electron_energy(omega: float, m: int = 0, size: int = 80) -> float:
 def floor(dot: Dot) -> dict:
     """A lower bound on the energy of every state with N_up and N_dn electrons, for two the exact energy (less
     FLOOR_RTOL). The inequalities below are proven; the two-electron energies are floating-point results, not certified
-    ones, so this guards against errors and is no certificate.
+    ones, so this is a numerical guard and no certificate: `certified` is always False.
 
     H is the sum over pairs of [h_i + h_j + (N - 1) / r_ij] / (N - 1), and an antisymmetric state's mean of each term is
     at least that two-electron problem's lowest energy at the pair's symmetry, L^2 E_2(omega / L^2) with L = N - 1
     (lengths scaled by L). The non-interacting energy is the other bound (the repulsion is positive)."""
     free, n = noninteracting_energy(dot), dot.n
+
+    def guard(energy, how):
+        return {"energy": energy, "how": how, "kind": "numerical_guard", "certified": False}
     if n < 2:
-        return {"energy": free, "how": "one electron: exact"}
+        return guard(free, "one electron: omega")
     L = n - 1
     same = math.comb(dot.n_up, 2) + math.comb(dot.n_dn, 2)
     pairs = L * sum(c * two_electron_energy(dot.omega / L ** 2, m) for c, m in ((dot.n_up * dot.n_dn, 0), (same, 1)) if c)
     pairs *= 1 - FLOOR_RTOL
     if n == 2:
-        return {"energy": pairs, "how": f"two electrons: the exact energy (radial equation, less {FLOOR_RTOL:g} relative)"}
-    return {"energy": max(free, pairs), "how": "lower bound: " + (
-        f"two-electron energies summed over the pairs, less {FLOOR_RTOL:g} relative" if pairs > free else
-        "the non-interacting energy")}
+        return guard(pairs, f"two electrons: numerical solution of the radial equation, less {FLOOR_RTOL:g} relative")
+    if pairs > free:
+        return guard(pairs, f"numerical two-electron energies summed over the pairs, less {FLOOR_RTOL:g} relative")
+    return guard(free, "the non-interacting energy")
 
 
 # ------------------------------------------------------------------ known states
@@ -374,13 +377,15 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                               "(8 samples)"),
         {"name": "floor", "value": card["energy_total"] - low["energy"],
          "pass": bool(card["energy_total"] >= low["energy"] - slack),
-         "detail": f"energy minus {low['energy']:.10g} ({low['how']}); below it by more than 3 error bars fails"}]
+         "kind": low["kind"], "certified": low["certified"],
+         "detail": f"energy minus the numerical guard {low['energy']:.10g} ({low['how']}); below it by more than 3 error bars fails"}]
     card.update(state_hash=Me.state_hash(variables), physics_gates=gates, stop=ser["stop"], step_bohr=ser["step"],
                 local_energy=f"verifier trap and Coulomb sums + kinetic by {method} "
                              f"({MOL._METHOD_NAMES.get(method, method)})",
                 variant="second" if second else "first", moves=moves, budget_samples=budget)
     if not gates[-1]["pass"]:
-        card["plausibility"] = f"BELOW a lower bound ({low['how']}): bug until shown otherwise"
+        card["plausibility"] = (f"numerical inconsistency: below the numerical guard {low['energy']:.10g} "
+                                f"({low['how']}); bug until shown otherwise")
     if not all(g["pass"] for g in gates):
         card["status"] = "fail"
     elif card["status"] == "pass" and any(g.get("status") == "warn" for g in gates):
@@ -424,7 +429,7 @@ def info(inst: dict) -> dict:
     return {"instance_id": inst["instance_id"], "model": inst["model"], "params": inst["params"],
             "lattice": inst["lattice"], "boundary": inst.get("boundary"), "n_electrons": dot.n, "n_up": dot.n_up,
             "n_dn": dot.n_dn, "per_site_divisor": I.per_site_divisor(inst),
-            "units": "effective hartree, total energy (RULES.md 16.2)", **rows, "lower_bound": floor(dot),
+            "units": "effective hartree, total energy (RULES.md 16.2)", **rows, "numerical_guard": floor(dot),
             "budget_samples": budget_of(dot), "sampler": dict(QDOT, n_chains=MOL.CHAINS),
             "known_state": {"state": "neel-check scores the determinant of the lowest oscillator orbitals",
                             "energy_total": determinant_energy(dot)}}

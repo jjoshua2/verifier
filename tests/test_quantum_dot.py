@@ -61,6 +61,7 @@ def test_units_and_dimensions():
     assert (dot.omega, dot.n_up, dot.n_dn, dot.n, dot.dim) == (1.0, 3, 3, 6, 2)
     assert I.per_site_divisor(inst) == 1.0 and I.expected_dof(inst) == 6 and I.expected_einf(inst) is None
     assert EX.n_dof(inst) == 12 and EX.continuous(inst)
+    assert QD.info(inst)["numerical_guard"]["certified"] is False
     assert QD.info(inst)["target"]["energy_per_site"] == I.target(inst)["energy"]     # a total, as QMBL prints it
 
 
@@ -121,7 +122,7 @@ def test_two_electron_energy_is_bracketed_by_node_counts(omega, m):
 
 
 def test_floor_lies_below_variational_rows():
-    """The lower bound holds for every variational row of the instances bundled here; two electrons: exact."""
+    """The guard holds for every variational row of the instances bundled here; two electrons: exact."""
     for iid in ("QDot2D/harmonic_6_O_3_3_w1", "QDot2D/harmonic_90_O_45_45_w0.1"):
         inst = I.load(iid)
         low = QD.floor(QD.dot_of(inst))["energy"]
@@ -230,7 +231,9 @@ def test_hidden_derivatives_fail_kinetic_paths_and_floor():
     model, _, _ = QD.two_electron_model(1.0)
     card = _score(QD.small_instance(1, 1, 1.0), _wrap(model, jvp=lambda f, x, t: jnp.zeros(x.shape[0], jnp.complex128)))
     assert card["energy_total"] < 3.0
-    assert {"kinetic_paths", "floor"} <= _failed(card) and "BELOW" in card["plausibility"]
+    assert {"kinetic_paths", "floor"} <= _failed(card) and "numerical inconsistency" in card["plausibility"]
+    guard = next(g for g in card["physics_gates"] if g["name"] == "floor")
+    assert guard["kind"] == "numerical_guard" and guard["certified"] is False
 
 
 def test_small_declared_shift_fails_at_low_omega():
