@@ -170,6 +170,7 @@ def test_one_spin_has_nothing_to_settle():
 
 
 @pytest.mark.parametrize("verdict", [HS.SETTLED, HS.BORDERLINE, HS.UNDECIDED])
+@pytest.mark.filterwarnings("error::RuntimeWarning")
 def test_pair_audit(verdict):
     inst, cards = accelerated_cards()
     for c in cards:
@@ -192,6 +193,8 @@ def test_pair_audit(verdict):
                    dict(log_psi=dict(recorded=369.0, after=369.0, standard_error=0.0, t=1.0)),
                    dict(log_psi=dict(recorded=369.0, after=369.0 + 1e-11, standard_error=1e-15, t=0.0)),
                    dict(log_psi=dict(recorded=369.0, after=369.0 + 1e-11, standard_error=0.0, t=0.0)),
+                   dict(log_psi=dict(recorded=369.0, after=369.0 + 1e-8, standard_error=1e-20, t=0.0)),
+                   dict(log_psi=dict(recorded=369.0, after=369.0 + 1e-8, standard_error=1e-320, t=-HS.CERTAIN), worst_t=HS.CERTAIN),
                    dict(log_psi=dict(recorded=369.0, after=368.0, standard_error=0.0, t=HS.CERTAIN), worst_t=HS.CERTAIN),
                    dict(log_psi=dict(recorded=369.0, after=369.1, standard_error=1.0, t=HS.CERTAIN), worst_t=HS.CERTAIN),
                    dict(log_psi=dict(record["log_psi"], after=10 ** 400)), dict(exchanged=10 ** 400), dict(worst_t=float("inf"))):

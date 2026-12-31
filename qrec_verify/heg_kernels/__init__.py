@@ -146,6 +146,15 @@ class Kernel:
                     flags=self.flags)
 
 
+def own_digest(name) -> str | None:
+    """The digest that describe gives a kernel of this name in this version"""
+    from . import capped3d, pair2d, rounds3d
+    for module in (capped3d, pair2d, rounds3d):
+        for made in vars(module).values():
+            if isinstance(made, type) and issubclass(made, Kernel) and made is not Kernel and made.name == name:
+                return digest(made.sources)
+
+
 def select(inst: dict, variables) -> Kernel:
     """The kernel for this state, or Unsupported with the reason of every kernel."""
     from . import capped3d, pair2d, rounds3d
