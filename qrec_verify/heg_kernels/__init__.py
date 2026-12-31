@@ -79,7 +79,7 @@ def available() -> str | None:
     return None
 
 
-def build(sources, link=()):
+def build(sources, link=(), flags=FLAGS):
     """Compile into a private temporary directory and load it. The first of the sources is compiled, the rest are headers."""
     sources = [HERE / s for s in sources]
     if sources[0] not in _built:
@@ -89,7 +89,7 @@ def build(sources, link=()):
         os.environ.setdefault("OMP_WAIT_POLICY", "passive")
         with tempfile.TemporaryDirectory(prefix="qrec-kernel-") as tmp:
             out = os.path.join(tmp, "kernel.so")
-            r = subprocess.run(["g++", *FLAGS, str(sources[0]), "-o", out, *link, "-lmvec", "-lm"],
+            r = subprocess.run(["g++", *flags, str(sources[0]), "-o", out, *link, "-lmvec", "-lm"],
                                capture_output=True, text=True)
             if r.returncode:
                 raise RuntimeError("the kernel did not compile: " + r.stderr[-2000:])
@@ -108,6 +108,7 @@ class Kernel:
     """One state in compiled code. Subclasses give name, form, origin, sources, logpsi and energy."""
     name = form = origin = ""
     sources = ()
+    flags = " ".join(FLAGS)
 
     def logpsi(self, x):
         """sign, log|psi| of the configurations x (batch, n * dim), bohr"""
@@ -141,14 +142,14 @@ class Kernel:
 
     def describe(self):
         return dict(name=self.name, form=self.form, origin=self.origin, sources_sha256=digest(self.sources),
-                    flags=" ".join(FLAGS))
+                    flags=self.flags)
 
 
 def select(inst: dict, variables) -> Kernel:
     """The kernel for this state, or Unsupported with the reason of every kernel."""
-    from . import capped3d, pair2d
+    from . import capped3d, pair2d, rounds3d
     p, why = numbers(variables), []
-    for module in (capped3d, pair2d):
+    for module in (capped3d, pair2d, rounds3d):
         reason = module.refuse(inst, p)
         if reason is None:
             return module.make(inst, p)

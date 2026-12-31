@@ -58,7 +58,42 @@ def pair2d(nu, nd, parts=(), layers=2, seed=0):
     return p
 
 
+def fcc_waves(count):
+    """The lowest waves of the fcc cell, one of each pair (integers for the cube with four lattice points)"""
+    m = np.mgrid[-7:8, -7:8, -7:8].reshape(3, -1).T
+    m = np.array([q for q in m if len(set(q % 2)) == 1 and tuple(q) > (0, 0, 0)])
+    return m[np.argsort((m * m).sum(1), kind="stable")][:count // 2]
+
+
+def rounds3d(nu, nd, parts=(), rounds=2, seed=0, scale=1.0):
+    """The numbers of electrons that move in rounds, small and random. scale=0: bare determinants"""
+    r, C, K = np.random.default_rng(seed), 1 + (nd > 0), 9
+    G, T, L = 6 * C, 3 * C, (4 * (nu + nd) * 4 * np.pi / 3) ** (1 / 3)
+    tri = G * (G + 1) // 2
+    wave = np.zeros((C, max(nu, nd), 1, 6))
+    for w, n in zip(wave, (nu, nd)):
+        w[:n, 0, 4] = 1
+        w[1:n:2, 0, :3] = w[2:n:2, 0, :3] = 2 * np.pi / L * fcc_waves(n)
+        w[2:n:2, 0, 3] = -np.pi / 2
+    p = dict(wave=wave, first=np.array(1), t=np.zeros(3), top=np.tile([2.0, 1.0], (rounds, 1)), c=r.normal(size=4) * 0.3 * scale,
+             b=r.normal(size=4) * 0.1 * scale, reach=np.array(min(4.0, 0.95 * L / 8 ** 0.5)), f=np.zeros((rounds + 1, 0, 3)))
+    for s in range(rounds):
+        for k, size, a in (("u", (C, K), .3), ("h", (G,), .5), ("H", (tri,), .02), ("V", (tri,), .02), ("W", (T * (T + 1) // 2,), .02),
+                           ("e", (G,), .02), ("E", (G, G), .01), ("B", (T, G), .01), ("C", (G, G), .01), ("A", (G, G), .01), ("L", (G, G), .01)):
+            p[f"{k}{s}"] = r.normal(size=size) * a * scale
+    if "spin" in parts:
+        p.update(cs=r.normal(size=(2, 4)) * 0.2, bs=r.normal(size=(2, 4)) * 0.1)
+    if "law" in parts:
+        p["cq"] = r.normal(size=(3, 4)) * 0.3
+    return p
+
+
 FORMS = {
+    "rounds3d-both-spins": ("HEG3D", 9, 9, lambda u, d: rounds3d(u, d)),
+    "rounds3d-polarized": ("HEG3D", 15, 0, lambda u, d: rounds3d(u, d)),
+    "rounds3d-one-down": ("HEG3D", 15, 1, lambda u, d: rounds3d(u, d, ("spin", "law"))),
+    "rounds3d-three-rounds": ("HEG3D", 9, 1, lambda u, d: rounds3d(u, d, ("spin",), rounds=3)),
+    "rounds3d-everything": ("HEG3D", 15, 9, lambda u, d: rounds3d(u, d, ("spin", "law"))),
     "capped3d-both-spins": ("HEG3D", 7, 5, capped3d),
     "capped3d-one-down": ("HEG3D", 9, 1, capped3d),
     "capped3d-polarized": ("HEG3D", 13, 0, capped3d),
@@ -103,7 +138,8 @@ def test_kernel_equals_the_packaged_state(form, tmp_path):
     f = jax.jit(C.logpsi_fn(st.model, st.variables))
     parts = jax.jit(C.local_energy_parts_fn(st.model, st.variables, cell, C.Ewald.build(cell.A), "revrev"))
     # Keep off the zeros of psi and of the bare determinants, where rounding decides.
-    bare = {a: b for a, b in st.variables.items() if a not in ("f0", "f2", "e0", "e2", "cl", "cq")}
+    extra = {"cq"} if k.name == "rounds3d" else {"f0", "f2", "e0", "e2", "cl", "cq"}
+    bare = {a: b for a, b in st.variables.items() if a not in extra}
     la = np.minimum(np.real(f(jnp.asarray(x))), np.real(C.logpsi_fn(st.model, bare)(jnp.asarray(x))))
     x = x[np.argsort(la)[8:]]
     ref = np.asarray(f(jnp.asarray(x)))
@@ -120,7 +156,7 @@ def test_kernel_equals_the_packaged_state(form, tmp_path):
 
 
 @needs_kernel
-@pytest.mark.parametrize("form", ["capped3d-both-spins", "pair2d-backflow", "pair2d-everything"])
+@pytest.mark.parametrize("form", ["capped3d-both-spins", "pair2d-backflow", "pair2d-everything", "rounds3d-everything"])
 def test_displaced_amplitudes_give_the_kinetic_energy(form):
     """-lap(psi) / 2 psi from the kernel's own signed amplitudes at displaced electrons, without its forward Laplacian."""
     model, nu, nd, make = FORMS[form]
@@ -159,7 +195,7 @@ def test_draws_are_the_samplers_own(moves):
 
 
 @needs_kernel
-@pytest.mark.parametrize("form", ["capped3d-both-spins", "pair2d-pair-motion"])
+@pytest.mark.parametrize("form", ["capped3d-both-spins", "pair2d-pair-motion", "rounds3d-everything"])
 @pytest.mark.parametrize("method,moves", [("revrev", "all"), ("fdpsi", "one")])
 def test_same_chains_as_the_ordinary_run(form, method, moves, tmp_path):
     inst, st = state(form, tmp_path)
@@ -361,6 +397,14 @@ def without(p, *names):
     (instance("HEG2D", 5, 5, 10), changed(pair2d(5, 5), W1=np.zeros((5, 9))), "other shapes"),
     (instance("HEG2D", 7, 5, 10), pair2d(7, 5), "closed shells"),
     (instance("HEG2D", 5, 5, 10), {"w": np.zeros(3)}, "other names"),
+    (instance("HEG3D", 9, 0, 10), dict(rounds3d(9, 0), lattice=np.eye(3)), "liquids only"),
+    (instance("HEG3D", 9, 0, 10), dict(rounds3d(9, 0), J0=np.zeros(3)), "doesn't have: J0"),
+    (instance("HEG3D", 9, 0, 10), changed(rounds3d(9, 0), H1=np.zeros(20)), "other shapes"),
+    (instance("HEG3D", 9, 0, 10), changed(rounds3d(9, 0), first=2), "radial functions"),
+    (instance("HEG3D", 9, 0, 10), changed(rounds3d(9, 0), reach=4.0), "radial functions"),
+    (instance("HEG3D", 9, 0, 10), changed(rounds3d(9, 0), wave=1.01 * rounds3d(9, 0)["wave"]), "plane waves"),
+    (instance("HEG3D", 9, 0, 10), rounds3d(9, 9), "other shapes|radial functions"),
+    (instance("HEG3D", 9, 0, 10), dict(rounds3d(9, 0), cq=np.zeros((3, 4))), "lifts"),
 ])
 def test_other_states_are_refused(inst, p, reason):
     with pytest.raises(HK.Unsupported, match=reason):
@@ -542,6 +586,58 @@ def test_capped3d_pivoted_panels_and_remainders(nu, nd):
     got, la = k.logpsi((frac@k.cell.A).reshape(len(frac), -1))
     np.testing.assert_array_equal(got, sign)
     np.testing.assert_allclose(la, lp, rtol=0, atol=1.e-8)
+
+
+@needs_kernel
+@pytest.mark.parametrize("nu,nd", [(27, 0), (59, 15), (65, 65), (181, 0), (137, 113)])
+def test_rounds3d_determinants_against_lapack(nu, nd):
+    """Without correlation and moves the state is the bare determinants: the kernel's own LU at many sizes."""
+    k = HK.select(instance("HEG3D", nu, nd, 50), rounds3d(nu, nd, scale=0.0))
+    L, rs = k.L, 50
+    x = np.random.default_rng(5).random((8, nu + nd, 3)) @ k.cell.A
+    sign, la = np.ones(8), np.zeros(8)
+    for pos, w in ((x[:, :nu], fcc_waves(nu)), (x[:, nu:], fcc_waves(nd))):
+        if pos.shape[1]:
+            a = pos @ (2 * np.pi / (L * rs) * w).T
+            m = np.ones((8, pos.shape[1], pos.shape[1]))
+            m[:, :, 1::2], m[:, :, 2::2] = np.cos(a), np.sin(a)
+            s, v = np.linalg.slogdet(m)
+            sign, la = sign * s, la + v
+    # what stays without fitted numbers: the contact term of pairs, the same for any even-handed rearrangement of the electrons
+    def contact(x):
+        d = x[:, :, None] - x[:, None]
+        f = d @ np.linalg.inv(k.cell.A)
+        shift = np.stack(np.meshgrid(*[[-1, 0, 1]] * 3, indexing="ij"), -1).reshape(-1, 3) @ k.cell.A
+        d = (f - np.round(f)) @ k.cell.A
+        r = np.sqrt((((d[..., None, :] - shift) ** 2).sum(-1)).min(-1)) / rs
+        same = (np.arange(nu + nd)[:, None] < nu) == (np.arange(nu + nd) < nu)
+        slope, size = rs * np.where(same, 1 / 4, 1 / 2), np.where(same, 2.4, 1.5) / np.sqrt(rs)
+        u = -slope * size * np.exp(-r / size) * np.clip(1 - (r / k.rc) ** 2, 0, None) ** 3
+        return (u * ~np.eye(nu + nd, dtype=bool)).sum((1, 2)) / 2
+    got, value = k.logpsi(x.reshape(8, -1))
+    np.testing.assert_array_equal(got, sign)
+    np.testing.assert_allclose(value, la + contact(x), rtol=0, atol=1e-8)
+
+
+@needs_kernel
+@pytest.mark.parametrize("form", ["rounds3d-polarized", "rounds3d-everything"])
+def test_rounds3d_on_crowded_and_displaced_electrons(form):
+    """The two programs of the kernel agree away from ordinary positions too: clusters, all electrons in a corner, copies by the cell."""
+    model, nu, nd, make_ = FORMS[form]
+    k = HK.select(instance(model, nu, nd, 30), make_(nu, nd))
+    r, n = np.random.default_rng(8), nu + nd
+    x = r.random((40, n, 3)) @ k.cell.A
+    x[10:20] *= 0.3
+    x[20:30, :6] = x[20:30, :1] + 3.0 * r.normal(size=(10, 6, 3))
+    s, la = k.logpsi(x.reshape(40, -1))
+    e = k.energy(x.reshape(40, -1))
+    np.testing.assert_allclose(e[3], la, rtol=1e-10, atol=1e-8)
+    y = x + r.integers(-2, 3, size=(40, n, 3)) @ k.cell.A
+    s2, l2 = k.logpsi(y.reshape(40, -1))
+    np.testing.assert_allclose(l2, la, rtol=1e-10, atol=1e-7)
+    assert np.array_equal(s, s2)
+    one = [k.logpsi(v[None])[1][0] for v in x.reshape(40, -1)]
+    assert np.array_equal(one, la)                                  # no memory of other rows
 
 
 @pytest.mark.parametrize("n,dim,chains,count", [(113, 2, 7, 65), (184, 3, 128, 50)])
