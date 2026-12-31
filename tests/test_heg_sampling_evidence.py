@@ -66,3 +66,31 @@ def test_repeat_count_matches_collector(monkeypatch):
         monkeypatch.setattr(SC, "REPEAT_CHECK", dict(n_block=new, keep=keep))
         for count in range(100):
             assert SC.repeat_rows(count) == sum(new + min(i * new, keep) for i in range(count))
+
+
+@pytest.mark.parametrize("upstream", [True, False])
+def test_plain_research_gates_do_not_leak_into_upstream_plan(tmp_path, monkeypatch, upstream):
+    import json
+    import run_pair
+
+    inst, _ = pair()
+    f, state, out = tmp_path / "i.json", tmp_path / "state.py", tmp_path / "pair"
+    f.write_text(json.dumps(inst))
+    state.write_text("# planning only")
+    (tmp_path / "requirements.txt").write_text("")
+    monkeypatch.setattr(run_pair.subprocess, "check_output", lambda *a, **kw: "b" * 40)
+
+    def stop_at_score(cmd, **kwargs):
+        assert ("--plain" in cmd) == (not upstream)
+        return 1
+
+    monkeypatch.setattr(run_pair.subprocess, "call", stop_at_score)
+    args = ["--plain", "--instance-file", str(f), "--state", f"jax:{state}:build",
+            "--seeds", "13", "24", "--dir", str(out)]
+    assert run_pair.main(args, scorer=tmp_path, upstream=upstream) == 1
+    meta = json.loads((out / "plan.json").read_text())["provenance"]
+    if upstream:
+        assert meta["verifier_commit"] == "b" * 40
+        assert not {"heg_crowding", "heg_spin_order", "heg_spin_swaps"}.intersection(meta)
+    else:
+        assert meta["heg_crowding"] is meta["heg_spin_order"] is True and meta["heg_spin_swaps"] is False
