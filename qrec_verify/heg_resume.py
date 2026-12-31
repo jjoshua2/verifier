@@ -22,6 +22,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from .continuum import BURN_BLOCK
 from .resume import ENERGY_TOL, CannotContinue, Checkpoint
 
 SAVE_EVERY_S = float(os.environ.get("QMBL_HEG_SAVE_EVERY_S", 3600.0))   # at most one save an hour, besides burn-in end and last block
@@ -89,7 +90,7 @@ class GasCheckpoint:
             if not isinstance(row, dict):
                 raise CannotContinue("invalid gas restart history")
             d, b = row.get("burn"), row.get("blocks")
-            if (type(d) is not int or type(b) is not int or d <= 0 or d % 50 or b < 0
+            if (type(d) is not int or type(b) is not int or d <= 0 or d % BURN_BLOCK or b < 0
                     or d > current["done"] or b > current["b"] or (b and d != current["done"])
                     or (d, b) < last):
                 raise CannotContinue("invalid gas restart history")
@@ -191,13 +192,13 @@ class GasCheckpoint:
         if not all(type(old[k]) in (float, int) and np.isfinite(old[k]) for k in ("step", "wall", "rep_worst")):
             raise CannotContinue("invalid gas metrics")
         # The smallest step requires the longest warm-up, rounded to a whole batch.
-        longest = 50 * ((self.burn_moves(0.) + 49) // 50)
-        ok = (type(b) is int and type(done) is int and 0 <= b <= self.max_blocks and 0 < done <= longest and done % 50 == 0
+        longest = BURN_BLOCK * ((self.burn_moves(0.) + BURN_BLOCK - 1) // BURN_BLOCK)
+        ok = (type(b) is int and type(done) is int and 0 <= b <= self.max_blocks and 0 < done <= longest and done % BURN_BLOCK == 0
               and old.get("completed") == b * nc * s["block"] and (not b or old.get("burned") is True)
               and old["wall"] >= 0 and 0 < old["step"] <= self.max_step
               and type(old.get("burned")) is bool and (not old["burned"] or done >= self.burn_moves(old["step"])))
         if ok:
-            attempted = nc * max(0, done // 50 - 1) if self.refresh else 0
+            attempted = nc * max(0, done // BURN_BLOCK - 1) if self.refresh else 0
             ok = (old["refresh_attempted"] == attempted and 0 <= old["refresh_accepted"] <= attempted
                   and all(isinstance(arr[k], list) for k in ("e_b", "tl_b", "tg_b", "l_b", "m_b")))
         if ok:

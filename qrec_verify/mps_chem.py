@@ -642,6 +642,7 @@ def score(inst: dict, mps, card: dict, gate, lim: dict, n_samples: int, seed: in
         return None
     if c2["gb_energy"] <= lim["max_gb"] and c2["tflop_energy"] <= lim["max_tflop"]:
         r2 = energy(tensors, h, g, e_nuc, target, cut=mps.n_sites // 3, log=log)
+        card["second_cut"] = dict(cut=r2["cut"], energy_total=r2["value"])
         d = abs(r2["value"] - E)
         gate("second cut", "pass" if d <= 1e-9 * max(1.0, abs(E)) else "fail",
              f"the chain cut after {r2['cut']} orbitals instead of {r['cut']}, which moves terms between all parts of the "
