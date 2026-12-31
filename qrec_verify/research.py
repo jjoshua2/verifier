@@ -13,7 +13,7 @@ import subprocess
 from . import stats, external as EX, resume
 from . import atoms as AT, continuum as CT, instance as I, molecule as MOL, quantum_dot as QD, score as SC, solids as SO
 
-VERSION = "research 2.10.0 (based on QMBL v1.14.3)"
+VERSION = "research 2.11.0 (based on QMBL v1.14.3)"
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -100,6 +100,7 @@ def provenance(inst, args):
         meta["speedups"] = "off" if args.plain else "auto"
         meta["heg_crowding"] = not getattr(args, "no_heg_crowding", False)
         meta["heg_spin_order"] = True
+        meta["heg_spin_swaps"] = not args.plain
         if not args.plain:
             meta["heg_workers"] = getattr(args, "heg_workers", None) or "auto"
     if getattr(args, "orbitals", None):
@@ -503,6 +504,26 @@ def valid_stops(inst, card):
     return True
 
 
+def spin_swaps_add_up(inst, c):
+    """The exchanges of a finished score follow from its warm-up and its samples. All of them have to be there."""
+    from .heg_spins import PROTOCOL, SWAPS, warm_up
+    used = c["spin_swaps"]
+    counts = [c.get(k) for k in ("n_burn", "n_steps", "n_chains", "n_samples")]
+    if not isinstance(used, dict) or any(type(v) is not int or v < 1 for v in counts) or c.get("moves") not in ("all", "one"):
+        return False
+    burn, steps, chains, samples = counts
+    whole = lambda mean: abs(mean * chains - round(mean * chains)) < 1e-6 * chains       # noqa: E731
+    first, every = used.get("warm_up"), used.get("all")
+    for w in (first, every):
+        if not (isinstance(w, dict) and type(w.get("tried")) is int and type(w.get("accepted")) in (int, float)
+                and 0 <= w["accepted"] <= w["tried"] and whole(w["accepted"])):       # a mean over the chains
+            return False
+    return bool(used.get("protocol") == PROTOCOL and used.get("per_sample") == SWAPS and steps * chains == samples
+                and first["tried"] == warm_up(burn, int(inst["n_sites"]), c["moves"]) > 0
+                and every["tried"] == first["tried"] + SWAPS * steps
+                and 0 <= every["accepted"] - first["accepted"] <= SWAPS * steps)
+
+
 def accelerated(card):
     """Did a compiled kernel take part? Such a card is never standard evidence."""
     used = card.get("speedups")
@@ -651,6 +672,12 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
                 and reports[0].get("status") == ("pass" if verdict in (HS.SETTLED, HS.ONE_SPIN) else "warn")
                 and HS.record_problem(result, inst["n_sites"], inst["params"].get("N_up", 0), c.get("n_chains")) is None,
                 "missing or inconsistent spin-order evidence")
+    if gas or "heg_spin_swaps" in meta or "spin_swaps" in c:
+        both = gas and 0 not in (inst["params"].get("N_up"), inst["params"].get("N_dn"))
+        planned = meta.get("heg_spin_swaps")                    # --plain switches them off with the compiled code
+        ok = type(planned) is bool and planned == (meta.get("speedups") == "auto") and ("spin_swaps" in c) == (both and planned) and (
+            "spin_swaps" not in c or spin_swaps_add_up(inst, c))
+        require(ok, "spin exchanges outside the plan or without a record")
     problem = speedup_problem(inst, c)
     require(problem is None, problem)
     groups = c.get("kernel_checks")

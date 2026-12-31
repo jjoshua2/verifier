@@ -42,6 +42,8 @@ REACH = 2.0                     # of the neighbours, in units of rs
 TRIES, FEWEST = 4, 400          # exchanges tried per electron and chain, at least
 PARTS = 3                       # as many again, up to this many times in all, while the result is open
 WARN, FAIL = 3.3, 5.0           # standard errors
+SWAPS = 16                      # exchanges per chain between two samples
+PROTOCOL = "gas with spin exchanges 1"          # a score with them is of another protocol than one without
 CERTAIN = 1e6                   # reported where there is no scatter
 RECORDED, LOOKS = 8, 4          # samples of each chain from the run; looks at each copy in the later half of its way
 NAMES = ("neighbours", "long_waves", "log_psi")
@@ -72,6 +74,41 @@ def spin_order(cell):
         return jnp.stack([(pair * near).sum(), s])
     f = jax.jit(jax.vmap(one))
     return lambda x: np.concatenate([np.asarray(f(jnp.asarray(x[a:a + 128]))) for a in range(0, len(x), 128)])
+
+
+def warm_up(done, n, moves):
+    """Exchanges per chain after `done` warm-up moves: one for each move of all electrons, or for n moves of one"""
+    return done if moves == "all" else done // n
+
+
+class Swaps:
+    """Exchanges of a random up and a random down electron, one for each chain, accepted with the ratio of |psi|^2. The proposal
+    is symmetric, so they leave |psi|^2 as it is and can go between any other moves. value: x (chains, n * dim) -> log|psi|.
+    Random numbers of their own, so the stream of the other moves stays the same."""
+
+    def __init__(self, cell, value, seed):
+        self.cell, self.value, self.rng = cell, value, np.random.default_rng([int(seed), 0x5AB])
+        self.tried = self.accepted = 0
+
+    def go(self, x, la, times):
+        c = self.cell
+        x, la = np.array(x, dtype=np.float64), np.array(la, dtype=np.float64)
+        rows = np.arange(len(x))
+        for _ in range(times):
+            i, j = self.rng.integers(c.n_up, size=len(x)), c.n_up + self.rng.integers(c.n - c.n_up, size=len(x))
+            y = x.reshape(len(x), c.n, c.dim).copy()
+            y[rows, i], y[rows, j] = y[rows, j].copy(), y[rows, i].copy()
+            y = y.reshape(x.shape)
+            lb = np.asarray(self.value(y), dtype=np.float64)
+            with np.errstate(invalid="ignore"):
+                ok = np.log(self.rng.random(len(x))) < 2 * (lb - la)
+            x, la = np.where(ok[:, None], y, x), np.where(ok, lb, la)
+            self.tried += 1
+            self.accepted += float(ok.mean())
+        return x, la
+
+    def report(self):
+        return dict(tried=self.tried, accepted=self.accepted)
 
 
 class Copies:

@@ -739,11 +739,12 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
             block: int, min_samples: int, max_seconds: float, chunk: int = 64,
             method: str = "fwdlap", target_acc: float = 0.5, log: Callable = print, moves: str = "all",
             burn_paths: float = 0.0, refresh_burnin: bool = False, band_probe=None,
-            heg_workers: int | str = 1, kernel=None) -> dict:
+            heg_workers: int | str = 1, kernel=None, spin_swaps: bool = False) -> dict:
     """Chains from uniform random positions; returns e_loc, logabs (n_chains, n_steps), the
     fraction of recorded samples that moved per chain and block, the step and the gate samples.
     kernel (heg_kernels): compiled code for the moves and the recorded local energies. It is compared with the state
-    before the first move, and if they differ the ordinary code runs instead. heg_workers "auto": auto_workers."""
+    before the first move, and if they differ the ordinary code runs instead. heg_workers "auto": auto_workers.
+    spin_swaps: exchanges of an up and a down electron between the moves (heg_spins.Swaps), if there are both."""
     import jax
     import jax.numpy as jnp
     jax.config.update("jax_enable_x64", True)
@@ -825,6 +826,11 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         log(f"[heg] {heg_workers} local-energy workers of chunk {chunk}")
 
     la = logabs(x) if kernel is None else kernel.logpsi(x)[1]
+    swaps = None
+    if spin_swaps and 0 < cell.n_up < n:
+        from . import heg_spins
+        value = jax.jit(logabs)
+        swaps = heg_spins.Swaps(cell, value if kernel is None else lambda y: kernel.logpsi(y)[1], seed)
     step = (0.3 if moves == "all" else 1.0) * float(np.mean(np.linalg.norm(cell.A, axis=1))) / n ** (1.0 / dim)
     done = refresh_attempted = refresh_accepted = 0
     completed = 0
@@ -855,9 +861,13 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         x, la, acc = run(k, x, la, step, 50)
         step *= float(np.exp(np.mean(np.asarray(acc)) - target_acc))
         done += 50
+        if swaps is not None:                       # one for each move of all electrons
+            x, la = swaps.go(x, la, heg_spins.warm_up(done, n, moves) - swaps.tried)
         if expired():
             return incomplete("time", "burn")
-    log(f"[heg] burn-in {done} moves, step {step:.4g} bohr, {time.perf_counter() - t0:.1f} s")
+    log(f"[heg] burn-in {done} moves, step {step:.4g} bohr, {time.perf_counter() - t0:.1f} s"
+        + (f", {swaps.accepted:.0f} of {swaps.tried} spin exchanges per chain accepted" if swaps else ""))
+    warm_up_swaps = swaps.report() if swaps else None
 
     if refresh_burnin:
         log(f"[heg] burn-in uniform proposals accepted {refresh_accepted}/{refresh_attempted}")
@@ -876,12 +886,17 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
     prev = np.asarray(x)
     stop = "budget"
     while completed < min_samples:
-        xs, ls = [], []
+        xs, ls, went = [], [], []
+        before = x
         for _ in range(block):
             if expired():
                 return incomplete("time", "sampling")
             key, k = jax.random.split(key)
             x, la, _ = run(k, x, la, step, thin)
+            if swaps is not None:                                   # the mobility gate judges the moves alone
+                went.append(np.any(np.asarray(x) != np.asarray(before), axis=-1))
+                x, la = swaps.go(x, la, heg_spins.SWAPS)
+                before = x
             xs.append(x)
             ls.append(la)
         # Transfer one bounded block together, with the exact same key
@@ -894,6 +909,8 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         moved = np.empty((n_chains, block), dtype=bool)
         moved[:, 0] = np.any(xs[:, 0] != prev, axis=-1)
         moved[:, 1:] = np.any(xs[:, 1:] != xs[:, :-1], axis=-1)
+        if went:
+            moved = np.stack(went, 1)
         q = max(block // 4, 1)                                      # mobility per quarter block
         m_blocks.extend(moved[:, i:i + q].mean(1) for i in range(0, block, q))
         # Views would keep each full position block alive until scoring.
@@ -950,6 +967,8 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
             "imag_max": float(np.max(np.abs(np.imag(e)))), "wall_s": time.perf_counter() - t0,
             "step": step, "stop": stop, "seed": seed, "n_burn": done, "thin": thin, "block": block,
             "burnin_refresh_attempted": refresh_attempted, "burnin_refresh_accepted": refresh_accepted,
+            **({"spin_swaps": {"warm_up": warm_up_swaps, "all": swaps.report(), "per_sample": heg_spins.SWAPS,
+                              "protocol": heg_spins.PROTOCOL}} if swaps else {}),
             "gate_samples": prev[: min(16, n_chains)], "compression_samples": comp,
             "compression_t_lap": np.take(tl, cols, axis=1)[:, :, None],
             "compression_logabs": np.take(la, cols, axis=1)[:, :, None],
@@ -985,12 +1004,13 @@ def _spin_order(cell, ser, seed, moves, log, kernel):
 def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0,
              min_samples: int | None = None, method: str | None = None, state_id: str = "",
              log: Callable = print, second: bool = False, chunk: int = 64,
-             heg_residuals: bool = False, kernel=None, crowding: bool = True, **overrides) -> dict:
+             heg_residuals: bool = False, kernel=None, crowding: bool = True, spin_swaps: bool = False, **overrides) -> dict:
     """Score one electron-gas state: the scorecard of measure.scorecard plus the physics gates. second (v1.12): the
     second measurement, with one-electron moves and the other Laplacian (molecule.kinetic_methods). kernel: a
     heg_kernels.Kernel for the sampler's log|psi| and the recorded local energies, which makes the card accelerated,
     or "auto" for the one that covers the state. The ordinary code runs where none does or where it differs from the
-    state, and card["speedups"] says why. heg_workers: a number or "auto"."""
+    state, and card["speedups"] says why. heg_workers: a number or "auto". spin_swaps: exchanges of an up and a down
+    electron between the moves of the sampler, another protocol than without (heg_spins.PROTOCOL)."""
     from . import measure as Me
     from .molecule import kinetic_methods, _METHOD_NAMES
     cell = cell_from_instance(inst)
@@ -1033,7 +1053,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                        method=method, target_acc=cfg["target_acc"], log=log, moves=moves, chunk=chunk,
                        burn_paths=cfg["burn_paths"], refresh_burnin=refresh_burnin, band_probe=band_probe,
                        # A compiled kernel owns mutable state and already uses OpenMP.
-                       heg_workers=1 if kernel is not None else workers, kernel=kernel)
+                       heg_workers=1 if kernel is not None else workers, kernel=kernel, spin_swaps=spin_swaps)
     ser = series(kernel, max_hours)
     problem = problem or ser.get("kernel_problem")
     if ser.get("stop") == "kernel_mismatch":
@@ -1065,6 +1085,9 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                     __METRIC__=None, qualified=False, status="fail",
                     **({"heg_workers": used} if "heg_workers" in cfg else {}))
     from .molecule import KINETIC_PATHS_SAMPLES, kinetic_estimators_gate, kinetic_paths, paths_methods
+    if "spin_swaps" in ser:
+        desc += f", {ser['spin_swaps']['per_sample']} exchanges of an up and a down electron per sample and chain, more in the warm-up"
+        accelerated["spin_swaps"] = ser["spin_swaps"]
     card = Me.scorecard(inst, ser, state_id=state_id or Me.state_hash(variables), sampler_desc=desc)
     captured = {}
     methods = paths_methods(model, method)

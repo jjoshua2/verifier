@@ -156,6 +156,8 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
         kernel = next((c["heg_kernel"] for c in (a, b) if isinstance(c.get("heg_kernel"), dict)), {})
         out.update(accelerated_pair=False,
                    heg_kernel={k: kernel.get(k) for k in ("name", "form", "sources_sha256", "verifier_commit")})
+    if any("spin_swaps" in c for c in (a, b)):              # not the sampling of upstream, whatever code ran
+        out["protocol"] = [c["spin_swaps"].get("protocol") if isinstance(c.get("spin_swaps"), dict) else None for c in (a, b)]
     out["unreliable_sigma_seeds"] = [c.get("seed") for c in (a, b) if R.unreliable_sigma(c)]
     if any(R.spin_screen(c) for c in (a, b)):
         problems.append("spin screens cannot contribute to a pair")
@@ -747,6 +749,7 @@ def main(argv=None):
                       min_samples=a.min_samples, state_id=str(pathlib.Path(a.params or a.state)), second=a.second,
                       chunk=a.chunk_size or 64,    # (v1.14.2) --chunk-size bounds the local-energy batches here too
                       **({"heg_workers": a.heg_workers or "auto", "kernel": "auto"} if speedups else {}),
+                      **({"spin_swaps": True} if speedups else {}),     # with or without a compiled kernel
                       **({"heg_residuals": True} if a.heg_residuals else {}),
                       **({"crowding": False} if a.no_heg_crowding else {}),
                       **({"refresh_burnin": True} if a.heg_burnin_refresh else {}),
