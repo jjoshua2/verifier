@@ -221,3 +221,14 @@ def test_the_audit_asks_for_the_draws_and_their_checks(monkeypatch):
     assert CS.evidence_problem(dict(instance_id="x", model="Heisenberg", params={}), good, {"framework": "jax"})      # another model
     monkeypatch.setattr("qrec_verify.chem.MAX_ORBITALS", 128)
     assert CS.evidence_problem(d, blank, {"framework": "jax"}) is None and CS.evidence_problem(d, good, {"framework": "jax"})
+
+
+def test_a_call_takes_as_many_samples_as_fit_in_one_batch(monkeypatch):
+    d, system = small(monkeypatch, 2, 2, "Be")
+    kernel = CS.LocalEnergy(system, Rough(2 * system.n_sites), seed=1)
+    assert CS.ROWS == 1 << 15 and CS.CHECKS == 2
+    sizes, plan = [], kernel._plan
+    kernel._plan = lambda t, x, keys: (sizes.append(len(x)), plan(t, x, keys))[1]
+    kernel({}, some(system, 40))
+    per = CS.ROWS // kernel.rows
+    assert per > 1 and sizes == [per] * -(-40 // per)

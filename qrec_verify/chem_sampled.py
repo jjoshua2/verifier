@@ -343,7 +343,7 @@ def _reduce(logs, w):
 
 
 CHECKED = "plain loops on the same draws"
-ROWS = 2                     # of every block, checked so
+CHECKS = 2                   # of every block, checked so
 
 
 def expected(inst: dict, c: dict, meta: dict) -> bool:
@@ -368,13 +368,13 @@ def evidence_problem(inst: dict, c: dict, meta: dict) -> str | None:
     checks = c.get("kernel_checks")
     for g in checks if isinstance(checks, list) and checks else [None]:
         rel = g.get("max_rel") if isinstance(g, dict) else None
-        if (not isinstance(g, dict) or g.get("estimator") != CHECKED or type(g.get("n")) is not int or g["n"] != ROWS or g.get("pass") is not True
+        if (not isinstance(g, dict) or g.get("estimator") != CHECKED or type(g.get("n")) is not int or g["n"] != CHECKS or g.get("pass") is not True
                 or type(rel) is not float or not 0 <= rel <= SC.KERNEL_CHECK["rtol"]):
             return "missing or failed check of the drawn local energies by plain loops"
     return None
 
 
-def kernel_check(kernel: LocalEnergy, variables, x, rtol: float, ek=None, at=None, count: int = ROWS) -> dict:
+def kernel_check(kernel: LocalEnergy, variables, x, rtol: float, ek=None, at=None, count: int = CHECKS) -> dict:
     """The compiled estimates against `LocalEnergy.plain` on the same draws, for the first `count` of the rows `at` of the last call.
     Without `at`, x is asked now."""
     x = np.asarray(x)
