@@ -164,8 +164,10 @@ class LocalEnergy:
     description = ("random single and double excitations with known probabilities, right on average (chem_sampled.py), cross-checked "
                    "against plain loops on the same draws")
 
-    def __init__(self, system, model, *, seed: int, second: bool = False, occupation=None, doubles: int = DOUBLES, singles: int = SINGLES):
+    def __init__(self, system, model, *, seed: int, second: bool = False, occupation=None, doubles: int = DOUBLES, singles: int = SINGLES,
+                 chunk_size: int | None = None):
         import jax
+        self.chunk = chunk_size                         # configurations the state gets at once, when a caller wants fewer than ROWS
         self.ints, self.model, self.seed, self.second = system.hamiltonian.ints, model, int(seed), bool(second)
         self.n, self.counts = self.ints["n_orb"], (system.meta["n_dn"], system.meta["n_up"])
         self.t = {k: jax.device_put(v) for k, v in tables(self.ints).items()}   # arguments, since XLA would copy constants of this size
@@ -254,6 +256,15 @@ class LocalEnergy:
         y2 = jax.vmap(lambda i, a, j, b, ok: move(move(x8, j, b, ok), i, a, ok))(mi, ma, mj, mb, ok)
         return diag, jnp.concatenate([x8[None], y1, y2]), jnp.concatenate([jnp.zeros(1), w1, w2])
 
+    def _logs(self, variables, y):
+        import jax.numpy as jnp
+        if self.chunk is None or self.chunk >= len(y):
+            return self._apply(variables, y)
+        parts = [y[s:s + self.chunk] for s in range(0, len(y), self.chunk)]
+        m = len(parts[-1])                              # filled up, so that one shape is compiled
+        parts[-1] = jnp.concatenate([parts[-1], jnp.repeat(y[:1], self.chunk - m, 0)])
+        return jnp.concatenate([self._apply(variables, p) for p in parts])[:len(y)]
+
     def __call__(self, variables, x):
         import jax.numpy as jnp
         x = np.asarray(x)
@@ -265,7 +276,7 @@ class LocalEnergy:
             part = x[s:s + per]
             full = jnp.asarray(fill(part))
             diag, y, w = self._plan(self.t, full, jnp.asarray(fill(self.last[1][s:s + per])))
-            logs = self._apply(variables, y.reshape(-1, y.shape[-1]).astype(full.dtype)).reshape(w.shape)
+            logs = self._logs(variables, y.reshape(-1, y.shape[-1]).astype(full.dtype)).reshape(w.shape)
             out.append(np.asarray(diag + self._sum(logs, w))[:len(part)])
         return np.concatenate(out)
 
@@ -330,7 +341,8 @@ class LocalEnergy:
                     y, s2 = hop(y, ma, i)
                     ys.append(y)
                     ws.append(s1 * s2 * eri(a, i % n, b, j % n) / (P[k] * p[i][a] * p[j][b] * self.doubles))
-            logs = np.asarray(self.model.apply(variables, jnp.asarray(np.array(ys), dtype=np.asarray(x).dtype)))
+            ys, step = np.array(ys, dtype=np.asarray(x).dtype), self.chunk or len(ys)
+            logs = np.concatenate([np.asarray(self.model.apply(variables, jnp.asarray(ys[s:s + step]))) for s in range(0, len(ys), step)])
             with np.errstate(over="ignore", invalid="ignore"):
                 e = e + np.sum(np.array(ws)[1:] * np.exp(logs[1:] - logs[0]))
             out.append(e)
