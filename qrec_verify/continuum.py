@@ -732,7 +732,7 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
             block: int, min_samples: int, max_seconds: float, chunk: int = 64,
             method: str = "fwdlap", target_acc: float = 0.5, log: Callable = print, moves: str = "all",
             burn_paths: float = 0.0, refresh_burnin: bool = False, band_probe=None,
-            heg_workers: int | str = 1, kernel=None, checkpoint=None) -> dict:
+            heg_workers: int | str = 1, kernel=None, checkpoint=None, kernel_problem=None, rejected=None) -> dict:
     """Chains from uniform random positions; returns e_loc, logabs (n_chains, n_steps), the
     fraction of recorded samples that moved per chain and block, the step and the gate samples.
     kernel (heg_kernels): compiled code for the moves and the recorded local energies. It is compared with the state
@@ -781,8 +781,8 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
     key = jax.random.PRNGKey(seed)
     key, k0 = jax.random.split(key)
     x = (jax.random.uniform(k0, (n_chains, n, dim)) @ A).reshape(n_chains, -1)
-    t0 = time.perf_counter()
-    check = kernel_problem = None
+    t0 = time.perf_counter() - (rejected["wall_s"] if rejected else 0.)
+    check = None
     if kernel is not None:
         from . import heg_kernels as HK
         draws = HK.make_draws(n_chains, n, dim, moves)
@@ -830,7 +830,8 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
 
     e_blocks, tl_blocks, tg_blocks, l_blocks, m_blocks = [], [], [], [], []
     cols = _compression_columns(n_chains, block, min_samples)
-    comp = np.empty((n_chains, len(cols), n*dim), dtype=x.dtype)
+    # Unfilled columns can go to disk during burn-in or before their block.
+    comp = np.zeros((n_chains, len(cols), n*dim), dtype=x.dtype)
     prev = np.asarray(x)
     burned = False
     keep = None
@@ -838,7 +839,9 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         from .heg_resume import GasCheckpoint, route_of
         keep = GasCheckpoint(checkpoint, (lambda y: logabs(y)) if kernel is None else (lambda y: kernel.logpsi(y)[1]),
                              route_of(kernel), n_chains, block, len(range(0, block, max(block // 4, 1))), len(cols),
-                             n * dim)
+                             n * dim, min_samples, lambda step: burn_moves(cell, step, n_burn, burn_paths),
+                             refresh=refresh_burnin, band_probe=band_probe, check=check,
+                             energies=energy_chunks, chunk=chunk)
 
     def save(force=False):
         if keep is None:
@@ -851,14 +854,15 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
             extra.update(check_worst=check.worst, check_rows=check.rows, check_spared=check.spared,
                          check_problem=check.problem)
         keep.save(x, la, key, dict(step=float(step), done=done, b=len(e_blocks), burned=burned,
-                                  completed=completed, wall=time.perf_counter() - t0,
+                                  completed=completed, wall=time.perf_counter() - t0, kernel_problem=kernel_problem,
                                   refresh_attempted=refresh_attempted, refresh_accepted=refresh_accepted,
                                   rep_n=rep_n, rep_worst=rep_worst, **extra),
                   dict(e_b=e_blocks, tl_b=tl_blocks, tg_b=tg_blocks, l_b=l_blocks, m_b=m_blocks, comp=comp,
                        prev=prev, rep_x=rep_x, rep_l=rep_l,
                        band_total=None if band_probe is None else band_probe.total), rng, log, force)
 
-    if keep is not None:
+    # Only a kernel rejected in this invocation may start fresh over its own progress.
+    if keep is not None and rejected is None:
         saved = keep.load(x, la, key)
         if saved is not None:
             (x, la, key), old, arr, rng = saved
@@ -869,9 +873,6 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
                 list(arr[k]) for k in ("e_b", "tl_b", "tg_b", "l_b", "m_b"))
             comp, prev, rep_x, rep_l = (np.asarray(arr[k]) for k in ("comp", "prev", "rep_x", "rep_l"))
             completed = len(e_blocks) * n_chains * block
-            if old["completed"] != completed:
-                from .resume import CannotContinue
-                raise CannotContinue("inconsistent sample count")
             t0 -= old["wall"]
             if band_probe is not None:
                 band_probe.reason, band_probe.count = old["band_reason"], old["band_count"]
@@ -912,6 +913,10 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
             save()
             return incomplete("time", "burn")
         save()
+    # Burn-in motion is not production mobility. Start at the true endpoint,
+    # including a restart on the last burn step before the forced save.
+    if not burned:
+        prev = np.asarray(x).copy()
     burned = True
     save(force=True)                          # the end of burn-in
     log(f"[heg] burn-in {done} moves, step {step:.4g} bohr, {time.perf_counter() - t0:.1f} s")
@@ -1051,28 +1056,43 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         from .heg_bands import BandProbe
         band_probe = BandProbe(cell)
     given, problem = kernel, None
+    if checkpoint is not None and checkpoint.path.exists():
+        from .resume import CannotContinue
+        saved = checkpoint._read()[0].get("scalars", {})
+        if not isinstance(saved, dict) or not isinstance(saved.get("route"), str):
+            raise CannotContinue("missing electron-gas evaluation route")
+        if saved["route"] == "ordinary" and given is not None:
+            problem = saved.get("kernel_problem")
+            if not isinstance(problem, str) or not problem:
+                raise CannotContinue("missing reason for the ordinary electron-gas route")
+            kernel = None
+            log(f"[heg] keeping the ordinary code from the checkpoint: {problem}")
     if kernel == "auto":
         from . import heg_kernels as HK
         kernel, problem = HK.automatic(inst, variables, refresh_burnin)
         log(f"[heg] compiled kernel {kernel.name} covers this state" if kernel else
             f"[heg] no compiled kernel, the ordinary code runs: {problem}")
 
-    def series(kernel, hours):
+    def series(kernel, rejected=None):
         return collect(model, variables, cell, seed=seed, n_chains=cfg["n_chains"], n_burn=cfg["n_burn"],
-                       thin=cfg["thin"], block=cfg["block"], min_samples=budget, max_seconds=hours * 3600,
+                       thin=cfg["thin"], block=cfg["block"], min_samples=budget, max_seconds=max_hours * 3600,
                        method=method, target_acc=cfg["target_acc"], log=log, moves=moves, chunk=chunk,
                        burn_paths=cfg["burn_paths"], refresh_burnin=refresh_burnin, band_probe=band_probe,
                        # A compiled kernel owns mutable state and already uses OpenMP.
                        heg_workers=1 if kernel is not None else workers, kernel=kernel,
-                       checkpoint=checkpoint)
-    ser = series(kernel, max_hours)
+                       checkpoint=checkpoint, kernel_problem=problem, rejected=rejected)
+    ser = series(kernel)
     problem = problem or ser.get("kernel_problem")
     if ser.get("stop") == "kernel_mismatch":
         problem = f"{kernel.name}: {ser['kernel_check']['problem']}, seen after {ser['n_samples']} samples"
         log(f"[heg] compiled kernel dropped, the run starts again with the ordinary code. {problem}")
         if heg_residuals:
             band_probe = BandProbe(cell)
-        ser = series(None, max_hours - ser["wall_s"] / 3600)
+        if checkpoint is not None and checkpoint.resumed_at:
+            # Those stops belonged to the discarded fast trajectory, not the ordinary draws.
+            problem += f", rejected kernel restarts: {checkpoint.resumed_at}"
+            checkpoint.resumed_at = []
+        ser = series(None, rejected=ser)
     if problem:
         kernel = None
     # Workers: of the local energies, and with a kernel of the closing kinetic check, the one job it leaves them.
