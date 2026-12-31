@@ -1391,6 +1391,9 @@ if __name__ == "__main__":
     if "--big" in sys.argv:
         sys.path.insert(0, str(ROOT / "tests"))
         tests += [big_exact_rows, big_chem_rows]
+    if "--part" in sys.argv:            # K/M: every M-th test from the K-th on, for tests/ci.py
+        k, m = map(int, sys.argv[sys.argv.index("--part") + 1].split("/"))
+        tests = tests[k::m]
     for fn in tests:
         try:
             fn()
