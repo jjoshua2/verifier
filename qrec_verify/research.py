@@ -455,7 +455,8 @@ def spin_swaps_add_up(inst, c):
             return False
     return bool(used.get("protocol") == PROTOCOL and used.get("per_sample") == SWAPS and steps * chains == samples
                 and first["tried"] == warm_up(burn, int(inst["n_sites"]), c["moves"]) > 0
-                and every["tried"] == first["tried"] + SWAPS * steps and first["accepted"] <= every["accepted"])
+                and every["tried"] == first["tried"] + SWAPS * steps
+                and 0 <= every["accepted"] - first["accepted"] <= SWAPS * steps)
 
 
 def accelerated(card):

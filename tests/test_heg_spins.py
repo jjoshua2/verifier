@@ -242,7 +242,10 @@ def test_audit_of_the_exchanges():
                     dict(good, n_burn=burn - 2 * n), dict(good, moves="both"), *(dict(good, spin_swaps=dict(used, **change)) for change in (
                         dict(per_sample=1), dict(protocol="another"), dict(all=used["warm_up"]), dict(all=None), dict(warm_up=dict(tried=0, accepted=0)),
                         dict(all=dict(tried=first + HS.SWAPS * steps - 1, accepted=2100.0)), dict(all=dict(used["all"], accepted=float("nan"))),
-                        dict(warm_up=dict(tried=1, accepted=0), all=dict(tried=1, accepted=0))))):
+                        dict(warm_up=dict(tried=1, accepted=0), all=dict(tried=1, accepted=0)),
+                        # more accepted between samples than tried there, and fewer than none
+                        dict(warm_up=dict(tried=first, accepted=0), all=dict(used["all"], accepted=HS.SWAPS * steps + 1.0)),
+                        dict(all=dict(used["all"], accepted=first / 5 - 1))))):
             assert objects(bad), bad.get("spin_swaps")
 
 
