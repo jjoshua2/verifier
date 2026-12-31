@@ -66,7 +66,8 @@ def fcc_waves(count):
 
 
 def rounds3d(nu, nd, parts=(), rounds=2, seed=0, scale=1.0):
-    """The numbers of electrons that move in rounds, small and random. scale=0: bare determinants"""
+    """The numbers of electrons that move in rounds, small and random. scale=0: bare determinants. The state chooses the waves
+    of an open shell by itself for its law of lifts, so nu and nd are 1, 9 or 15 with "law"."""
     r, C, K = np.random.default_rng(seed), 1 + (nd > 0), 9
     G, T, L = 6 * C, 3 * C, (4 * (nu + nd) * 4 * np.pi / 3) ** (1 / 3)
     tri = G * (G + 1) // 2
@@ -92,7 +93,7 @@ FORMS = {
     "rounds3d-both-spins": ("HEG3D", 9, 9, lambda u, d: rounds3d(u, d)),
     "rounds3d-polarized": ("HEG3D", 15, 0, lambda u, d: rounds3d(u, d)),
     "rounds3d-one-down": ("HEG3D", 15, 1, lambda u, d: rounds3d(u, d, ("spin", "law"))),
-    "rounds3d-three-rounds": ("HEG3D", 9, 1, lambda u, d: rounds3d(u, d, ("spin",), rounds=3)),
+    "rounds3d-three-rounds": ("HEG3D", 9, 1, lambda u, d: rounds3d(u, d, ("spin", "law"), rounds=3)),
     "rounds3d-everything": ("HEG3D", 15, 9, lambda u, d: rounds3d(u, d, ("spin", "law"))),
     "capped3d-both-spins": ("HEG3D", 7, 5, capped3d),
     "capped3d-one-down": ("HEG3D", 9, 1, capped3d),
@@ -156,7 +157,7 @@ def test_kernel_equals_the_packaged_state(form, tmp_path):
 
 
 @needs_kernel
-@pytest.mark.parametrize("form", ["capped3d-both-spins", "pair2d-backflow", "pair2d-everything", "rounds3d-everything"])
+@pytest.mark.parametrize("form", ["capped3d-both-spins", "pair2d-backflow", "pair2d-everything", "rounds3d-three-rounds"])
 def test_displaced_amplitudes_give_the_kinetic_energy(form):
     """-lap(psi) / 2 psi from the kernel's own signed amplitudes at displaced electrons, without its forward Laplacian."""
     model, nu, nd, make = FORMS[form]
@@ -195,7 +196,7 @@ def test_draws_are_the_samplers_own(moves):
 
 
 @needs_kernel
-@pytest.mark.parametrize("form", ["capped3d-both-spins", "pair2d-pair-motion", "rounds3d-everything"])
+@pytest.mark.parametrize("form", ["capped3d-both-spins", "pair2d-pair-motion", "rounds3d-three-rounds"])
 @pytest.mark.parametrize("method,moves", [("revrev", "all"), ("fdpsi", "one")])
 def test_same_chains_as_the_ordinary_run(form, method, moves, tmp_path):
     inst, st = state(form, tmp_path)

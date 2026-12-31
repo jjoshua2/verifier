@@ -89,7 +89,8 @@ def test_every_score_runs_it_without_changing_the_measurement(second):
         assert repr(on[key]) == repr(off[key]), key
     strip = lambda card: [g for g in card["physics_gates"] if g["name"] != "crowded_starts"]
     assert strip(on) == strip(off) and len(strip(on)) == len(on["physics_gates"]) - 1
-    assert on["physics_gates"][-1]["status"] == "pass" and off["physics_gates"][-1]["status"] == "warn"
+    crowded = [next(g["status"] for g in card["physics_gates"] if g["name"] == "crowded_starts") for card in (on, off)]
+    assert crowded == ["pass", "warn"]
 
 
 def test_hidden_weight_fails_the_score():

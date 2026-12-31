@@ -126,6 +126,7 @@ state in C++.
 |---|---|---|
 | `capped3d` | HEG3D, fcc cell: Slater-Jastrow-backflow with a capped three-electron term | both spins, one down spin, polarized |
 | `pair2d` | HEG2D, square cell, closed shells: iterated backflow, with or without spin waves, pair motion, lifts and their law. No crystals | one to three stages, each optional part, polarized |
+| `rounds3d` | HEG3D, fcc cell: electrons that move in rounds (`state.py` of qmbl-gas-rounds-spin), plane waves, with or without waves of the spin density and the law of lifts. No crystals | two and three rounds, both spins, one down spin, polarized |
 
 A state is recognised by its instance and by the names and shapes of its numbers. No
 submitted code is loaded in the scorer for this. The ordinary code runs if no kernel
@@ -170,7 +171,10 @@ runs record its forward Laplacian. Finite differences of the packaged state are 
 on the 256 samples of `kinetic_paths`.
 
 `capped3d` links the OpenBLAS in numpy's wheel. The kernels are compiled in a private
-temporary directory at every start (4 and 8 seconds).
+temporary directory at every start (4 to 8 seconds).
+
+`rounds3d` holds two programs. One evaluates log|psi| and the moves. The other, the engine the states were trained
+with, takes the energies. Neither uses `-ffast-math`, which made an earlier build of that engine wrong on GCC 14.
 
 ### Local-energy workers
 
@@ -216,6 +220,26 @@ python op_verify.py heg-crowding --instance-file "$INSTANCE" --state jax:state.p
 
 `--no-heg-crowding` skips it on `score` and `pair`, and the card says so. Energies, error bars and random streams are the
 same with and without it. `--plain` doesn't skip it, because it is a gate and not a shortcut. [DESIGN.md](DESIGN.md) has the rules and limits.
+
+## Every electron-gas score with both spins now asks whether the spin order has settled
+
+Which spins are neighbours changes only as fast as electrons walk past each other. In a dilute gas that can outlast the
+warm-up, and then the energy describes spins that still remember the start. Six of our 60 entries of one state form were
+2.5 to 38 microhartree per electron too low for this reason, all from short runs of our own.
+
+After the measurement, one copy of the last sample of every chain exchanges random pairs of an up and a down electron,
+accepted with the ratio of |psi|^2. That leaves |psi|^2 as it is, so no average may change if the samples were settled.
+Compared are the opposite minus same spin neighbours, the long waves of the spin density and log|psi|. It takes 1 to 3 %
+of the run's moves. Read `heg_spin_order` in the scorecard and `spin_order` in the pair summary.
+
+- **settled**: nothing to do. **one spin**: nothing to test.
+- **not settled**: the score is not qualified and the pair fails. Don't change the seed to get a pass. Warm up with
+  exchanges in your own sampler, see how far the energy moves, and tell us if the state needs a longer warm-up here.
+  With a compiled kernel the card also estimates the shift (`energy_change_per_electron`).
+- **borderline**, **not decided** (too few exchanges accepted) or **not run**: a warning. Say so with the result.
+
+Energies, error bars and random streams are the same with and without it. `--plain` doesn't skip it, because it is a
+gate and not a shortcut. [DESIGN.md](DESIGN.md) has the rules, limits and tests.
 
 ## The independent local-energy check
 

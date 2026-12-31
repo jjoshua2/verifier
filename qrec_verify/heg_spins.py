@@ -19,7 +19,7 @@ The chains are independent, so the mean change over its standard error follows S
 Verdicts
   settled        no change above 3.3 standard errors
   borderline     between 3.3 and 5 after three times as many moves. A warning
-  not settled    above 5, by chance less than once in 100,000 runs. The score fails
+  not settled    above 5, by chance less than once in 50,000 runs. The score fails
   not decided    too few exchanges were accepted to say anything. A warning
   one spin       nothing to test
 

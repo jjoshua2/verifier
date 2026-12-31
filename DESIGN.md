@@ -324,6 +324,42 @@ The check draws its own random numbers after the last sample. Energy, error bar 
 with and without it. It compares densities. It does not integrate the weight of a region, and "clear" does not prove that
 no other region exists.
 
+## Research fork (2026-12-31): the spin order at the end of every electron-gas score with both spins
+
+The moves carry electrons, so which spins are neighbours changes only by electrons walking past each other. In a dilute gas
+that can outlast the warm-up. The chains then agree with each other, R-hat and the drift tests see a slow or no change, and
+the energy belongs to spins that still remember the start. Six entries of one state form (Open Problems #550, #564, #565,
+#576, #577, #626) were 2.5 to 38 microhartree per electron too low for this reason, in short runs of our own.
+
+`qrec_verify/heg_spins.py` runs after the measurement, on both samplers. One copy of the last sample of each of the 128
+chains goes on with exchanges of a random up and a random down electron, accepted with the ratio of |psi|^2, and one move
+of all electrons after each. The proposal is symmetric and the step is found on other copies that are thrown away, so
+|psi|^2 stays as it is, and with it every average, if the samples followed it. Each chain gives one difference between the
+second half of its copy and its recorded samples, for three quantities: opposite minus same spin pairs within 2 rs, the
+structure factor of the spin density at the shortest waves, log|psi|. The chains are independent, so the mean difference
+over its standard error follows Student's t with 127 degrees of freedom.
+
+| Verdict | Rule | Effect |
+|---|---|---|
+| settled | no \|t\| of 3.3 or more | gate `spin_order` passes |
+| one spin | polarized gas | gate passes |
+| borderline | 3.3 to 5 after three times as many exchanges | warning |
+| not settled | \|t\| of 5 or more. By chance less than once in 50,000 runs, counting three quantities and three looks | gate fails, the score is not qualified, the pair fails |
+| not decided | fewer accepted exchanges per chain than half of the rarer spin | warning |
+| not run | an error in the check itself | warning |
+
+Length: 4 exchanges tried per electron and chain, at least 400, up to three times that while the result is borderline or
+too few were accepted. With a compiled kernel log|psi| comes from it, the state is asked again on 16 final copies, and the
+card estimates the shift of the energy (`energy_change_per_electron`). That estimate is no gate.
+
+Limits. It tests whether samples have settled among the orders that exchanges reach. An order behind a barrier for both
+kinds of move stays unseen, and "settled" is no proof. In a crystal of alternating spins nearly all exchanges are refused,
+which gives "not decided" and not a pass. The check draws its own random numbers after the last sample: energy, error bar
+and the other gates are the same bit for bit.
+
+Tests (`tests/test_heg_spins.py`): chains started from a wrong spin order fail, chains started right pass, a model with
+frozen spins is not decided, a kernel that drifts is caught and the state takes over. RETRO_PLACEHOLDER
+
 ## Open: ways not closed yet
 
 - **Weight the compression maps do not reach** (v1.13 sees only what its maps reach). Continuous space: for the
