@@ -23,11 +23,21 @@ from . import stats as S
 
 def state_hash(variables) -> str:
     import jax
+    # Parameter identity only. The research stamp binds implementation and configuration.
+    leaves, structure = jax.tree_util.tree_flatten(variables)
     h = hashlib.sha256()
-    for leaf in jax.tree_util.tree_leaves(variables):
-        a = np.ascontiguousarray(np.asarray(leaf))
-        h.update(str(a.dtype).encode() + str(a.shape).encode() + a.tobytes())
-    return h.hexdigest()[:16]
+    def part(data):
+        h.update(len(data).to_bytes(8, "big"))
+        h.update(data)
+    part(str(structure).encode())
+    for leaf in leaves:
+        a = np.asarray(leaf)
+        if a.dtype.hasobject:
+            raise TypeError("state variables must have a deterministic binary representation")
+        part(str(a.dtype).encode())
+        part(str(a.shape).encode())
+        part(a.tobytes(order="C"))
+    return h.hexdigest()
 
 
 def default_sampler(system, n_chains: int, kind: str = "auto", sweep_size: int | None = None):
@@ -115,7 +125,7 @@ def scorecard(inst: dict, series: dict, *, sigma_target_per_site: float | None =
         inst = dict(inst, rows=[])               # the geometry is an assumption: no margin, no record and no reference on the card
     diag = S.diagnose(series["e_loc"], series.get("logabs"), series.get("acc"),
                       per_site_divisor=div, sigma_target_per_site=sigma_target_per_site,
-                      zero_mean=series.get("zero_mean"))
+                      zero_mean=series.get("zero_mean"), e_loc_imag=series.get("e_loc_imag"))
     d = diag.to_dict()
     E, sig = diag.mean, diag.sigma
     # "record" on the card is the energy we chase: the state-of-the-art variational energy
@@ -123,16 +133,21 @@ def scorecard(inst: dict, series: dict, *, sigma_target_per_site: float | None =
     rec = I.target(inst)
     einf = I.expected_einf(inst)
     dof = I.expected_dof(inst)
+    gap = E - einf if einf is not None else None
+    denominator = gap * gap if gap is not None else None
     card = {"instance_id": inst["instance_id"], "state": state_id, "sampler": sampler_desc,
             "energy_total": E, "sigma_total": sig, "energy_per_site": E / div,
             "sigma_per_site": sig / div, "variance_total": diag.variance,
-            "v_score": (dof * diag.variance / (E - einf) ** 2) if (einf is not None and E != einf and dof) else None,
+            "v_score": (dof * diag.variance / denominator) if denominator and dof else None,
             "einf": einf, "dof": dof, "status": d["status"],
             "gates": [g for g in d["gates"]], "values": d["values"],
             "n_chains": diag.n_chains, "n_steps": diag.n_steps, "n_samples": diag.n_samples,
-            "imag_max": series.get("imag_max"), "wall_s": series.get("wall_s"),
+            "imag_max": diag.values["imag_max"], "wall_s": series.get("wall_s"),
             "device": series.get("device"), "netket": series.get("netket"), "jax": series.get("jax"),
             "host": platform.node(), "seed": series.get("seed"), "n_burn": series.get("n_burn")}
+    if denominator == 0:
+        card["v_score_reason"] = ("energy equals the infinite-temperature reference" if gap == 0
+                                  else "squared energy gap underflowed")
     if rec is not None:
         rs = rec.get("sigma") or 0.0
         comb = math.hypot(rs, sig)

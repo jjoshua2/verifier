@@ -220,7 +220,8 @@ claim rule below a projected or extrapolated energy (Decision):
 | family | first measurement | second measurement |
 |---|---|---|
 | spins | parallel tempering over exchanges on the J1 and J2 bonds (and graph distance 2), 256 chains x 16 replicas; NetKet's local estimator | Metropolis exchanges on the J1 and J2 bonds only, no tempering, 1024 chains, a sample every 4 sweeps, every sweep with `--plain`; movement is counted on every sweep, and the frozen-chain test covers the last quarter, 64 sweeps instead of 16 (single flips for the transverse-field Ising model); the verifier's own estimator over the connected elements (`score.own_local_energy_fn`) |
-| fermions, t-J | hops (nearest neighbours) and site exchanges 3:1, 64 chains; NetKet's estimator or the state's kernel | hops up to graph distance 2 and site exchanges 1:1, 128 chains; the verifier's own estimator (factorised Gaussian bases keep the verifier's determinant kernel) |
+| fermions | nearest-neighbour hops and site exchanges 3:1, 64 chains with NetKet's estimator or the state's kernel | hops up to graph distance 2 and site exchanges 1:1, 128 chains. The score records any distance fallback and the chosen estimator. |
+| t-J | bond and random site exchanges 3:1, 64 chains | same rules at 1:1, 128 chains. Unless `--plain` is used, the estimator reuses the sampled amplitude for the diagonal and skips exactly zero matrix elements. Each block checks energies and the Hermitian control independently. |
 | electron gas, hydrogen | all-electron Gaussian moves; Laplacian by reverse over reverse (forward Laplacian for the verifier's own states) | one-electron Gaussian moves, N times the burn-in moves (a move moves 1/N of the electrons); -1/2 lap psi / psi by central differences of psi itself, step 1e-4 of the electron spacing (1e-4 bohr for hydrogen), from log psi values alone (jax.hessian for the verifier's own states) |
 
 Differences of psi rather than of the gradient of log psi: psi is smooth through its nodes, log psi is not, so the
@@ -291,12 +292,126 @@ with "<samples> <budget> <seconds>". open-problems maintainer/remeasure.sh reads
 sample in 2 h, or whose rate projects more than 48 h for the budget (Open Problems #109: 24 h of XLA compilation, no
 sample). The measurement does not depend on it.
 
+## Research fork (2026-12-31): one evaluation for many directions of the Laplacian
+
+An exported state has no forward mode, so since v1.12 its Laplacian is taken by reverse over reverse, one coordinate after
+another, and every one evaluates log psi and its gradient again. The child now also exports the second derivatives itself:
+(variables, x, k directions t) to sum t H t and the gradient, forward over reverse, with everything the directions share
+evaluated once. The scorer passes the unit vectors, k at a time (32, fewer from 396 coordinates on, for the memory).
+
+What it means for trust: nothing new. Both derivatives of the first export come from the child as well and carry whatever
+rules the state defines. The check on them is `kinetic_paths`, finite differences of psi, and it is unchanged. Before a run
+the two exports are compared at two or three random configurations, with another random direction in every place and each
+component of the gradient (limit 1e-9), which catches a compiler or export fault. The card and `kinetic_paths` name the route.
+
+It must never cost a state that loads without it. The child sends the first export and the numbers before it starts on the
+second. If it then dies, runs out of memory or needs more than ten minutes, if one configuration would take more than 40 %
+of the free memory, or if the two differ, the first export is used and the scorecard says why (`isolation.shared_derivatives`). What stays the scorer's own risk is its
+compiler, as with the first export: an abort in there, for lack of memory while it compiles, ends the run.
+The audit wants that record exactly where the plan has it. `--plain` leaves the second export out.
+
+Measured on 4 cores, seconds per configuration with four at a time: 130 electrons, plain form 1.50 against 2.75. Per
+coordinate with two at a time: the same cell with electrons that move in rounds 47 ms against 86, 2D with 90 and 114
+electrons 11 against 29 and 9 against 24, 2D with 58 electrons (116 coordinates) 5.7 against 3.9. So it starts at 150
+coordinates.
+
 ## lower-check 1 (2026-12-25): certified lower bounds
 
 `op_verify.py lower-check` (`qrec_verify/lower/`, `LOWER_BOUNDS.md`) is a path of its own: a declarative certificate, a
 registry of checkers kept in this repository, exact arithmetic, one JSON result. The first checker, `lattice-cluster`,
 proves cluster bounds for the Heisenberg-type models and Hubbard on the verifier's own bond lists. It has its own version
 string; the scorer's version, `score`, `mps-score`, `combine` and their outputs are unchanged.
+
+## Research fork (2026-12-31): the spin order at the end of every electron-gas score with both spins
+
+The moves carry electrons, so which spins are neighbours changes only by electrons walking past each other. In a dilute gas
+that can outlast the warm-up. The chains then agree with each other, R-hat and the drift tests see a slow or no change, and
+the energy belongs to spins that still remember the start. Six entries of one state form (Open Problems #550, #564, #565,
+#576, #577, #626) were 2.5 to 38 microhartree per electron too low for this reason, in short runs of our own.
+
+`qrec_verify/heg_spins.py` runs after the measurement, on both samplers. One copy of the last sample of each of the 128
+chains goes on with exchanges of a random up and a random down electron, accepted with the ratio of |psi|^2, and one move
+of all electrons after each. The proposal is symmetric and the step is the measurement's own, fixed at the end of its warm-up
+(over sqrt(N) if that moved one electron at a time), so |psi|^2 stays as it is, and with it every average, if the samples
+followed it. A step tuned on the samples themselves would tie the chains together. Each chain gives one difference between the
+second half of its copy and its recorded samples, for three quantities: opposite minus same spin pairs within 2 rs, the
+structure factor of the spin density at the shortest waves, log|psi|. The chains are independent, so the mean difference
+over its standard error follows Student's t with 127 degrees of freedom.
+
+| Verdict | Rule | Effect |
+|---|---|---|
+| settled | no \|t\| of 3.3 or more | gate `spin_order` passes |
+| one spin | polarized gas | gate passes |
+| borderline | 3.3 to 5 after three times as many exchanges | warning |
+| not settled | \|t\| of 5 or more. By chance less than once in 50,000 runs, counting three quantities and three looks | gate fails, the score is not qualified, the pair fails |
+| not decided | fewer accepted exchanges per chain than half of the rarer spin | warning |
+| not run | an error in the check itself. Nothing else in a score looks at the spins | gate fails |
+
+Length: 4 exchanges tried per electron and chain, at least 400, up to three times that while the result is borderline or
+too few were accepted. With a compiled kernel log|psi| comes from it, the state is asked again on 16 final copies, and the
+card estimates the shift of the energy (`energy_change_per_electron`). That estimate is no gate.
+
+Limits. It tests whether samples have settled among the orders that exchanges reach. An order behind a barrier for both
+kinds of move stays unseen, and "settled" is no proof. In a crystal of alternating spins nearly all exchanges are refused,
+which gives "not decided" and not a pass. The check draws its own random numbers after the last sample: energy, error bar
+and the other gates are the same bit for bit.
+
+The audit of a pair works the verdict out again from the numbers on the card, and does the same for the kernel's comparisons. That
+finds a card that is truncated, mixed or from other code. It can't find one that somebody made up with care: whoever wants to
+be sure of a measurement repeats it.
+
+Tests (`tests/test_heg_spins.py`): chains started from a wrong spin order fail, chains started right pass, a model with
+frozen spins is not decided, a kernel that drifts is caught and the state takes over.
+
+It was also run on the last positions of all 54 published fcc fluids of the rounds form with both spins (with a step tuned
+on copies of the chains, because those runs' own steps were not kept). Their settled spin
+order is known from chains started from two opposite orders (Open Problems, 2026-12-30):
+
+| states | verdict |
+|---|---|
+| the six with a wrong energy | all "not settled": #550 12.9, #564 17.8, #565 5.9, #576 23.2, #577 17.9, #626 11.6 standard errors |
+| 43 with a right energy | "settled", the largest at 3.2 |
+| #546, right energy | "borderline", 3.8. Neighbours 34, then 28 +- 2 (two-start chains: 28 and 29) |
+| #547, #569, #570, #574, right energies | "not settled", 5.2 to 6.6. Neighbours 25, -2, -1, -19, then 14, -14, -10, -30 +- 3 (two-start chains: 13 to 15, -15, -12, -30) |
+
+So these five warnings are real as well: the short runs had not settled, and it moved their energies by less than three
+standard errors. The check judges the samples and not the size of the damage. A right energy can therefore fail. The remedy
+is a longer warm-up and never a wider limit.
+
+## Research fork (2026-12-31): spin exchanges in the electron-gas samplers
+
+The first full score of a state of the rounds form (HEG3D fcc 130, 65 of each spin, rs 50, seed 1091231846) failed: Geweke z
++3.67, though the energy agrees with two earlier ones and every gate on the state passes. Chains from random starts show why.
+Opposite minus same spin neighbours within 2 rs, 128 chains, mean +- 1.8 without and +- 0.8 with an exchange after every move:
+
+| moves | 1,400 | 2,600 | 5,000 | 7,400 | 11,000 | 15,800 | settled |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| moves only | 13 | 17 | 23 | 25 | 31 | 33 | 37 |
+| with exchanges | 36 | 37 | 37 | 37 | 37 | 37 | 37 |
+
+An exchange of a random up and a random down electron has a symmetric proposal, so accepting it with the ratio of |psi|^2
+leaves |psi|^2 invariant, like the moves, and any sequence of the two does. The warm-up takes one for each move of all
+electrons (one for N moves of one electron), the measurement 16 between two samples. Random numbers for them come from a
+stream of their own. They cost an evaluation of log|psi| each: twice the warm-up and an eighth more between two samples of 130
+electrons, a fifth more in all for the first measurement of that entry.
+
+From settled starts, 128 chains, 160 samples each:
+
+| exchanges between samples | correlation time of the energy, in samples | of the neighbours | energy, microhartree per electron |
+|---:|---:|---:|---:|
+| 0 | 3.34 +- 0.42 | 38 +- 5 | -14478.05 +- 0.29 |
+| 16 | 1.52 +- 0.19 | 8 +- 1 | -14478.46 +- 0.19 |
+
+With exchanges the pair that had failed passed (seeds 1880363008 and 2188701707): Geweke, spin order and all physics gates
+pass in both runs. Warnings are left for R-hat (1.012 and 1.013), a few chains at a higher log|psi|, and in the first run the tails.
+
+Both samplers exchange, so an order that neither moves nor exchanges reach stays unseen by both. The `spin_order` check
+still runs at the end.
+
+Tests (`tests/test_heg_spins.py`): from random spins exchanges reach the exact averages of a model with 12,870 spin
+arrangements, and exact samples stay exact. A score of the plane-wave determinant has the energy of the formula in both measurements.
+Compiled and ordinary code take the same exchanges. The tries of a card have to be exactly those that its warm-up and
+samples need, and only where the plan has them. With electrons that never move, exchanges don't raise the mobility.
 
 ## Research fork (2026-12-29): crowded starts at the end of every electron-gas score
 
@@ -338,11 +453,15 @@ no other region exists.
   it after 256 sweeps), and a 32-site state failed the R-hat gate with the right energy. Pairs are now chosen as 1 / distance and a
   window of sites can turn by one with all it holds (R-hat 1.05).
 - **Open.** Weight that no chain reaches stays unseen, as for the other fermion models: there is no tempering here.
+- **Matrix product states** (`qrec_verify/mps_bosons.py`, 2026-12-31). Zero above the cutoff of its tensors, a state needs no projector: <psi|H|psi> is
+  exact with a cut H. <psi|H^2|psi> is not, it misses g^2 n^2 (M + 1) of the weight at the cutoff M. One empty level per tensor repairs it.
+  The samples use the compiled operator, so an error in the matrix product operator or in the signs of the electrons shows as disagreement
+  (tested with both).
 
 ## Research fork (2026-12-30): atoms and molecules (`qrec_verify/atoms.py`)
 
 - **Shared code.** Potential, kinetic energies, chains and gates are molecule.py's, which hydrogen uses. `collect` takes an optional
-  proposal and `compression_gate` optional anchor points. Hydrogen's results are bit for bit as before (tested).
+  proposal and `compression_gate` optional anchor points. Hydrogen's samples and energies are bit for bit as before (tested).
 - **Moves.** One Gaussian width is poor from Z = 3 on. All-electron moves use sigma(r) = step * scale(r) with the Hastings
   ratio prod (sigma / sigma')^3 exp(...). One-electron moves are symmetric: the width is log-uniform between the tuned one
   and 1 / (1 + Z) of it, so the two measurements share no rule. A test moves both through a known density.
@@ -350,8 +469,16 @@ no other region exists.
   charge Z centred on each nucleus, and the sum of the N lowest levels is concave in the Hamiltonian (Ky Fan), so it is
   at least that of one atom of charge Z, plus the nuclear repulsion.
 - **Anchors.** The first version pulled electrons to 1e-3 bohr of a nucleus and passed a well of width 1e-5 bohr. The maps now go
-  down to 1e-8 bohr.
-- **Open.** Weight in a region of space no map leads to, away from nuclei and from other electrons, stays unseen.
+  down to 1e-8 bohr. The second version drew the electrons that are moved from all of them and used at most eight nuclei: with
+  both draws from one spin (4 to 20 of 40 seeds in small atoms) weight hidden by the other spin passed, and so did any at the
+  ninth nucleus or later (20 molecules have more than eight). Now every nucleus gets one electron of each spin, and the squeezed pairs
+  take the three combinations of spins in turn. Hydrogen in space, which had no such maps, uses them as well. Two gaps were left.
+  Weight that needs two electrons at the nucleus at once is reached by no single electron (He: log R = 77 for both, below the limit
+  for each), so two go there together as well, and the closest two go to each other down to 1e-8. And a drawn electron may come from
+  the far end of a stretched chain, where the empty place it leaves costs more than the hidden weight gives (ten atoms 10 bohr
+  apart). So the nearest electron of the spin moves. The map stays one to one with J = c^3 because the nearest one is still the
+  nearest after it came closer; for the closest two, samples where that fails are left out, which only lowers the mean of R.
+- **Open.** Weight that needs three or more electrons in one narrow spot, or in a region of space no map leads to, away from nuclei and from other electrons, stays unseen.
 
 ## Research fork (2026-12-30): hydrogen solids (`qrec_verify/solids.py`)
 
@@ -411,14 +538,23 @@ no other region exists.
   with bijections of the lattice (random site swaps, translations, a global spin flip).
 - **Error bars that are too small**: autocorrelation longer than the blocks (HEG3D sc_14 rs 70 needed a fourth
   measurement, 2026-12-15) and local energies of infinite variance. Checks: the blocking error has reached its
-  plateau, split R-hat as a fail and not only a warning, the Hill tail index as a fail below 2.
+  plateau, split R-hat as a fail and not only a warning, the tail shape and the sensitivity to individual observations and chains.
 
 ## Input to the statistics
 
 Arrays shaped `(n_chains, n_steps)` in sampling order, after the declared burn-in:
-- `e_loc`: local energies (total energy units; the caller passes the per-site divisor);
+- `e_loc` contains the total local energies. For real arrays, `e_loc_imag` can carry a separate imaginary part.
 - `logabs`: log|psi| of each sample (optional, for mode coverage and R-hat on the state itself);
 - `acc`: acceptance rate per chain per block (optional).
+
+The score and its standard error use the real part of the local energy. For a Hermitian Hamiltonian
+the expected imaginary part is zero. The reported `variance_total` adds the mean squared imaginary part
+to the sample variance of the real part used for the V-score. `sampled_squared_residual` uses the
+empirical mean square for both terms. Neither quantity can recover residual weight outside the
+wave function's support. A `constant_real` gate means only that the observed real range is at most
+1e-10 times the larger of one and the magnitude of the mean. This gives a zero real-part variance
+and error bar while retaining the imaginary check, chain mobility, mode coverage and R-hat for
+a varying log amplitude. The exact MPS contraction has its own variance calculation.
 
 ## Gates
 
@@ -429,11 +565,27 @@ Arrays shaped `(n_chains, n_steps)` in sampling order, after the declared burn-i
 | mixing | ESS bulk / ESS tail of e_loc (Geyer initial monotone sequence, chains combined as in Stan) | >= 1e4 / >= 1e3 | lower | |
 | mobility | fraction of consecutive samples (one sweep apart) that changed, per chain and block; chains frozen in the last quarter; last-quarter / first-quarter ratio | > 0.005, no frozen chain, ratio >= 0.5 | ratio < 0.5 | frozen chain or mean <= 0.005 |
 | modes | chains whose median log|psi| sits Delta above the median of chain medians: weight = fraction x exp(2 Delta) | weight <= 0.05 | weight > 0.05 | weight > 0.05 and Delta >= 5 |
-| thermalisation | Geweke z (first 10 % vs last 50 % of every chain; sigmas from the spread of chain means, valid at any autocorrelation); first vs second half z; MSER-5 truncation of the chain-averaged series and the z of the cut part against the rest | \|z\| < 3, MSER cut < 10 % | MSER cut >= 10 % with \|z\| < 3 | any \|z\| >= 3 |
+| thermalisation | Geweke z (first 10 % vs last 50 %), halves z, MSER-5 cut and cut z | short cut and no drift | paired drift or cut >= 10 % | absolute Geweke or halves z >= 3, or absolute cut z >= 3 with cut >= 10 % |
+| imaginary mean | mean imaginary energy if any sample has a nonzero imaginary part | within 3 estimated standard errors or the constant-energy tolerance | outside both | |
 | error bar | sigma from (a) variance x integrated autocorrelation time, (b) Jonsson's automated blocking of the chains laid end to end, (c) spread of chain means | max/min <= 1.5; the reported sigma is the largest | > 1.5 | |
-| tails | Hill tail index alpha of \|e_loc - median\| (k = sqrt(n) and k = 0.1 % of n; the smaller counts) | alpha >= 3 | alpha < 3; below 2 the variance is infinite and sigma unreliable (a warning since 2026-10-08: claims rest on two agreeing measurements) | |
+| tails | Hill tail index alpha of \|e_loc - median\| (k = sqrt(n) and k = 0.1 % of n; the smaller counts) | alpha >= 3 or fit unavailable, without concentrated influence | alpha < 3 or concentrated influence. Either alpha below 2 or concentrated influence marks sigma unreliable | |
 | zero mean (second measurement, lattices) | z of the mean of sum_x' H(x,x') psi(x')/psi(x) (ln\|psi(x')\| - ln\|psi(x)\|), which is zero for every state if the samples follow \|psi\|^2 (H is Hermitian). At a trained state the energy does not change to first order when the sampled law is slightly wrong; this mean does | \|z\| < 3 | \|z\| >= 3 | |
 | precision | reported sigma per site against the caller's target; entries have no target, so the gate is not applied to them | <= target | | > target |
+
+The original drift checks use the separate spreads of the window means over chains. A second check
+uses the spread of the paired differences over chains and therefore includes window covariance.
+It reports a warning using a two-sided Student t cutoff with M - 1 degrees of freedom and the
+three-sigma tail probability divided over the three comparisons. MSER also divides its share
+over the possible nonzero cuts because the data select the window. The warning remains
+exploratory. A nonzero difference with no estimated spread is flagged
+explicitly, except for floating-point rounding.
+
+Tied largest deviations or a zero threshold can leave a Hill estimate unavailable. A concentration
+warning applies if a single draw accounts for at least 5 % of squared deviations and at most
+sqrt(N) draws reach half the largest deviation. It also applies if a chain accounts for at least
+max(10 %, 4/M) of squared deviations and omitting one chain can move the mean by at least half
+a reported standard error. These are sensitivity diagnostics. No draw or chain is dropped from
+the energy, variance or error bar.
 
 The physics gates live in `measure.py` and the scorecard: Hamiltonian identity (exact diagonalisation on
 a small instance of the same family to 1e-10, a known state at full size, `dof`/`einf` recomputed and

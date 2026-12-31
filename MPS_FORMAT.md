@@ -11,8 +11,8 @@ reads the tensors, builds the instance's Hamiltonian itself and contracts the en
 |---|---|---|
 | `/` attribute `format` | string | `"qmbl-mps"` |
 | `/` attribute `format_version` | integer | `1` |
-| `/` attribute `local_basis` | string | `"spin-half"` (J1-J2, Heisenberg) or `"electron"` (Hubbard, t-J, Impurity, hydrogen in a Gaussian basis) |
-| `/` attribute `n_sites` | integer | N, the number of lattice sites |
+| `/` attribute `local_basis` | string | `"spin-half"` (J1-J2, Heisenberg) or `"electron"` (Hubbard, t-J, Impurity, hydrogen in a Gaussian basis), or one of the bases of [phonons and bosons](#phonons-and-bosons-research) |
+| `/` attribute `n_sites` | integer | N, the number of lattice sites (the number of tensors in the split bases of phonons) |
 | `/` attribute `instance_id` | string, optional | the QMBL instance, e.g. `"Hubbard/square_16_P_4_8"`; checked when present |
 | `/` attribute `energy` | float, optional | the energy of these tensors as the producing code computes it, total, in QMBL's units (below); checked when present |
 | `/` attribute `producer` | string, optional | code and version |
@@ -101,6 +101,36 @@ particle numbers conserved gives this. A state from an SU(2) code must be expand
     H = E_nuc + sum_{pq,s} h_pq c+_ps c_qs + 1/2 sum_{pqrs,s,t} (pq|rs) c+_ps c+_rt c_st c_qs
 
 `energy` is the total in hartree with the nuclear repulsion.
+
+## Phonons and bosons (research)
+
+`Holstein`, `HubbardHolstein` and `BoseHubbard` instances (`qrec_verify/mps_bosons.py`). L is the number of lattice sites.
+
+| `local_basis` | instances | tensors | local index |
+|---|---|---|---|
+| `boson` | BoseHubbard | L | number of bosons |
+| `fermion-phonon` | Holstein, spinless | L | `n + 2 m` |
+| `electron-phonon` | Holstein with spin, HubbardHolstein | L | `n_up + 2 n_dn + 4 m` |
+| `fermion-phonon-split` | Holstein, spinless | 2 L | `n` or `m` |
+| `electron-phonon-split` | Holstein with spin, HubbardHolstein | 2 L | `n_up + 2 n_dn` or `m` |
+
+- `m` is the number of phonons on the site, in the states `(b+)^m / sqrt(m!) |0>`. The Hamiltonians are those of `qrec_verify/bosons.py`,
+  with the coupling `g n_i (b+_i + b_i)` and no zero-point energy.
+- **Split bases** give the electrons and the phonons of a site one tensor each, anywhere on the chain. `site_order[k]` is `i` for the
+  electrons of site i and `L + i` for its phonons. A code that writes the phonons in several two-level sites multiplies those tensors
+  into one.
+- **Cutoff.** Every tensor has its own, set by its physical dimension: up to 127 bosons on a site. Nothing has to be declared.
+- **Signs.** Only electrons carry signs. Their order is that of the `electron` basis above: along the chain, up before down on a site.
+- **Sector.** N, or N_up and N_dn, or the number of bosons, each to the same 1e-8.
+- `energy` is the total in units of t.
+
+The cut state is an ordinary state of the full space, so its energy is an upper bound. For `<H^2>` the verifier adds an empty level to every
+tensor, because H psi has weight one level above the cutoff. With H cut at the same level the variance would be too small and a state with
+a low cutoff would look better than it is.
+
+One gate is added: `floor`, the proven lower bound of `bosons.py`. A pair needs `sampling` to pass with at least 512 samples in both runs,
+because only the samples test the contraction against another code for H and the signs. Both seeds score one
+contraction, so a pair is not two independent measurements of the energy.
 
 ## Units of the stated energy
 

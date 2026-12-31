@@ -79,22 +79,23 @@ def available() -> str | None:
     return None
 
 
-def build(sources, link=()):
+def build(sources, link=(), flags=FLAGS):
     """Compile into a private temporary directory and load it. The first of the sources is compiled, the rest are headers."""
     sources = [HERE / s for s in sources]
-    if sources[0] not in _built:
+    key = (*sources, tuple(link), tuple(flags))
+    if key not in _built:
         why = available()
         if why:
             raise Unsupported(why)
         os.environ.setdefault("OMP_WAIT_POLICY", "passive")
         with tempfile.TemporaryDirectory(prefix="qrec-kernel-") as tmp:
             out = os.path.join(tmp, "kernel.so")
-            r = subprocess.run(["g++", *FLAGS, str(sources[0]), "-o", out, *link, "-lmvec", "-lm"],
+            r = subprocess.run(["g++", *flags, str(sources[0]), "-o", out, *link, "-lmvec", "-lm"],
                                capture_output=True, text=True)
             if r.returncode:
                 raise RuntimeError("the kernel did not compile: " + r.stderr[-2000:])
-            _built[sources[0]] = ctypes.CDLL(out)
-    return _built[sources[0]]
+            _built[key] = ctypes.CDLL(out)
+    return _built[key]
 
 
 def digest(sources) -> str:
@@ -108,6 +109,7 @@ class Kernel:
     """One state in compiled code. Subclasses give name, form, origin, sources, logpsi and energy."""
     name = form = origin = ""
     sources = ()
+    flags = " ".join(FLAGS)
 
     def logpsi(self, x):
         """sign, log|psi| of the configurations x (batch, n * dim), bohr"""
@@ -141,15 +143,18 @@ class Kernel:
 
     def describe(self):
         return dict(name=self.name, form=self.form, origin=self.origin, sources_sha256=digest(self.sources),
-                    flags=" ".join(FLAGS))
+                    flags=self.flags)
 
 
 def select(inst: dict, variables) -> Kernel:
     """The kernel for this state, or Unsupported with the reason of every kernel."""
-    from . import capped3d, pair2d
+    from . import capped3d, pair2d, rounds3d
     p, why = numbers(variables), []
-    for module in (capped3d, pair2d):
-        reason = module.refuse(inst, p)
+    for module in (capped3d, pair2d, rounds3d):
+        try:
+            reason = module.refuse(inst, p)
+        except (ArithmeticError, IndexError, KeyError, TypeError, ValueError) as exc:     # numbers of a form not foreseen
+            reason = f"{type(exc).__name__}: {str(exc)[:200]}"
         if reason is None:
             return module.make(inst, p)
         why.append(f"{module.NAME}: {reason}")
@@ -170,6 +175,8 @@ def automatic(inst: dict, variables, refresh_burnin=False):
         return select(inst, variables), None
     except (Unsupported, RuntimeError, OSError) as exc:        # OSError: a compiled file that does not load here
         return None, str(exc)
+    except (ArithmeticError, IndexError, KeyError, MemoryError, TypeError, ValueError) as exc:
+        return None, f"the kernel could not be set up: {type(exc).__name__}: {str(exc)[:200]}"
 
 
 def _selected_normal(key, i, n, dim):
@@ -258,12 +265,17 @@ def make_draws(n_chains, n, dim, moves, *, sparse=True):
     return draws
 
 
+# What a finished run has compared: during the run, on every scored sample, and on the samples of kinetic_paths at the end
+COMPARED = ("log_abs", "phase", "energy", "t_lap", "t_grad", "scored_log_abs", "recorded_t_lap", "recorded_potential")
+MAY_SPARE = ("energy", "t_lap", "t_grad", "scored_log_abs", "recorded_t_lap")       # those with a looser limit for one row in a hundred
+
+
 class Check:
     """The comparison of a kernel with the packaged state. Every row that was compared counts, the worst one is kept."""
 
     def __init__(self, kernel, logpsi, parts):
         self.kernel, self.lp, self.parts = kernel, logpsi, parts
-        self.worst, self.rows, self.spared, self.problem = {}, {}, {}, None
+        self.worst, self.share, self.rows, self.spared, self.problem = {}, {}, {}, {}, None
 
     def _note(self, name, error, limit, loose=None):
         error, limit = np.abs(np.asarray(error)), np.broadcast_to(limit, np.shape(error))
@@ -273,10 +285,13 @@ class Check:
             relaxed = np.maximum(limit, loose)
             if np.isfinite(relaxed).all() and (error <= relaxed).all():
                 self.spared[name] = self.spared.get(name, 0) + int(bad.sum())
-                bad = error > relaxed
+                limit, bad = np.where(bad, relaxed, limit), error > relaxed
         i = int(np.argmax(np.where(np.isfinite(error), error, np.inf)))
         self.rows[name] = self.rows.get(name, 0) + len(error)
         self.worst[name] = max(self.worst.get(name, 0.0), float(error[i]) if np.isfinite(error[i]) else float("inf"))
+        with np.errstate(all="ignore"):                             # of its limit: at most 1 where the row passed
+            part = np.where(finite, error / limit, np.inf)
+        self.share[name] = max(self.share.get(name, 0.0), float(part.max()))
         if bad.any() and self.problem is None:
             i = int(np.flatnonzero(bad)[0])
             self.problem = f"{name} differs from the packaged state by {error[i]:.3e} (limit {limit[i]:.1e})"
@@ -305,6 +320,7 @@ class Check:
             return self.energies(np.asarray(x[:SPARE]), chunk, rtol)
         for k, v in few.worst.items():
             self.worst[k] = max(self.worst.get(k, 0.0), v)
+            self.share[k] = max(self.share.get(k, 0.0), few.share[k])
             self.rows[k] = self.rows.get(k, 0) + few.rows[k]
         self.problem = self.problem or few.problem
         return few.problem is None
@@ -315,6 +331,15 @@ class Check:
         return self._note("recorded_t_lap", np.asarray(t_lap) - r, TOL["atol"] + TOL["rtol"] * np.abs(r),
                           LOOSE * np.maximum(1, np.abs(r)))
 
+    def scored(self, la, sampled):
+        """log|psi| from the code of the energies, on the samples it scored, against the sampler's"""
+        return self._note("scored_log_abs", np.asarray(la) - np.asarray(sampled), TOL["logpsi"], LOOSE)
+
+    def potential(self, recorded, reference):
+        """Potential energies that entered the average against the verifier's own Ewald sum"""
+        r = np.asarray(reference)
+        return self._note("recorded_potential", np.asarray(recorded) - r, TOL["atol"] + TOL["rtol"] * np.abs(r))
+
     def report(self):
-        return dict(worst=self.worst, rows=self.rows, spared=self.spared, tolerances=TOL, loose=LOOSE, start_rtol=START_RTOL,
+        return dict(worst=self.worst, share_of_limit=self.share, rows=self.rows, spared=self.spared, tolerances=TOL, loose=LOOSE, start_rtol=START_RTOL,
                     problem=self.problem, **{"pass": self.problem is None})

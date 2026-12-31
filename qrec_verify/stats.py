@@ -173,7 +173,7 @@ def blocking(y) -> dict:
             "out_of_levels": bool(k >= d - 1), "n_used": int(2 ** d)}
 
 
-def sigma_estimates(x) -> dict:
+def sigma_estimates(x, *, raw_iat=None) -> dict:
     """Three estimates of the standard error of the pooled mean of (n_chains, n_steps):
     (a) variance x IAT (Stan-combined chains), (b) Jonsson blocking of the chains laid end to end
     (chain-major; chains are independent, so a block that straddles two chains only lowers the
@@ -188,9 +188,11 @@ def sigma_estimates(x) -> dict:
         return {"sigma": 0.0, "sigma_iat": 0.0, "sigma_blocking": 0.0,
                 "sigma_chain_means": 0.0 if m > 1 else float("nan"),
                 "sigma_ratio_max_min": float("nan"), "blocking_out_of_levels": False}
-    e = ess(x)
+    # Progress only needs the raw split-chain IAT. diagnose already computed it.
+    if raw_iat is None:
+        _, raw_iat = _ess_iat(split_chains(x))
     var = x.var(ddof=1)
-    sig_iat = math.sqrt(var * e["iat"] / x.size)
+    sig_iat = math.sqrt(var * raw_iat / x.size)
     blk = blocking(x.ravel())
     sig_blk = math.sqrt(blk["var_mean"])
     sig_chain = float(x.mean(axis=1).std(ddof=1) / math.sqrt(m)) if m > 1 else float("nan")
@@ -211,7 +213,51 @@ def _segment_z(a: np.ndarray, b: np.ndarray) -> float:
         raise ValueError("segment z needs at least 2 chains")
     va = a.mean(axis=1).var(ddof=1) / m
     vb = b.mean(axis=1).var(ddof=1) / m
-    return float((a.mean() - b.mean()) / math.sqrt(va + vb)) if va + vb > 0 else 0.0
+    return _shift_z(float(a.mean() - b.mean()), math.sqrt(va + vb), a, b)
+
+
+def _shift_z(delta, se, a, b):
+    """An unresolved nonzero contrast with zero SE must not look like agreement."""
+    if se > 0:
+        return float(delta / se)
+    # Sums of identical floating-point values over different widths can differ.
+    tol = 16 * np.finfo(float).eps * max(1., float(np.abs(a).max()), float(np.abs(b).max()))
+    return 0. if abs(delta) <= tol else math.copysign(math.inf, delta)
+
+
+def paired_shift(a, b):
+    """One within-chain contrast per independent chain, including window covariance."""
+    if a.ndim != 2 or b.ndim != 2 or len(a) < 2 or len(a) != len(b) or not a.size or not b.size:
+        raise ValueError("paired windows need the same two or more chains")
+    delta = a.mean(axis=1) - b.mean(axis=1)
+    se = float(delta.std(ddof=1) / math.sqrt(len(delta)))
+    mean = float(delta.mean())
+    z = _shift_z(mean, se, a, b)
+    return dict(difference=mean, se=se, z=z if math.isfinite(z) else None,
+                nonzero_without_spread=not math.isfinite(z))
+
+
+MSER_BATCH = 5
+
+
+def paired_drift(x, cut, threshold):
+    """Advisory only. A two-sided t cutoff allows for few chains and three
+    contrasts. The data-dependent MSER window remains exploratory."""
+    m, n = x.shape
+    h = n // 2
+    windows = dict(halves=(x[:, :h], x[:, -h:]), geweke=(x[:, :max(2, n // 10)], x[:, -h:]))
+    if 2 <= cut <= n - 2:
+        windows["mser"] = (x[:, :cut], x[:, cut:])
+    p = special.ndtr(-threshold) / 3.
+    critical = float(sps.t.isf(p, m - 1))
+    # MSER chooses a cut from d in range(nb // 2). Its zero cut has no
+    # contrast. Divide that window's share over all possible nonzero cuts.
+    trials = max(1, n // MSER_BATCH // 2 - 1)
+    mser_critical = float(sps.t.isf(p / trials, m - 1)) if "mser" in windows else None
+    contrasts = {k: paired_shift(a, b) for k, (a, b) in windows.items()}
+    alerts = [k for k, v in contrasts.items() if v["nonzero_without_spread"]
+              or abs(v["z"]) >= (mser_critical if k == "mser" else critical)]
+    return dict(critical=critical, mser_critical=mser_critical, contrasts=contrasts, alerts=alerts)
 
 
 def geweke_z(x, first: float = 0.1, last: float = 0.5) -> float:
@@ -229,7 +275,7 @@ def halves_z(x) -> float:
     return _segment_z(x[:, :h], x[:, x.shape[1] - h:])
 
 
-def mser(x, batch: int = 5) -> dict:
+def mser(x, batch: int = MSER_BATCH) -> dict:
     """MSER-5 (White 1997) on the chain-averaged series: the truncation point minimising the
     standard error of the remaining batch means, searched over the first half. Returns the cut in
     steps, as a fraction, and the z of the cut part against the rest (chain-mean sigmas)."""
@@ -239,6 +285,7 @@ def mser(x, batch: int = 5) -> dict:
     if nb < 8:
         return {"cut_steps": 0, "cut_fraction": 0.0, "cut_z": 0.0}
     bm = ybar[: nb * batch].reshape(nb, batch).mean(axis=1)
+    bm -= bm.mean()                  # avoid cancellation with extensive energies
     best_d, best = 0, float("inf")
     rev_cum = np.cumsum(bm[::-1])[::-1]
     rev_cum2 = np.cumsum((bm ** 2)[::-1])[::-1]
@@ -262,10 +309,9 @@ def hill_alpha(x, k: int) -> float:
     k = int(min(max(k, 10), len(y) - 1))
     top, ref = y[:k], y[k]
     if ref <= 0:
-        return float("inf")
-    logs = np.log(top / ref)
-    m = logs.mean()
-    return float(1.0 / m) if m > 0 else float("inf")
+        return float("nan")
+    m = (np.log(top) - np.log(ref)).mean()
+    return float(1.0 / m) if m > 0 else float("nan")
 
 
 def tails(x) -> dict:
@@ -278,7 +324,10 @@ def tails(x) -> dict:
     dev = np.abs(flat - np.median(flat))
     keep = dev <= np.quantile(dev, 1.0 - 1e-4)
     shift = (flat.mean() - flat[keep].mean()) / (flat.std(ddof=1) / math.sqrt(n))
-    return {"alpha": float(np.nanmin([a1, a2])), "alpha_sqrt_n": a1, "alpha_0p1pct": a2,
+    valid = [a for a in (a1, a2) if math.isfinite(a)]
+    return {"alpha": min(valid, default=None), "hill_fit_available": bool(valid),
+            "alpha_sqrt_n": a1,
+            "alpha_0p1pct": a2,
             "trim_1e-4_shift_iid_sigma": float(shift)}
 
 
@@ -393,8 +442,41 @@ def _sampler_gates(logabs, acc, th, vals, gates):
                           f"+{dl:.2f}, weight {w:.3g}"))
 
 
+GRADED = ("chains", "acceptance", "modes", "rhat", "ess", "sigma_agreement", "thermalisation", "tails")
+
+
+def grades(values: dict, n_chains: int, th: Thresholds = Thresholds()) -> dict:
+    """The status of diagnose's gates in GRADED, from the numbers it keeps. For the audit of a card, which must not say pass
+    beside a number that fails. Raises KeyError or TypeError where a number is missing."""
+    v, out = values, {}
+    out["chains"] = "pass" if n_chains >= th.min_chains_pass else "warn" if n_chains >= th.min_chains_warn else "fail"
+    if "acceptance_mean" in v:
+        stuck = v["chains_frozen_last_quarter"] > 0 or v["acceptance_mean"] <= th.acc_min
+        out["acceptance"] = "fail" if stuck else "pass" if v["acceptance_last_over_first"] >= th.acc_decay_warn else "warn"
+    if "mode_weight" in v:
+        heavy = v["mode_weight"] > th.mode_weight
+        out["modes"] = "fail" if heavy and v["high_chain_delta_logabs"] >= th.mode_delta_fail else "warn" if heavy else "pass"
+    rhats = [float(v[k]) for k in ("e_rhat", "logabs_rhat") if k in v]
+    if rhats:
+        r = max(rhats)                                      # in diagnose's order: a constant log psi has none and doesn't count
+        out["rhat"] = _grade(r, r <= th.rhat_pass, r <= th.rhat_warn)
+    if "e_rhat" not in v:                                   # a constant energy has no others
+        return out
+    out["ess"] = "pass" if v["ess_bulk"] >= th.ess_bulk and v["ess_tail"] >= th.ess_tail else "warn"
+    out["sigma_agreement"] = "pass" if v["sigma_ratio_max_min"] <= th.sigma_ratio_warn else "warn"
+    long_cut = v["mser_cut_fraction"] >= th.mser_cut
+    drift = abs(v["geweke_z"]) >= th.z_therm or abs(v["halves_z"]) >= th.z_therm or (long_cut and abs(v["mser_cut_z"]) >= th.z_therm)
+    paired = v.get("paired_drift", {}).get("alerts")
+    out["thermalisation"] = "fail" if drift else "warn" if long_cut or paired else "pass"
+    if v["alpha"] is None and v.get("hill_fit_available") is not False:
+        raise ValueError("missing Hill fit without a recorded tie or zero threshold")
+    broad = v["alpha"] is not None and v["alpha"] < th.alpha_warn
+    out["tails"] = "warn" if broad or v.get("concentrated_influence") else "pass"
+    return out
+
+
 def diagnose(e_loc, logabs=None, acc=None, *, per_site_divisor: float = 1.0,
-             sigma_target_per_site: float | None = None, zero_mean=None,
+             sigma_target_per_site: float | None = None, zero_mean=None, e_loc_imag=None,
              th: Thresholds = Thresholds()) -> Diagnosis:
     """All diagnostics and gates for one measurement (series after burn-in)."""
     x = as_chains(e_loc)
@@ -402,6 +484,27 @@ def diagnose(e_loc, logabs=None, acc=None, *, per_site_divisor: float = 1.0,
     vals: dict = {}
     gates: list[Gate] = []
 
+    # Energy and its uncertainty use Re E_loc. For a Hermitian Hamiltonian
+    # the exact imaginary mean is zero, so its contribution to the squared
+    # residual is the raw second moment, not the centered variance. Samples
+    # cannot measure residual weight on configurations where psi vanishes.
+    if e_loc_imag is not None and np.iscomplexobj(e_loc):
+        raise ValueError("supply either complex energies or a separate imaginary part")
+    im_max = im2 = im_mean = im_se = 0.
+    if e_loc_imag is not None or np.iscomplexobj(e_loc):
+        im = as_chains(np.imag(e_loc) if e_loc_imag is None else e_loc_imag)
+        if im.shape != x.shape:
+            raise ValueError("imaginary and real energies must have the same shape")
+        im_max = float(np.abs(im).max())
+        im2 = float(np.mean(np.square(im)))
+        im_mean = float(im.mean())
+        im_se = sigma_estimates(im)["sigma"] if np.ptp(im) else 0.
+    vals.update(imag_max=im_max, imag_mean=im_mean, imag_stderr=im_se, imag_second_moment=im2,
+                sampled_squared_residual=float(x.var()) + im2)
+    if im_max:
+        limit = max(1e-10 * max(1., abs(float(x.mean()))), th.zero_mean_warn * im_se)
+        gates.append(Gate("imaginary_mean", "pass" if abs(im_mean) <= limit else "warn",
+                          f"mean imaginary local energy {im_mean:+.4g}, SE {im_se:.3g}"))
     # This check remains informative even if E_loc is constant, or the
     # control itself is constant on a trapped chain. Never divide by zero.
     if zero_mean is not None:
@@ -423,9 +526,11 @@ def diagnose(e_loc, logabs=None, acc=None, *, per_site_divisor: float = 1.0,
     spread = float(np.ptp(x))
     if spread <= 1e-10 * max(1.0, abs(float(x.mean()))):
         # A trapped sampler can also see a constant local energy. Only skip
-        # diagnostics that need energy fluctuations. Keep the legacy gate name.
-        gates.append(Gate("eigenstate", "pass", f"sampled local energy constant to {spread:.1e}"))
-        if logabs is not None and np.ptp(as_chains(logabs)) > 0:
+        # diagnostics that need real energy fluctuations. This is not
+        # evidence of an eigenstate, even if the imaginary part also vanishes.
+        vals.update(variance_real=0., logabs_spread=float(np.ptp(as_chains(logabs))) if logabs is not None else None)
+        gates.append(Gate("constant_real", "pass", f"sampled real local energy constant to {spread:.1e}"))
+        if logabs is not None and vals["logabs_spread"] > 0:
             rl = rhat(logabs)
             vals.update({f"logabs_{k}": v for k, v in rl.items()})
             rmax = rl["rhat"]
@@ -435,7 +540,7 @@ def diagnose(e_loc, logabs=None, acc=None, *, per_site_divisor: float = 1.0,
         if sigma_target_per_site is not None:
             gates.append(Gate("precision", "pass", "sigma 0"))
         return Diagnosis(n_chains=m, n_steps=n, n_samples=m * n, mean=float(x.mean()), sigma=0.0,
-                         variance=0.0, per_site_divisor=per_site_divisor,
+                         variance=im2, per_site_divisor=per_site_divisor,
                          values=dict(vals, local_energy_spread=spread), gates=gates)
 
     r = rhat(x)
@@ -454,7 +559,7 @@ def diagnose(e_loc, logabs=None, acc=None, *, per_site_divisor: float = 1.0,
     gates.append(Gate("ess", "pass" if ok else "warn",
                       f"ESS bulk {e['ess_bulk']:.0f}, tail {e['ess_tail']:.0f}, IAT {e['iat']:.2f}"))
 
-    s = sigma_estimates(x)
+    s = sigma_estimates(x, raw_iat=e["iat"])
     vals.update(s)
     gates.append(Gate("sigma_agreement", "pass" if s["sigma_ratio_max_min"] <= th.sigma_ratio_warn
                       else "warn", f"sigma max/min over (IAT, blocking, chain means) = "
@@ -475,24 +580,44 @@ def diagnose(e_loc, logabs=None, acc=None, *, per_site_divisor: float = 1.0,
         st = "warn"
     else:
         st = "pass"
+    paired = paired_drift(x, ms["cut_steps"], th.z_therm)
+    vals["paired_drift"] = paired
+    if paired["alerts"] and st == "pass":
+        st = "warn"
     gates.append(Gate("thermalisation", st, f"Geweke z {gz:+.2f}, halves z {hz:+.2f}, "
-                      f"MSER cut {ms['cut_fraction']:.1%} (z {ms['cut_z']:+.2f})"))
+                      f"MSER cut {ms['cut_fraction']:.1%} (z {ms['cut_z']:+.2f})"
+                      + (f", paired drift in {', '.join(paired['alerts'])}" if paired["alerts"] else "")))
 
     # Retain the most influential observation, without trimming or modifying
     # the score. The fraction uses the same centered sum as the sample variance.
     residual = x - x.mean()
     largest = np.unravel_index(np.abs(residual).argmax(), x.shape)
-    squares = np.sum(np.square(residual))
+    scaled = np.abs(residual) / abs(residual[largest])
+    squares = np.square(scaled)
+    total = float(squares.sum())
+    share = 1. / total
+    chain_share = float(squares.sum(axis=1).max() / total)
+    # Deleting a chain changes the grand mean by (grand - chain)/(m-1).
+    # Only report the sensitivity. All estimates retain the original draws.
+    shift = float(np.abs(residual.mean(axis=1)).max() / (m - 1) / s["sigma"])
+    influential = ((share >= .05 and np.count_nonzero(scaled >= .5) <= math.isqrt(x.size))
+                   or (chain_share >= max(.1, 4. / m) and shift >= .5))
     vals.update(largest_draw_chain=int(largest[0]), largest_draw_step=int(largest[1]),
-                largest_draw_total=float(x[largest]),
-                largest_draw_variance_share=float(residual[largest] ** 2 / squares))
+                largest_draw_total=float(x[largest]), largest_draw_variance_share=share,
+                largest_chain_variance_share=chain_share, max_leave_chain_out_sigma=shift,
+                concentrated_influence=bool(influential))
     t = tails(x)
     vals.update(t)
     a = t["alpha"]
-    # The finite-sample Hill estimate is a warning, not proof of infinite variance.
-    gates.append(Gate("tails", "pass" if a >= th.alpha_warn else "warn",
-                      f"Hill tail index {a:.2f} (sqrt-n {t['alpha_sqrt_n']:.2f}, 0.1% {t['alpha_0p1pct']:.2f})"
-                      + (", possible heavy tails, sigma unreliable" if a < th.alpha_fail else "")))
+    # Ties need not indicate broad tails. Mark the fit unavailable and
+    # report influence separately, even when a Hill fit is impossible.
+    broad = a is not None and a < th.alpha_warn
+    detail = "Hill tail index unavailable (ties or zero threshold)" if a is None else f"Hill tail index {a:.2f}"
+    if influential:
+        detail += f", concentrated influence (draw {share:.1%}, chain {chain_share:.1%}), sigma unreliable"
+    elif a is not None and a < th.alpha_fail:
+        detail += ", possible heavy tails, sigma unreliable"
+    gates.append(Gate("tails", "warn" if broad or influential else "pass", detail))
 
     _sampler_gates(logabs, acc, th, vals, gates)
 
@@ -501,6 +626,7 @@ def diagnose(e_loc, logabs=None, acc=None, *, per_site_divisor: float = 1.0,
         gates.append(Gate("precision", "pass" if sp <= sigma_target_per_site else "fail",
                           f"sigma/site {sp:.3g} vs target {sigma_target_per_site:.3g}"))
 
+    vals["variance_real"] = float(x.var(ddof=1))
     return Diagnosis(n_chains=m, n_steps=n, n_samples=m * n, mean=float(x.mean()),
-                     sigma=s["sigma"], variance=float(x.var(ddof=1)),
+                     sigma=s["sigma"], variance=vals["variance_real"] + im2,
                      per_site_divisor=per_site_divisor, values=vals, gates=gates)

@@ -555,7 +555,7 @@ MAX_CHECK_ORBITALS = 80        # NetKet's operator holds several copies of the n
 
 def sampling_check(inst: dict, T: list, order: np.ndarray, e_exact: float, n_samples: int, seed: int, log=None) -> dict:
     """mps.sampling_check for hydrogen: perfect samples, local energies with NetKet's molecular operator
-    (chem.operator) and amplitudes in NetKet's basis. Fewer samples when each has many connected configurations."""
+    (chem.operator_from_integrals) and amplitudes in NetKet's basis. Fewer samples when each has many connected configurations."""
     import math
     from . import chem_large, hamiltonians as Hm
     from .mps import NetKetMap, _sample_moments
@@ -621,7 +621,12 @@ def score(inst: dict, mps, card: dict, gate, lim: dict, n_samples: int, seed: in
         return None
     gate("size", "pass", f"{c['gb_energy']:.3g} GB, {c['tflop_energy']:.3g} Tflop")
     t0 = time.perf_counter()
-    ints = chem.integrals(inst)
+    try:
+        ints = chem.integrals(inst)
+    except ValueError as exc:
+        gate("integrals", "fail", str(exc))
+        return None
+    card["integral_checks"] = ints["integral_checks"]
     card["integrals_wall_s"] = time.perf_counter() - t0
     o = mps.order
     h, g = ints["h"][np.ix_(o, o)], ints["eri"][np.ix_(o, o, o, o)]
@@ -655,7 +660,8 @@ def score(inst: dict, mps, card: dict, gate, lim: dict, n_samples: int, seed: in
             s = sampling_check(inst, T, o, E, n_samples, seed, log=log)
             card["sampling"] = s
             im_limit = max(1e-10 * max(1.0, abs(E)), 4.0 * s["imag_stderr"])
-            ok = abs(s["z"]) <= 4.0 and abs(s["imag_mean"]) <= im_limit and math.isfinite(s["stderr_total"])
+            ok = (abs(s["z"]) <= 4.0 and abs(s["imag_mean"]) <= im_limit
+                  and math.isfinite(s["imag_stderr"]) and math.isfinite(s["stderr_total"]))
             gate("sampling", "pass" if ok else "fail",
                  f"{s['n_samples']} perfect samples, NetKet local energies: {s['mean_total']:.8f} +- "
                  f"{s['stderr_total']:.2g} vs exact {E:.8f}, z {s['z']:+.2f} (limit 4.0), "

@@ -34,7 +34,7 @@ def test_upper_energy_and_sampler_evidence():
     names = ["potential", "decay", "floor", "kinetic_paths", "kinetic_estimators", "continuity",
              "gradient", "compression", "antisymmetry"]
     card = dict(energy_total=3., energy_per_site=3., sigma_total=.001, sigma_per_site=.001,
-                gates=[dict(name=k, status="pass") for k in ("chains", "acceptance", "modes")],
+                gates=[dict(name=k, status="pass") for k in ("chains", "acceptance", "modes", *sorted(R.SPREAD_GATES))],
                 physics_gates=[{"name": k, "pass": True} for k in names],
                 step_bohr=.5, variant="second", moves="one", thin=50)
     assert R.gate_evidence(inst, card) is None

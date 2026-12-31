@@ -158,7 +158,7 @@ class Ewald:
     """Real-space images, half of the reciprocal vectors with their weights, and the constants.
 
     The splitting kappa is set by the cell: displacements are reduced to fractional coordinates
-    in [-1/2, 1/2), the images |m|_inf <= n_img then cover every distance up to
+    in [-1/2, 1/2], the images |m|_inf < n_img then cover every distance below
     (n_img - 1/2) d_min (d_min the smallest spacing of lattice planes), and kappa makes erfc tiny
     there; the reciprocal sum runs to |G| = 2 kappa x 6.1 (exp(-G^2 / 4 kappa^2) < 1e-16)."""
     A: np.ndarray
@@ -170,7 +170,7 @@ class Ewald:
     xi: float              # Madelung term
 
     @classmethod
-    def build(cls, A: np.ndarray, n_img: int = 2, tail: float = 6.0) -> "Ewald":
+    def build(cls, A: np.ndarray, n_img: int = 2, tail: float = 6.0, *, full_images: bool = False) -> "Ewald":
         dim = A.shape[0]
         omega = abs(np.linalg.det(A))
         B = reciprocal(A)
@@ -198,6 +198,12 @@ class Ewald:
         R = np.linalg.norm(images, axis=1)
         R = R[R > 0]
         xi = float(np.sum(_erfc(kappa * R) / R) + 2 * np.sum(c) - 2 * kappa / np.sqrt(np.pi) - bg)
+        # Only the pair sum needs fewer images. For d = (m + f) @ A with |f_j| <= 1/2,
+        # |d| >= |d . B_j| / |B_j| >= 1.5 d_min when |m_j| = 2. Thus kappa |d| >= 6,
+        # and the 98 removed terms contribute at most 98 erfc(6) / (1.5 d_min) per pair.
+        # The full grid remains available for comparisons and other splittings.
+        if not full_images and dim == 3 and n_img == 2 and tail >= 6.0:
+            images = _grid(1, dim) @ A
         return cls(A, float(kappa), images, G, 2 * c, float(bg), xi)
 
     def energy_fn(self, n: int) -> Callable:
@@ -230,6 +236,13 @@ class Ewald:
         return energy
 
 
+def potential_energies(ewald: Ewald, n: int, x) -> np.ndarray:
+    """Coulomb energies of the rows of x, one after another: a row of 274 electrons in 3D needs 0.2 GB"""
+    import jax
+    import jax.numpy as jnp
+    return np.asarray(jax.jit(lambda y: jax.lax.map(ewald.energy_fn(n), y))(jnp.asarray(x)))
+
+
 # ------------------------------------------------------------------ the state
 
 def as_logpsi(raw):
@@ -245,7 +258,15 @@ def logpsi_fn(model, variables) -> Callable:
     """Batched log psi: x (batch, n * dim) -> (batch,) complex."""
     def f(x):
         return as_logpsi(model.apply(variables, x))
+    second = getattr(getattr(model, "fn", None), "second", None)        # isolate.SecondDerivatives of an exported state
+    if second is not None:
+        f.laplacian = lambda x: second.laplacian(_plain_dict(variables), x)
     return f
+
+
+def _plain_dict(variables):
+    import flax
+    return flax.core.unfreeze(variables)
 
 
 def kinetic_fn(logpsi_single: Callable, ncoord: int, method: str = "fwdlap") -> Callable:
@@ -400,15 +421,19 @@ def state_gates(lp: Callable, cell: Cell, x: np.ndarray, tol: float = 1e-6, seed
     gates.append({"name": "antisymmetry", "value": worst, "pass": bool(np.isfinite(worst) and worst <= tol),
                   "detail": f"log psi after swapping two electrons of the same spin = log psi + i pi ({len(swaps)} pairs)"})
     worst = 0.0
-    for k in range(dim):
-        y = x.reshape(len(x), n, dim).copy()
-        y[:, 0] += cell.A[k]
-        d = np.asarray(lp(y.reshape(len(x), -1))) - base
-        want = float(cell.ks @ cell.A[k])
-        worst = float(np.max([worst, np.max(np.abs(np.real(d))),
-                              np.max(np.abs(_wrap_angle(np.imag(d) - want)))]))
+    # Exchange within a spin sector cannot establish the boundary law of the other sector.
+    for i, count in ((0, cell.n_up), (cell.n_up, cell.n_dn)):
+        if not count:
+            continue
+        for k in range(dim):
+            y = x.reshape(len(x), n, dim).copy()
+            y[:, i] += cell.A[k]
+            d = np.asarray(lp(y.reshape(len(x), -1))) - base
+            want = float(cell.ks @ cell.A[k])
+            worst = float(np.max([worst, np.max(np.abs(np.real(d))),
+                                  np.max(np.abs(_wrap_angle(np.imag(d) - want)))]))
     gates.append({"name": "twist", "value": worst, "pass": bool(worst <= tol),
-                  "detail": "log psi after moving one electron by a cell vector A_k = log psi + i k_s . A_k"})
+                  "detail": "each occupied spin obeys log psi(x + A_k) = log psi(x) + i k_s . A_k"})
     return gates
 
 
@@ -508,6 +533,7 @@ def continuity_gates(lp: Callable, x: np.ndarray, n: int, dim: int, path_vector:
 COMPRESSION = dict(per_chain=32, global_c=(0.98, 0.9, 0.7, 0.5), pair_c=(0.5, 0.1), n_pairs=8,
                    levels=(2.0, 5.0, 10.0), delta=1e-6, margin=20.0, chunk=1024)
 ANCHOR_C = (2.0, 0.5, 0.1, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-8)      # one electron away from a nucleus, and ever closer to it
+PAIR_C = (1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-8)                                   # two electrons, closer than pair_c brings them
 
 
 def _spread(blocks: list, per_chain: int = COMPRESSION["per_chain"]) -> np.ndarray:
@@ -537,7 +563,7 @@ def _compression_columns(n_chains, block, min_samples, per_chain=COMPRESSION["pe
 
 def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cell | None = None,
                      centre: np.ndarray | None = None, seed: int = 0, what: str = "", anchors: np.ndarray | None = None,
-                     **kw) -> dict:
+                     n_up: int | None = None, **kw) -> dict:
     """The samples carry the weight of |psi|^2 (v1.13).
 
     A state can put almost all of |psi|^2 where the local sampler never goes, for instance on configurations
@@ -550,9 +576,14 @@ def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cel
     and level b the mean over chains of the fraction with B >= b may exceed e^-b only by the Hoeffding
     margin sqrt(log(tests / delta) / (2 n_chains)), and no single B may exceed log(evaluations) + margin.
     A correct sampler fails with probability below delta + e^-margin. cell: periodic (the map acts on
-    fractional coordinates, pairs by the nearest image); otherwise centre is the point squeezed towards. anchors (atoms.py):
+    fractional coordinates, pairs with each fractional difference wrapped around zero); otherwise centre is the point squeezed towards. anchors (atoms.py):
     points towards which, and away from which, single electrons are moved as well, the nuclei. With more than eight of them every
-    one is used, each on its own share of the samples, for the same number of evaluations of psi."""
+    one is used, each on its own share of the samples, for the same number of evaluations of psi. n_up (the electrons are ordered, up
+    first): to every anchor goes, in each sample, the nearest electron of each spin, and the nearest two at once, of opposite, up and
+    down spins; and the closest two of each such pair go to each other, down to PAIR_C. The nearest stays the nearest when it comes
+    closer, so these maps are one to one as well (the step away takes a drawn electron), and in a wide molecule or chain no
+    electron has to come from afar, which would hide the weight behind the cost of the empty place it leaves. The pairs that are
+    drawn cover the three combinations in turn. Weight that needs three or more electrons in one narrow spot is not looked for."""
     c = dict(COMPRESSION, **kw)
     rng = np.random.default_rng([int(seed), 0xC5])
     x = np.asarray(x, dtype=float)
@@ -561,71 +592,157 @@ def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cel
     r = flat.reshape(-1, n, dim)
     if cell is not None:
         Ainv = np.linalg.inv(cell.A)
-        f = r @ Ainv
-        f -= np.floor(f)
-    pairs = [tuple(map(int, rng.choice(n, 2, replace=False)))
-             for _ in range(c["n_pairs"] if n >= 2 else 0)]
-    towards = [] if anchors is None else [(int(rng.integers(n)), np.asarray(a, float)) for a in anchors for _ in range(2)]
-    anchor_c = ANCHOR_C if cell is None else [c for c in ANCHOR_C if c < 1]
-    n_maps = len(c["global_c"]) + len(pairs) * len(c["pair_c"]) + len(towards) * len(anchor_c)
+    if n_up is None:
+        pairs = [tuple(map(int, rng.choice(n, 2, replace=False)))
+                 for _ in range(c["n_pairs"] if n >= 2 else 0)]
+        towards = [] if anchors is None else [((int(rng.integers(n)),), np.asarray(a, float)) for a in anchors for _ in range(2)]
+    else:
+        spins = [s for s in (np.arange(n_up), np.arange(n_up, n)) if len(s)]
+        kinds = ([None] if len(spins) == 2 else []) + [s for s in spins if len(s) > 1]            # None: one of each spin
+        pairs = []
+        for q in range(c["n_pairs"] if kinds else 0):
+            kind = kinds[q % len(kinds)]
+            ij = [int(rng.choice(s)) for s in spins] if kind is None else [int(v) for v in rng.choice(kind, 2, replace=False)]
+            pairs.append(tuple(ij if rng.random() < 0.5 else ij[::-1]))
+        # (which electrons, the point, by how much): the nearest ones where they come closer, a drawn one where it goes away
+        towards = [] if anchors is None else [(who, np.asarray(a, float)) for a in anchors for who in
+                                              [("nearest", [s], 1) for s in spins] + [("nearest", spins, 1) if q is None else ("nearest", [q], 2)
+                                                                                       for q in kinds]]
+    inward = [c for c in ANCHOR_C if c < 1]
+    anchor_c = ANCHOR_C if cell is None and n_up is None else inward
+    away = [(int(rng.choice(s)), np.asarray(a, float)) for a in anchors for s in spins] \
+        if n_up is not None and anchors is not None and cell is None else []
+    close = [(kind, cc) for kind in kinds for cc in PAIR_C] if n_up is not None else []
+    n_maps = len(c["global_c"]) + len(pairs) * len(c["pair_c"]) + len(close) + len(towards) * len(anchor_c) + len(away)
     share = max(1, math.ceil(len(towards) / 16))
     index = np.arange(len(flat)).reshape(n_chains, k)
 
+    def image(d):                                   # wrap each fractional difference around zero
+        if cell is None:
+            return d
+        fd = d @ Ainv
+        return (fd - np.round(fd)) @ cell.A
+
+    def closest(z, kind):                           # (i, j, r_i - r_j) in each sample, of opposite spins (up, down) or both from `kind`
+        one, other = spins if kind is None else (kind, kind)
+        out = []
+        step = max(1, 2 ** 22 // (len(one) * len(other)))        # rows at once, for less than 300 MB with any number of electrons
+        for s in range(0, len(z), step):
+            part = z[s:s + step]
+            d = image(part[:, one, None] - part[:, None, other])
+            d2 = np.sum(d ** 2, axis=-1)
+            if kind is not None:
+                d2[:, *np.tril_indices(len(kind))] = np.inf
+            i, j = np.unravel_index(np.argmin(d2.reshape(len(part), -1), axis=1), d2.shape[1:])
+            out.append((one[i], other[j], d[np.arange(len(part)), i, j]))
+        return tuple(np.concatenate(v) for v in zip(*out))
+
+    def squeeze(z, _, cc):
+        if cell is not None:
+            f = z @ Ainv
+            f -= np.floor(f)
+            y = (0.5 + cc * (f - 0.5)) @ cell.A
+        else:
+            y = centre + cc * (z - centre)
+        return y, n * dim * math.log(cc)
+
+    def pair(z, _, i, j, cc):
+        if cell is not None:
+            f = z[:, [i, j]] @ Ainv
+            f -= np.floor(f)
+            d = f[:, 0] - f[:, 1]
+            dr = (d - np.round(d)) @ cell.A
+        else:
+            dr = z[:, i] - z[:, j]
+        y = z.copy()
+        y[:, i] = z[:, j] + cc * dr
+        return y, dim * math.log(cc)
+
+    def pinch(z, _, kind, cc):
+        i, j, d = closest(z, kind)
+        at = np.arange(len(z))
+        y = z.copy()
+        y[at, i] = z[at, j] + cc * d
+        i2, j2, _ = closest(y, kind)             # one to one where they are still the closest two
+        return y, np.where((i == i2) & (j == j2), dim * math.log(cc), -np.inf)
+
+    def nearest(rows, a, groups, count):
+        # Reuse only the selected electron indices across the eight scales.
+        # Sorting the distances for every scale dominates cheap states.
+        indices = rows.reshape(-1)
+        chosen = []
+        for start in range(0, len(indices), chunk):
+            z = r[indices[start:start + chunk]]
+            d2 = np.sum(image(z - a) ** 2, axis=-1)
+            chosen.append(np.concatenate([g[np.argsort(d2[:, g], axis=1, kind="stable")[:, :count]]
+                                          for g in groups], axis=1))
+        return np.concatenate(chosen)
+
+    def anchor(z, start, chosen, a, cc):
+        of = chosen[start:start + len(z)] if isinstance(chosen, np.ndarray) else np.full((len(z), 1), chosen)
+        at = np.arange(len(z))[:, None]
+        y = z.copy()
+        y[at, of] = a + cc * image(z[at, of] - a)
+        return y, of.shape[1] * dim * math.log(cc)
+
     def transforms():
-        # Yield one transform at a time. The usual 20 full batches of
-        # coordinates can otherwise consume hundreds of MiB together.
+        # Descriptions and indices only. Each transform is evaluated in the
+        # same chain-major chunks as log psi, including a short last chunk.
         for cc in c["global_c"]:
-            if cell is not None:
-                y = (0.5 + cc * (f - 0.5)) @ cell.A
-            else:
-                y = centre + cc * (r - centre)
-            yield f"all electrons x {cc:g}", y, n * dim * math.log(cc), index
+            yield f"all electrons x {cc:g}", index, squeeze, cc
         for i, j in pairs:
-            if cell is not None:
-                d = f[:, i] - f[:, j]
-                d -= np.round(d)
-                dr = d @ cell.A
-            else:
-                dr = r[:, i] - r[:, j]
             for cc in c["pair_c"]:
-                y = r.copy()
-                y[:, i] = r[:, j] + cc * dr
-                yield f"electron {i} to {j} x {cc:g}", y, dim * math.log(cc), index
-        for t, (i, a) in enumerate(towards):
+                yield f"electron {i} to {j} x {cc:g}", index, pair, i, j, cc
+        for q, (kind, cc) in enumerate(close):
+            rows = index[:, q % min(4, k)::4]
+            label = "of opposite spins" if kind is None else "up" if kind[0] == 0 else "down"
+            yield f"the closest two {label} x {cc:g}", rows, pinch, kind, cc
+        for t, (who, a) in enumerate(towards):
             rows = index[:, t % min(share, k)::share]
-            z = r[rows.reshape(-1)]
-            dr = z[:, i] - a
-            if cell is not None:                    # nearest image, and only maps that stay one to one on the cell
-                fa = dr @ Ainv
-                dr = (fa - np.round(fa)) @ cell.A
+            if who[0] == "nearest":
+                _, groups, count = who
+                chosen = nearest(rows, a, groups, count)
+                label = "nearest " + " and ".join(f"{count} {'up' if g[0] == 0 else 'down'}" for g in groups)
+            else:
+                chosen = who[0]
+                label = f"electron {who[0]}"
             for cc in anchor_c:
-                y = z.copy()
-                y[:, i] = a + cc * dr
-                yield f"electron {i} to the point {np.round(a, 3).tolist()} x {cc:g}", y, dim * math.log(cc), rows
+                yield f"{label} to the point {np.round(a, 3).tolist()} x {cc:g}", rows, anchor, chosen, a, cc
+        for t, (i, a) in enumerate(away):
+            rows = index[:, t % min(share, k)::share]
+            yield f"electron {i} away from the point {np.round(a, 3).tolist()} x {max(ANCHOR_C):g}", rows, anchor, i, a, max(ANCHOR_C)
 
-    def logabs(z):
-        z = z.reshape(len(z), -1)
-        return np.concatenate([np.real(np.asarray(lp(z[s:s + c["chunk"]]))) for s in range(0, len(z), c["chunk"])])
-
-    base = logabs(flat)
-    tests = n_maps * len(c["levels"])
+    chunk = c["chunk"]
+    base = np.concatenate([np.real(np.asarray(lp(flat[s:s + chunk]))) for s in range(0, len(flat), chunk)])
+    levels = np.asarray(c["levels"])
+    tests = n_maps * len(levels)
     slack = math.sqrt(math.log(tests / c["delta"]) / (2 * n_chains))
     cap = math.log(n_maps * len(flat)) + c["margin"]
     worst_b, worst_map, fails = -np.inf, "", []
-    for name, y, logj, rows in transforms():
-        ly = logabs(y)
-        if np.any(np.isnan(ly)) or np.any(ly == np.inf):
+    for name, rows, transform, *args in transforms():
+        indices = rows.reshape(-1)
+        counts = np.zeros((n_chains, len(levels)), dtype=np.int64)
+        bad, top = False, -np.inf
+        for s in range(0, len(indices), chunk):
+            ids = indices[s:s + chunk]
+            y, logj = transform(r[ids], s, *args)
+            ly = np.real(np.asarray(lp(y.reshape(len(ids), -1))))
+            if np.any(np.isnan(ly)) or np.any(ly == np.inf):
+                bad = True
+                continue
+            start = base[ids]
+            B = np.where(np.isfinite(start), 2 * (ly - start) + logj, np.inf)
+            top = max(top, float(np.max(B)))
+            np.add.at(counts, ids // k, B[:, None] >= levels)
+        if bad:
             fails.append(f"{name}: log psi not finite")
             continue
-        start = base[rows.reshape(-1)]
-        B = np.where(np.isfinite(start), 2 * (ly - start) + logj, np.inf).reshape(rows.shape)
-        top = float(np.max(B))
         if top > worst_b:
             worst_b, worst_map = top, name
         if top > cap:
             fails.append(f"{name}: B = {top:.3g} on one sample (limit {cap:.3g})")
-        for b in c["levels"]:
-            frac = float(np.mean(np.mean(B >= b, axis=1)))
+        for j, b in enumerate(c["levels"]):
+            frac = float(np.mean(counts[:, j] / rows.shape[1]))
             if frac > math.exp(-b) + slack:
                 fails.append(f"{name}: B >= {b:g} on {frac:.3f} of the samples (limit {math.exp(-b) + slack:.3f})")
     return {"name": "compression", "value": worst_b, "pass": not fails,
@@ -663,6 +780,15 @@ def burn_moves(cell: Cell, step: float, n_burn: int, burn_paths: float) -> int:
     limit ends the burn-in of a state that accepts nothing, whose step goes to zero."""
     paths = burn_paths * (spacing(cell) / max(step, 1e-9 * spacing(cell))) ** 2 / cell.dim
     return int(max(n_burn, min(10 * n_burn, np.ceil(paths))))
+
+
+def step_limit(cell: Cell) -> float:
+    """One longest cell vector. Larger wrapped Gaussians are already nearly uniform.
+
+    When the target accepts even a uniform redraw, uncapped adaptation can reach
+    1e17 cell lengths and discard the fractional coordinates in double precision.
+    """
+    return float(np.linalg.norm(cell.A, axis=1).max())
 
 
 def _wrap_positions(x, A, Ainv, n, dim):
@@ -732,11 +858,13 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
             block: int, min_samples: int, max_seconds: float, chunk: int = 64,
             method: str = "fwdlap", target_acc: float = 0.5, log: Callable = print, moves: str = "all",
             burn_paths: float = 0.0, refresh_burnin: bool = False, band_probe=None,
-            heg_workers: int | str = 1, kernel=None, checkpoint=None, kernel_problem=None, rejected=None) -> dict:
+            heg_workers: int | str = 1, kernel=None, spin_swaps: bool = False,
+            checkpoint=None, kernel_problem=None, rejected=None) -> dict:
     """Chains from uniform random positions; returns e_loc, logabs (n_chains, n_steps), the
     fraction of recorded samples that moved per chain and block, the step and the gate samples.
     kernel (heg_kernels): compiled code for the moves and the recorded local energies. It is compared with the state
     before the first move, and if they differ the ordinary code runs instead. heg_workers "auto": auto_workers.
+    spin_swaps: exchanges of an up and a down electron between the moves (heg_spins.Swaps), if there are both.
     checkpoint (resume.Checkpoint): saves the run at most hourly, at the end of burn-in and after the last block, and
     continues a stopped one with the same numbers (heg_resume.py)."""
     import jax
@@ -808,15 +936,25 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
             real = jnp.zeros(1, bool).mean().dtype.type         # a.mean(0) above as XLA compiles it, to the last bit:
             return x, la, total.astype(real) * real(1 / k)      # the step size follows from it
 
+        scored = []
+
         def energy_chunks(x):
-            return kernel.energy(x)[:3]
+            *parts, own = kernel.energy(x)
+            scored.append(np.asarray(own))
+            return tuple(parts)
     elif heg_workers == "auto":
         from .molecule import auto_workers
         energy_chunks, heg_workers = auto_workers(eloc, chunk, n * dim, min(n_chains * block, min_samples))
         log(f"[heg] {heg_workers} local-energy workers of chunk {chunk}")
 
     la = logabs(x) if kernel is None else kernel.logpsi(x)[1]
+    swaps = warm_up_swaps = None
+    if spin_swaps and 0 < cell.n_up < n:
+        from . import heg_spins
+        value = jax.jit(logabs)
+        swaps = heg_spins.Swaps(cell, value if kernel is None else lambda y: kernel.logpsi(y)[1], seed)
     step = (0.3 if moves == "all" else 1.0) * float(np.mean(np.linalg.norm(cell.A, axis=1))) / n ** (1.0 / dim)
+    max_step = step_limit(cell)
     done = refresh_attempted = refresh_accepted = 0
     completed = 0
 
@@ -837,11 +975,15 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
     keep = None
     if checkpoint is not None:
         from .heg_resume import GasCheckpoint, route_of
+        from .molecule import kinetic_name, paths_methods
         keep = GasCheckpoint(checkpoint, (lambda y: logabs(y)) if kernel is None else (lambda y: kernel.logpsi(y)[1]),
                              route_of(kernel), n_chains, block, len(range(0, block, max(block // 4, 1))), len(cols),
                              n * dim, min_samples, lambda step: burn_moves(cell, step, n_burn, burn_paths),
                              refresh=refresh_burnin, band_probe=band_probe, check=check,
-                             energies=energy_chunks, chunk=chunk)
+                             # Replay must not append a second set of amplitudes to the next block.
+                             energies=eloc if kernel is None else lambda y: kernel.energy(y)[:3], chunk=chunk,
+                             swaps=swaps, moves=moves, seed=seed, max_step=max_step,
+                             derivatives=[kinetic_name(model, m) for m in paths_methods(model, method)])
 
     def save(force=False):
         if keep is None:
@@ -852,7 +994,10 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
                          band_origin=band_probe.energy_origin)
         if check is not None:
             extra.update(check_worst=check.worst, check_rows=check.rows, check_spared=check.spared,
-                         check_problem=check.problem)
+                         check_problem=check.problem, check_share=check.share)
+        if swaps is not None:
+            extra.update(exchanges=dict(protocol=heg_spins.PROTOCOL, per_sample=heg_spins.SWAPS,
+                                        warm_up=warm_up_swaps, all=swaps.report()))
         keep.save(x, la, key, dict(step=float(step), done=done, b=len(e_blocks), burned=burned,
                                   completed=completed, wall=time.perf_counter() - t0, kernel_problem=kernel_problem,
                                   refresh_attempted=refresh_attempted, refresh_accepted=refresh_accepted,
@@ -878,7 +1023,12 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
                 band_probe.reason, band_probe.count = old["band_reason"], old["band_count"]
                 band_probe.energy_origin = old["band_origin"]
                 band_probe.total = None if "band_total" not in arr else np.asarray(arr["band_total"])
-            if check is not None and "check_worst" in old:
+            if swaps is not None:
+                warm_up_swaps = old["exchanges"]["warm_up"]
+                totals = old["exchanges"]["all"]
+                swaps.tried, swaps.accepted = totals["tried"], totals["accepted"]
+            if check is not None:
+                check.share = dict(old["check_share"])
                 check.worst, check.rows = dict(old["check_worst"]), dict(old["check_rows"])
                 check.spared, check.problem = dict(old["check_spared"]), old["check_problem"]
             log(f"[heg] continued: {done} burn-in moves and {completed} samples after {old['wall'] / 3600:.2f} h")
@@ -898,6 +1048,8 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
                     **({"kernel_check": check.report()} if check else {}))
 
     while done < burn_moves(cell, step, n_burn, burn_paths):      # step tuned during burn-in only
+        if (done or rejected is not None) and expired():
+            return incomplete("time", "burn")
         if refresh_burnin and done:
             # At least one Gaussian block follows every redraw; its acceptance
             # is not included in the Gaussian step-size adaptation.
@@ -907,8 +1059,10 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
             refresh_accepted += int(ar.sum())
         key, k = jax.random.split(key)
         x, la, acc = run(k, x, la, step, 50)
-        step *= float(np.exp(np.mean(np.asarray(acc)) - target_acc))
+        step = min(max_step, step * float(np.exp(np.mean(np.asarray(acc)) - target_acc)))
         done += 50
+        if swaps is not None:                       # one for each move of all electrons
+            x, la = swaps.go(x, la, heg_spins.warm_up(done, n, moves) - swaps.tried)
         if expired():
             save()
             return incomplete("time", "burn")
@@ -917,21 +1071,28 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
     # including a restart on the last burn step before the forced save.
     if not burned:
         prev = np.asarray(x).copy()
+        warm_up_swaps = swaps.report() if swaps else None
     burned = True
     save(force=True)                          # the end of burn-in
-    log(f"[heg] burn-in {done} moves, step {step:.4g} bohr, {time.perf_counter() - t0:.1f} s")
+    log(f"[heg] burn-in {done} moves, step {step:.4g} bohr, {time.perf_counter() - t0:.1f} s"
+        + (f", {warm_up_swaps['accepted']:.0f} of {warm_up_swaps['tried']} spin exchanges per chain accepted" if swaps else ""))
 
     if refresh_burnin:
         log(f"[heg] burn-in uniform proposals accepted {refresh_accepted}/{refresh_attempted}")
 
     stop = "budget"
     while completed < min_samples:
-        xs, ls = [], []
+        xs, ls, went = [], [], []
+        before = x
         for _ in range(block):
             if expired():
                 return incomplete("time", "sampling")
             key, k = jax.random.split(key)
             x, la, _ = run(k, x, la, step, thin)
+            if swaps is not None:                                   # the mobility gate judges the moves alone
+                went.append(np.any(np.asarray(x) != np.asarray(before), axis=-1))
+                x, la = swaps.go(x, la, heg_spins.SWAPS)
+                before = x
             xs.append(x)
             ls.append(la)
         # Transfer one bounded block together, with the exact same key
@@ -944,6 +1105,8 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         moved = np.empty((n_chains, block), dtype=bool)
         moved[:, 0] = np.any(xs[:, 0] != prev, axis=-1)
         moved[:, 1:] = np.any(xs[:, 1:] != xs[:, :-1], axis=-1)
+        if went:
+            moved = np.stack(went, 1)
         q = max(block // 4, 1)                                      # mobility per quarter block
         m_blocks.extend(moved[:, i:i + q].mean(1) for i in range(0, block, q))
         # Views would keep each full position block alive until scoring.
@@ -957,6 +1120,11 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         if reason:
             return incomplete(reason, "local_energy", rows)
         e, tl, tg = energies
+        if check is not None:                                       # the code of the energies against that of the moves
+            own, scored[:] = np.concatenate(scored), []
+            if not check.scored(own, ls.reshape(-1)):
+                log(f"[heg] kernel {kernel.name}: {check.problem}")
+                return incomplete("kernel_mismatch", "sampling", rows)
         e_blocks.append(e.reshape(n_chains, block))
         if band_probe is not None:
             band_probe.add(xs, e_blocks[-1])
@@ -990,13 +1158,19 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
     e = np.concatenate(e_blocks, 1)
     tl = np.concatenate(tl_blocks, 1)
     la = np.concatenate(l_blocks, 1)
-    return {"e_loc": np.real(e), "t_lap": tl, "t_grad": np.concatenate(tg_blocks, 1),
+    tg, acc = np.concatenate(tg_blocks, 1), np.stack(m_blocks, 1)
+    wall = time.perf_counter() - t0                 # includes the last forced save, also on a restart
+    if wall > max_seconds:
+        return incomplete("time", "block")
+    return {"e_loc": np.real(e), "e_loc_imag": np.imag(e), "t_lap": tl, "t_grad": tg,
             "repeat_check": {"n": rep_n, "max_diff": rep_worst, "tol": REPEAT_CHECK["tol"],
                              "pass": bool(rep_worst <= REPEAT_CHECK["tol"])},
-            "logabs": la, "acc": np.stack(m_blocks, 1),
-            "imag_max": float(np.max(np.abs(np.imag(e)))), "wall_s": time.perf_counter() - t0,
+            "logabs": la, "acc": acc,
+            "imag_max": float(np.max(np.abs(np.imag(e)))), "wall_s": wall,
             "step": step, "stop": stop, "seed": seed, "n_burn": done, "thin": thin, "block": block,
             "burnin_refresh_attempted": refresh_attempted, "burnin_refresh_accepted": refresh_accepted,
+            **({"spin_swaps": {"warm_up": warm_up_swaps, "all": swaps.report(), "per_sample": heg_spins.SWAPS,
+                              "protocol": heg_spins.PROTOCOL}} if swaps else {}),
             "gate_samples": prev[: min(16, n_chains)], "compression_samples": comp,
             "compression_t_lap": np.take(tl, cols, axis=1)[:, :, None],
             "compression_logabs": np.take(la, cols, axis=1)[:, :, None],
@@ -1017,17 +1191,31 @@ def _crowded_starts(cell, ser, seed, log, kernel):
     return result
 
 
+def _spin_order(cell, ser, seed, moves, log, kernel):
+    from . import heg_spins
+    if kernel is None:
+        return heg_spins.after_score(cell, ser, seed=seed, moves=moves, log=log)
+    result = heg_spins.after_score(cell, ser, seed=seed, moves=moves, log=log, fast=lambda x: kernel.logpsi(x)[1],
+                                   energy=lambda x: kernel.energy(x)[0])
+    if result["verdict"] == heg_spins.NOT_RUN:
+        log("[heg] retrying the spin order with the packaged state")
+        return dict(heg_spins.after_score(cell, ser, seed=seed, moves=moves, log=log), kernel_fallback=result["detail"])
+    return result
+
+
 def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0,
              min_samples: int | None = None, method: str | None = None, state_id: str = "",
              log: Callable = print, second: bool = False, chunk: int = 64,
-             heg_residuals: bool = False, kernel=None, crowding: bool = True, checkpoint=None, **overrides) -> dict:
+             heg_residuals: bool = False, kernel=None, crowding: bool = True, spin_swaps: bool = False,
+             checkpoint=None, **overrides) -> dict:
     """Score one electron-gas state: the scorecard of measure.scorecard plus the physics gates. second (v1.12): the
     second measurement, with one-electron moves and the other Laplacian (molecule.kinetic_methods). kernel: a
     heg_kernels.Kernel for the sampler's log|psi| and the recorded local energies, which makes the card accelerated,
     or "auto" for the one that covers the state. The ordinary code runs where none does or where it differs from the
-    state, and card["speedups"] says why. heg_workers: a number or "auto"."""
+    state, and card["speedups"] says why. heg_workers: a number or "auto". spin_swaps: exchanges of an up and a down
+    electron between the moves of the sampler, another protocol than without (heg_spins.PROTOCOL)."""
     from . import measure as Me
-    from .molecule import kinetic_methods, _METHOD_NAMES
+    from .molecule import kinetic_methods, kinetic_name
     cell = cell_from_instance(inst)
     cfg = dict(HEG, **overrides)
     workers = cfg.get("heg_workers", 1)
@@ -1079,7 +1267,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                        method=method, target_acc=cfg["target_acc"], log=log, moves=moves, chunk=chunk,
                        burn_paths=cfg["burn_paths"], refresh_burnin=refresh_burnin, band_probe=band_probe,
                        # A compiled kernel owns mutable state and already uses OpenMP.
-                       heg_workers=1 if kernel is not None else workers, kernel=kernel,
+                       heg_workers=1 if kernel is not None else workers, kernel=kernel, spin_swaps=spin_swaps,
                        checkpoint=checkpoint, kernel_problem=problem, rejected=rejected)
     ser = series(kernel)
     problem = problem or ser.get("kernel_problem")
@@ -1116,6 +1304,9 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                     __METRIC__=None, qualified=False, status="fail",
                     **({"heg_workers": used} if "heg_workers" in cfg else {}))
     from .molecule import KINETIC_PATHS_SAMPLES, kinetic_estimators_gate, kinetic_paths, paths_methods
+    if "spin_swaps" in ser:
+        desc += f", {ser['spin_swaps']['per_sample']} exchanges of an up and a down electron per sample and chain, more in the warm-up"
+        accelerated["spin_swaps"] = ser["spin_swaps"]
     card = Me.scorecard(inst, ser, state_id=state_id or Me.state_hash(variables), sampler_desc=desc)
     captured = {}
     methods = paths_methods(model, method)
@@ -1125,11 +1316,12 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                             chunk=min(chunk, 64), sigma=card["sigma_total"],
                             primary=ser["energy_fn"] if getattr(model, "exported", False) else None,
                             recorded=spread_pick(ser["compression_t_lap"], KINETIC_PATHS_SAMPLES)[:, 0], capture=captured,
-                            workers=workers),
+                            workers=workers, names=tuple(kinetic_name(model, m) for m in methods)),
               kinetic_estimators_gate(ser["t_lap"], ser["t_grad"]),
               *continuity_gates(ser["logpsi"], ser["gate_samples"], cell.n, cell.dim, heg_path_vector(cell),
                                 length=spacing(cell), seed=seed, what=" along a cell diagonal"),
-              compression_gate(ser["logpsi"], ser["compression_samples"], cell.n, cell.dim, cell=cell, seed=seed),
+              compression_gate(ser["logpsi"], ser["compression_samples"], cell.n, cell.dim, cell=cell,
+                               n_up=cell.n_up, seed=seed),
               {"name": "repeat", "value": ser["repeat_check"]["max_diff"], "pass": ser["repeat_check"]["pass"],
                "detail": f"log|psi| of {ser['repeat_check']['n']} samples asked again = the sampler's value "
                          f"(tol {ser['repeat_check']['tol']:g})"}]
@@ -1138,7 +1330,10 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         # kinetic_paths took both kinetic energies of these samples again from the packaged state
         check = ser["kernel_check"]
         ad = captured.get("fresh" if methods[0] != "fdpsi" else "independent")
-        same = ad is not None and check.recorded(spread_pick(ser["compression_t_lap"], KINETIC_PATHS_SAMPLES)[:, 0], ad)
+        picked = {k: spread_pick(ser[f"compression_{k}"], KINETIC_PATHS_SAMPLES) for k in ("samples", "t_lap", "e")}
+        same = ad is not None and check.recorded(picked["t_lap"][:, 0], ad)
+        pe = potential_energies(ser["ewald"], cell.n, picked["samples"])
+        same &= check.potential((picked["e"] - np.real(picked["t_lap"]))[:, 0], pe)
         report = check.report()
         gates.append({"name": "heg_kernel", "value": max(report["worst"].values()), "pass": bool(same and report["pass"]),
                       "detail": report["problem"] or f"{kernel.name} equals the packaged state on " + ", ".join(
@@ -1153,6 +1348,9 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     card["heg_crowding"] = (_crowded_starts(cell, ser, seed, log, fast_kernel) if crowding else
                             heg_crowding.unavailable("skipped on request", log))
     gates.append(heg_crowding.gate(card["heg_crowding"]))
+    from . import heg_spins
+    card["heg_spin_order"] = _spin_order(cell, ser, seed, moves, log, fast_kernel)
+    gates.append(heg_spins.gate(card["heg_spin_order"]))
     card["state_hash"] = Me.state_hash(variables)
     card["physics_gates"] = gates
     card["stop"] = ser["stop"]
@@ -1160,7 +1358,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     card["minimum_burn"] = cfg["n_burn"]
     card["burn_cap_reached"] = ser["n_burn"] >= 10 * cfg["n_burn"]
     card["local_energy"] = (f"verifier Ewald (kappa {ser['ewald'].kappa:.6g}) + kinetic by {method} "
-                            f"({_METHOD_NAMES.get(method, method)})") if kernel is None else (
+                            f"({kinetic_name(model, method)})") if kernel is None else (
                             f"compiled kernel {kernel.name}: its own Ewald sum and forward Laplacian")
     card["variant"] = "second" if second else "first"
     card["moves"] = moves
@@ -1172,7 +1370,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     card["budget_samples"] = budget
     if not all(g["pass"] for g in gates):
         card["status"] = "fail"
-    elif gates[-1]["status"] == "warn" and card["status"] == "pass":    # crowded starts: borderline or not run
+    elif card["status"] == "pass" and any(g.get("status") == "warn" for g in gates):
         card["status"] = "warn"
     card["qualified"] = bool(card["status"] != "fail" and card["stop"] == "budget")
     card["__METRIC__"] = card["energy_per_site"]

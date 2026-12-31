@@ -5,6 +5,7 @@ import pytest
 
 from op_verify import combine
 from qrec_verify import continuum as CT, heg_crowding as HC
+from research_cards import evidence
 from test_heg_kernels import accelerated_cards
 
 
@@ -32,8 +33,7 @@ def test_crowding_pair_audit(enabled, verdict):
     inst, (a, b) = accelerated_cards()
     for c in (a, b):
         c["research"]["heg_crowding"] = enabled
-        c["heg_crowding"] = dict(verdict=verdict, detail="test")
-        c["physics_gates"].append(HC.gate(c["heg_crowding"]))
+        evidence(inst, c, "heg_crowding", verdict)
     result = combine(inst, a, b)
     assert result["accelerated_pair"] and not result["verified"], result["problems"]
     old = b.pop("heg_crowding")
@@ -41,5 +41,5 @@ def test_crowding_pair_audit(enabled, verdict):
     b["heg_crowding"] = dict(old, verdict=HC.HIDDEN)
     assert not combine(inst, a, b)["accelerated_pair"]
     b["heg_crowding"] = old
-    b["physics_gates"].pop()
+    assert b["physics_gates"].pop()["name"] == "crowded_starts"
     assert not combine(inst, a, b)["accelerated_pair"]

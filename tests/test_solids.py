@@ -192,7 +192,7 @@ def test_audit_asks_for_the_floor_and_the_protons():
     names = ["kinetic_paths", "kinetic_estimators", "continuity", "gradient", "compression", "antisymmetry", "twist", "repeat",
              "crowded_starts", "coulomb", "floor"]
     clear = dict(verdict=HC.CLEAR, detail="x")
-    card = dict(gates=[gate(n) for n in ("chains", "acceptance", "modes")],
+    card = dict(gates=[gate(n) for n in ("chains", "acceptance", "modes", *sorted(R.SPREAD_GATES))],
                 physics_gates=[HC.gate(clear) if n == "crowded_starts" else gate(n) for n in names], crowded_starts=clear,
                 variant="first", moves="all", step_bohr=0.3, n_burn=20000, thin=max(8, inst["n_sites"]), local_energy_workers=1)
     assert R.gate_evidence(inst, card) is None

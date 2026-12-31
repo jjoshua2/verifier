@@ -1,6 +1,7 @@
 """Synthetic checks of qrec_verify.stats: every gate must pass on clean data and fire on the
 failure it exists for. numpy/scipy only; runs with pytest or as `python tests/test_stats.py`."""
 
+import json
 import math
 import pathlib
 import sys
@@ -8,7 +9,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
-from qrec_verify import stats as S  # noqa: E402
+from qrec_verify import measure as MS, research as R, stats as S  # noqa: E402
 
 M, N = 64, 2048
 
@@ -165,3 +166,30 @@ if __name__ == "__main__":
                 failed += 1
                 print(f"FAIL {name}: {exc}")
     sys.exit(1 if failed else 0)
+
+
+def test_grades_from_the_kept_numbers_are_those_of_the_gates():
+    """stats.grades reads a card as diagnose wrote it: quiet and drifting series, few samples, heavy tails, constant energies"""
+    rng = np.random.default_rng(3)
+    seen, undefined = set(), set()
+    late = np.where(np.arange(256) < 64, 0.0, 0.5)                   # no move accepted in the first quarter: an undefined ratio
+    noise = rng.normal(size=(128, 256))
+    chains = rng.normal(size=(128, 1))
+    series = [noise, noise[:16, :64], noise + np.linspace(0, 1, 256), noise + 0.3 * chains, noise + chains, rng.standard_t(1.5, size=(128, 256)),
+              np.cumsum(noise, 1), np.ones((128, 256)), np.where(np.arange(256) < 40, noise + 3, noise)]
+    for e in series:
+        high = (np.arange(len(e)) < len(e) // 8)[:, None]
+        for logabs, acc in ((None, 0.5), (noise[: len(e), : e.shape[1]], 0.5), ((noise + 2 * chains)[: len(e), : e.shape[1]], 0.0),
+                            (np.zeros_like(e), 0.5), (0.1 * noise[: len(e), : e.shape[1]] + 1.0 * high, np.linspace(0.9, 0.1, e.shape[1])),
+                            (0.1 * noise[: len(e), : e.shape[1]] + 8.0 * high, 0.5), (None, np.resize(late, e.shape[1]))):
+            d = S.diagnose(e, logabs, np.broadcast_to(acc, e.shape))
+            said = {g.name: g.status for g in d.gates}
+            want = S.grades(d.values, d.n_chains)
+            assert want == {k: v for k, v in said.items() if k in S.GRADED}, (said, want)
+            saved = json.loads(MS.to_json(dict(values=d.values)))              # JSON has no nan
+            assert S.grades(R.finite_or_named(saved["values"], "/values/", saved.get("nonfinite_fields")), d.n_chains) == want
+            undefined |= {k for k in saved.get("nonfinite_fields", {})}
+            seen |= set(want.items())
+    assert {("rhat", "pass"), ("rhat", "warn"), ("rhat", "fail"), ("ess", "warn"), ("tails", "warn"), ("thermalisation", "fail"), ("chains", "warn"),
+            ("acceptance", "pass"), ("acceptance", "fail"), ("acceptance", "warn"), ("modes", "pass"), ("modes", "warn"), ("modes", "fail")} <= seen
+    assert "/values/acceptance_last_over_first" in undefined

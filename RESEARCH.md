@@ -5,7 +5,7 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
-## Research-stable 2.10.0
+## Research-stable 2.11.0
 
 Use this revision for new runs. Resume existing jobs with the exact runtime, inputs and command that started them.
 This release includes delayed determinant updates during guided spin burn-in and corrects the startup
@@ -15,6 +15,36 @@ The gas kernel, crowded-start gate, packed energy checks, hydrogen orbital suppo
 below work together. An accelerated gas pair has its own verdict. Use `--plain` on a **new** gas pair for
 standard research evidence. A failed comparison on crowded chains triggers a second diagnostic with the
 packaged state. It does not change the sampler or remove the accelerated label.
+
+### December 31 integration controls
+
+Use fresh output directories for the new source digest. Never re-stamp an older
+result to make a pair. State hashes now bind the variable tree, source file, selected
+factory, checkpoint, orbital file and physical instance. Store the original source
+tree too. A top-level file hash cannot attest arbitrary imported Python dependencies.
+Pairing also checks the chosen instance and units before comparing energies.
+
+* Probe both occupied spin sectors in every cell direction. The ordinary CPU 3D
+  Ewald sum drops only images with an explicit error bound. The full stencil remains
+  available for checks. Never multiply isolated kernel timings to predict pair time.
+* Read thermalisation, tail influence and imaginary mean warnings on both cards.
+  A constant real local energy is insufficient to identify an eigenstate.
+  Total variance includes the imaginary second moment. Uncertainty in the energy
+  mean still uses the real observable. A deadline can stop production before an
+  estimate exists. Keep that receipt and the checkpoint.
+* For a lattice MPO, research pairs require 512 independent samples per seed,
+  the NetKet cross-check and agreement of the two log squared norms to 1e-8.
+  This catches a cancellation example even when the two sampled energies agree
+  statistically. It cannot exclude all gauge errors. Canonicalize before export.
+  A skipped check is a screen. The upstream rehearsal uses the upstream format.
+  A dense Ising check can reuse single-spin environments. The Hamiltonian still
+  supplies the connected rows. Each sampled row has a directly recomputed flip
+  and the whole chunk falls back on disagreement. See sampling.single_flip_rows.
+* Use an explicit, well-conditioned active orbital frame if the full basis is
+  refused. Conditioning and direct Coulomb and exchange probes are diagnostics
+  and cannot certify total energy error. A submitted Gaussian kernel must
+  be checkable, even if the orbital count would otherwise permit factorisation.
+  The second sampler uses a verifier-owned estimator.
 
 ## Running a lattice pair
 
@@ -33,6 +63,7 @@ What leaves every number as it is happens by itself, for `pair` and `score` alik
 | Spin report (`--spin-diagnostics`) | spins, both samplers | writes `*.diagnostics.json` and prints warnings | it never stops a run, because its signs can be wrong |
 | Stop of a run that can't finish | Hubbard, t-J, spins | ends burn-in or sampling once the rest would miss `--max-hours` even at twice the best speed measured so far | time alone decides, never an energy. While other work keeps the machine busy it only warns. The card is unqualified with `stop: cannot_finish_in_time`, and the log suggests a longer limit |
 | Energy check without padding | Hubbard, t-J, spins, impurities, hydrogen in a basis, both samplers | leaves out rows that only fill up a sample, and evaluates more rows per call | if log psi of the same rows depends on the batch, the check starts again with 64 rows per call. `speedups` on the card says how many rows it used and why not more |
+| Laplacian with shared work | JAX and flax states of a gas, dot, atom, molecule or hydrogen solid with 150 coordinates or more | evaluates what all directions share once and takes up to 32 directions together. The same numbers to rounding, about 1.8 times as fast | if the state can't be exported this way, that takes over ten minutes or too much memory, or it differs from the first export along random directions by 1e-9 |
 
 One more thing happens by itself and does draw other samples. The second spin sampler keeps a sample every
 4 sweeps instead of every sweep. Its 1,024 chains hold only 64 samples each, and one sweep apart, chains that have
@@ -95,6 +126,9 @@ differ. The scorecard lists each restart in `resumed_at`.
   An existing trace must match the report and the replay. The diagnostics alone cannot restore
   a run. Earlier revisions and warm-start screens cannot supply a checkpoint for this code.
 - **Electrons in open space** save after every 100 moves of the burn-in and every block, but never spend more than about 5 % of the time on it.
+  Hydrogen uses the same storage as other molecules. Only the selected columns of completed blocks are kept for the
+  closing checks. A timeout during burn-in, sampling or local-energy batches produces an unqualified receipt with
+  the actual counts and no energy estimate.
 - **Without progress** are solids, hydrogen in a basis set, impurity models and MPS runs, spin
   screens (early abort or custom starts), `--upstream`, and scores without `--out`. If a save
   fails, the log says so and the measurement proceeds from memory. Keep progress files private.
@@ -104,13 +138,17 @@ differ. The scorecard lists each restart in `resumed_at`.
   They are saved at most once an hour of wall time, and also at the end of burn-in and after the last block, so a
   stop in the closing checks does not repeat the sampling. The file holds the random key, the walker positions and
   their log|psi|, the step and burn-in count, the uniform-redraw counts, every completed block, the compression
-  positions, the repeat check and its generator, and the accumulated compiled-kernel checks and band probe. Both
-  samplers, the ordinary code, the compiled kernels and the worker pool continue exactly. After a kernel fails its checks the
+  positions, the repeat check and its generator, the accumulated compiled-kernel comparisons including each
+  share of its limit, and the band probe. A run with spin exchanges also saves their independent random generator
+  and the counts for warm-up and for the whole run. Replay of the last energy adds no comparisons to the next
+  block. Both samplers, the ordinary code, the compiled kernels and the worker pool continue exactly.
+  After a kernel fails its checks the
   ordinary run retains the reason and the time already spent. Continuing it does not try the rejected kernel
   again. If a saved kernel cannot be used, the verifier refuses to overwrite its progress. An electron-gas
   run with `--plain` also saves and continues. `--upstream` pairs keep no progress.
   Production mobility uses the final burn-in positions as its starting point. Before recording a restart,
-  the verifier checks the saved counters, stop history and active diagnostics. After at least one block,
+  the verifier checks the saved counters, stop history and active diagnostics. The kinetic methods
+  must also match, including the number of shared derivative directions. After at least one block,
   it recomputes the final local energy and both kinetic estimates for up to 16 chains, limited to one
   energy chunk. This can catch a changed phase with unchanged amplitude. It adds no samples.
   Rejected files stay intact. Keep interrupted jobs on their original verifier revision.
@@ -138,8 +176,30 @@ the card records it in `speedups` (a pair's summary lists both runs):
 by one worker. Use it for a standard measurement of a state that a compiled kernel covers.
 The plan and the card then say `speedups: off`.
 
-For the electron gas these are the compiled kernels and the local-energy workers. Neither
-changes the sampling: the same seed visits the same configurations with and without them.
+Compiled kernels and local-energy workers use the same proposals as the packaged state for
+a fixed sampling protocol. The default run also exchanges spins where both are present.
+`--plain` disables these exchanges. See the spin protocol below before comparing runs.
+
+### Periodic cells
+
+The boundary check translates an electron of each occupied spin by each primitive vector
+and checks the prescribed twist. The compression check probes the closest pairs in each
+spin combination down to tiny separations, even in the absence of nuclei.
+For both periodic cells and open space, compression constructs only one chunk of transformed coordinates
+at a time. It counts threshold crossings for each chain in the original map and sample order.
+
+The Gaussian step is tuned during warm-up up to the length of the longest cell vector.
+In a nearly uniform state the acceptance can remain high at every step size. Larger steps
+then discard significant digits when the coordinates wrap into the cell.
+
+For the default 3D Ewald sum the JAX pair calculation takes 27 real-space images.
+`Ewald.build(A, full_images=True)` retains the original 125 for comparison.
+The reciprocal sum, splitting, background and Madelung constant are unchanged.
+Let d be the smallest spacing of the primitive lattice planes. After fractional
+reduction, each of the 98 omitted images has one fractional coordinate of magnitude
+at least 1.5. Its distance is therefore at least 1.5 d, even for a skew cell.
+The splitting parameter times that distance is at least 6. The omitted contribution
+is bounded by 98 erfc(6) / (1.5 d) hartree per pair before floating-point rounding.
 
 ### Compiled HEG kernels (accelerated evidence)
 
@@ -150,6 +210,7 @@ state in C++.
 |---|---|---|
 | `capped3d` | HEG3D, fcc cell: Slater-Jastrow-backflow with a capped three-electron term | both spins, one down spin, polarized |
 | `pair2d` | HEG2D, square cell, closed shells: iterated backflow, with or without spin waves, pair motion, lifts and their law. No crystals | one to three stages, each optional part, polarized |
+| `rounds3d` | HEG3D, fcc cell: electrons that move in rounds (`state.py` of qmbl-gas-rounds-spin), plane waves, with or without waves of the spin density and the law of lifts. No crystals | two and three rounds, both spins, one down spin, polarized |
 
 A state is recognised by its instance and by the names and shapes of its numbers. No
 submitted code is loaded in the scorer for this. The ordinary code runs if no kernel
@@ -169,18 +230,22 @@ the kernel with it:
   and both kinetic energies of two configurations. If they differ the ordinary code
   runs instead;
 - in every block: log|psi| and the phase of the samples of the repeat check, and in the
-  first block the energies of eight samples. If they differ, the samples are dropped and
+  first block the energies of eight samples. Also log|psi| of every scored sample from the code of the energies, against
+  the code of the moves. If they differ, the samples are dropped and
   the run starts again with the ordinary code and the same seed, in the time that is left;
 - at the end: the recorded kinetic energies of the 256 `kinetic_paths` samples against
-  automatic differentiation of the state. A difference here fails the gate `heg_kernel`.
+  automatic differentiation of the state, and their potential energies against the verifier's own Ewald sum. A
+  difference here fails the gate `heg_kernel`.
 
 Limits are 1e-7 on log|psi| and phase, and 1e-7 + r |E| hartree on energies.
 The relative tolerance r is 1e-6 on crowded starts and 1e-7 thereafter. Near determinant
-zeros the two calculations can lose digits. If one of the two start or eight first-block
-energies fails its limits, a hundred rows decide instead. Comparisons of a hundred rows or
+zeros the two calculations can lose digits. If one of the two start energies fails and
+a hundred starts are available, a hundred rows decide instead. The first block checks
+the eight new rows of the repeat check. Comparisons of a hundred rows or
 more, the closing one among them, allow one finite
 outlier per complete hundred rows up to 1e-3 × max(1, |reference|) hartree, counted
-in `spared`. All independent `kinetic_paths` limits still apply.
+in `spared`. `share_of_limit` holds the largest difference over its limit, at most 1. The audit of a pair checks these
+numbers and the limits, not only the verdict. All independent `kinetic_paths` limits still apply.
 
 **The evidence is separate.** Cards say `evidence: accelerated` and hold the kernel's
 name, form, source hash, origin and verifier commit, and the comparison (`heg_kernel`).
@@ -194,7 +259,25 @@ runs record its forward Laplacian. Finite differences of the packaged state are 
 on the 256 samples of `kinetic_paths`.
 
 `capped3d` links the OpenBLAS in numpy's wheel. The kernels are compiled in a private
-temporary directory at every start (4 and 8 seconds).
+temporary directory at every start (4 to 8 seconds).
+
+`rounds3d` holds two programs. One evaluates log|psi| and the moves. The other, the engine the states were trained
+with, takes the energies. Neither uses `-ffast-math`, which made an earlier build of that engine wrong on GCC 14.
+
+What that means for a full pair, from Open Problems #583 (3D, 130 electrons, rs 50) on 4 cores with AVX-512:
+
+| | first run | second run |
+|---|---|---|
+| warm-up | 15 min | 3.2 h (338,000 moves of one electron) |
+| 65,536 samples and their energies | 1.4 h | 1.6 h |
+| closing checks, mostly on the packaged state | 2.1 h | 3.2 h |
+
+That is 12 hours for the pair, with other work on the same machine. The ordinary code needs 34 seconds for one energy of this
+state, so 25 days for the energies of one run (14 days with the shared Laplacian). Closing checks are now most of the time.
+
+The pair passed: -14478.10 +- 0.12 and -14478.22 +- 0.12 microhartree per electron, together -14478.16 +- 0.09. It ran on
+commit 8c6095d. Later commits changed the audit and the spin check. The sampler and the energies are the same bit for bit in
+a small test.
 
 ### Local-energy workers
 
@@ -213,8 +296,8 @@ finished run for lack of memory. On the CPU a batch that needs over half of the 
 memory by XLA's own count now goes in halves (`FittingRows` in `qrec_verify/rowbatch.py`).
 A batch that fits is one call. If a CPU allocation still fails during compilation,
 execution or synchronization, the verifier tries the same rows in smaller batches in
-their original order. One failed row ends the check. This cannot recover an operating
-system kill or save progress on an interrupted gas run.
+their original order. One failed row ends the check. An operating system kill still
+ends the process. A rerun can recover sampling from the last progress file.
 
 When splitting occurs, `closing_logpsi` on the scorecard records the largest request,
 the number of splits, the allocation retry count and any resulting batch limit.
@@ -249,6 +332,41 @@ python op_verify.py heg-crowding --instance-file "$INSTANCE" --state jax:state.p
 `--no-heg-crowding` skips it on `score` and `pair`, and the card says so. Energies, error bars and random streams are the
 same with and without it. `--plain` doesn't skip it, because it is a gate and not a shortcut. [DESIGN.md](DESIGN.md) has the rules and limits.
 
+## Every electron-gas score with both spins now asks whether the spin order has settled
+
+Which spins are neighbours changes only as fast as electrons walk past each other. In a dilute gas that can outlast the
+warm-up, and then the energy describes spins that still remember the start. Six of our 60 entries of one state form were
+2.5 to 38 microhartree per electron too low for this reason, all from short runs of our own.
+
+After the measurement, one copy of the last sample of every chain exchanges random pairs of an up and a down electron,
+accepted with the ratio of |psi|^2. That leaves |psi|^2 as it is, so no average may change if the samples were settled.
+Compared are the opposite minus same spin neighbours, the long waves of the spin density and log|psi|. It takes 1 to 3 %
+of the run's moves. Read `heg_spin_order` in the scorecard and `spin_order` in the pair summary.
+
+- **settled**: nothing to do. **one spin**: nothing to test.
+- **not settled**: the score is not qualified and the pair fails. Don't change the seed to get a pass. Warm up with
+  exchanges in your own sampler, see how far the energy moves, and tell us if the state needs a longer warm-up here.
+  With a compiled kernel the card also estimates the shift (`energy_change_per_electron`).
+- **borderline** or **not decided** (too few exchanges accepted): a warning. Say so with the result.
+- **not run**: the check itself failed, and with it the score. Send us the card.
+
+Energies, error bars and random streams are the same with and without it. `--plain` doesn't skip it, because it is a
+gate and not a shortcut. [DESIGN.md](DESIGN.md) has the rules, limits and tests.
+
+## Gases with both spins now swap spins between the moves
+
+The moves carry electrons and settle the spins only slowly. At 130 electrons and rs 50 (Open Problems #583) that takes more
+than 15,000 moves from a random start, and the warm-up has 7,200. A full score of that sound state failed the thermalisation gate
+for this reason. `score` and `pair` therefore exchange a random up and a random down electron, accepted with the ratio of
+|psi|^2: once for each move of all electrons in the warm-up, and 16 times between two samples. The spins of #583 are settled
+after 1,400 moves, and the energy forgets twice as fast, so its error bar is about 1.5 times smaller from the same samples.
+
+**This is another protocol, not a speed-up.** The sampling differs, so energies and error bars of a gas with both spins
+differ from those of 2.10.0 and of upstream, within the statistics. Gates, limits and budgets are the same. It applies with
+and without a compiled kernel. `--plain` disables exchanges and retains the step cap. The card holds `spin_swaps` with the protocol's
+name and all tries, a pair repeats the name as `protocol`, and the audit counts the tries against the warm-up and the
+samples. A score with exchanges and one without never make a pair. The mobility gate counts the moves only.
+
 ## The independent local-energy check
 
 `score` recomputes some local energies in every block with code of its own (32 samples in the first block, 4 in
@@ -260,6 +378,53 @@ The filled-in rows are now left out, and the number of rows per call grows from 
 (`qrec_verify/rowbatch.py`). It stops earlier at `--chunk-size` or `--spin-batch` if one is given, and when a doubled
 batch might not fit the free memory. Samples, matrix elements and tolerances are the same, and no decision reads a
 clock. A checkpoint saves the selected batch size and any reason growth stopped.
+
+## Gaussian integral checks
+
+For scoring, the largest singular value of the orbital coefficients must be at most 1,000.
+This applies to full Löwdin bases and supplied orbitals. A full basis with a smallest overlap
+eigenvalue below 10⁻⁶ fails before two-electron work. The verifier never drops columns to pass
+this check. A state written in a well-conditioned subspace can supply that frame explicitly.
+
+The card records the overlap range, coefficient norm, orthogonality error and direct Coulomb
+and exchange comparisons in `integral_checks`. The comparisons use PySCF contractions in
+the atomic basis for three large-norm columns and the column of lowest one-body energy.
+Each tested difference must be at most 5 × 10⁻⁶ Ha. These spot checks cannot bound the
+energy error of every state. Dense scores also check symmetry and nonnegative self integrals
+before symmetrization. The sampled operator and MPS code use the same checked tensor.
+The Cholesky tolerance controls atomic-basis residuals only. Above a coefficient norm of 40
+it tightens from 10⁻¹⁰ to 10⁻¹³. Cards report the actual tolerance and rank.
+
+## Any state above 128 orbitals
+
+A sampled state over all functions of a larger basis, `--state flax:FILE.py --params PARAMS` as for a small one, is now scored. Before, only
+determinants and states with at most 128 orbitals of their own were. Nothing has to be switched on.
+
+A submitted `--kernel` is used only on the first measurement. Above 128 orbitals the verifier checks
+one configuration per block against the full connected sum. Beyond one million connections it refuses
+the submission before scoring. Omit `--kernel` to use random excitations for both measurements.
+The second measurement always uses random excitations on this route. A built-in `det:` state uses
+the analytic kernel twice, with an explicit exemption when the full check exceeds this limit.
+
+A sample of 10 electrons in 300 functions is connected with over 3 million configurations, too many to ask a state for. The verifier draws 1024
+double excitations for each sample, and 1024 single ones where there are more, with known probabilities, and divides by them
+(`qrec_verify/chem_sampled.py` has the formulas). The average over the draws is the exact local energy for every state and sample, so the
+energy means the same as below 128 orbitals. The draws add noise to every sample:
+
+- The error bar contains it. A configuration that comes back gets new draws, since a fixed draw would leave an error that never averages out
+  and that the error bar would miss.
+- `variance_total` contains it too, so it is above the state's own variance. The card says so in `sampled_doubles`.
+
+How well the draws are aimed depends on the state's mean occupations, which two short pilot runs count. The sampler uses them too: electrons
+go to orbitals that the state occupies, where uniform moves would mostly try empty ones. Both corrections are exact whatever the pilot runs
+gave. For a determinant of 10 electrons in 140 functions the noise is about twice the state's own variance.
+For a good state of beryllium in 181 functions it is some 20 times that, and the default 131,072 samples give an error of 4 millihartree. Ask
+for more samples with `--min-samples` on `score` where that matters.
+
+The second measurement draws with other probabilities, from pilot runs of its own, and also moves electrons to near orbitals at random. A few
+samples of every block are repeated by plain loops on the same draws. Tests compare the average over many draws with the sum over all
+configurations, and a full score with a known energy.
+Above about 900 functions two tables of integrals would pass 6 GB, and the verifier says so and stops. Determinants go on as before.
 
 ## Hydrogen above 128 orbitals
 
@@ -354,7 +519,25 @@ verifier's number for the same state stays above it. If your state has a cutoff 
   instance itself.
 - **Saved progress** works as for the other lattices.
 
-Not covered: matrix product states, phonons on other lattices than a chain, and infinite systems.
+Not covered: phonons on other lattices than a chain, and infinite systems.
+
+### Matrix product states with phonons or bosons
+
+`mps-score` and `run_pair.py --mps` take matrix product states for all three models, on every one of their instances. The file is that of
+[MPS_FORMAT.md](MPS_FORMAT.md#phonons-and-bosons-research), with one tensor per site or with the electrons and the phonons of a site apart.
+`adapters/mps_tenpy.py` writes it from TeNPy, `adapters/mps_numpy.py` from arrays.
+
+- The energy is contracted exactly with an operator built from the same bonds and parameters as in the sampled route, by blocks of N_up and
+  N_dn, or of the particle number.
+- Every tensor has its own cutoff. The variance counts the step H makes over the cutoff, which an operator cut at the same level misses.
+- At least 512 independent samples of the state are scored with the compiled operator of the sampled route, which has its own code for the matrix elements
+  and its own order of the electrons. Without that check a card is a screen.
+  Their spread can be smaller than the variance on the card. The samples never see configurations where the state is zero and H psi is not.
+- Operators of wide sites count against `--max-gb` before they are made. If the square of the operator would not fit, the variance is
+  left out and the card says so. The energy and the samples don't need it.
+- A spread of the sampled energies below 1e-11 of the energy is rounding and counts as zero. It occurs for exact ground states.
+- **What a pair shows.** Both seeds contract one file with one code, so the energies must agree. The two sets of samples are independent of
+  each other. This is not a pair of two independent measurements of the energy, as the two samplers of the sampled route are.
 
 ## Atoms and molecules with all electrons
 
@@ -369,7 +552,8 @@ in hartree, with the nuclear repulsion.
 - **Samplers.** The first moves all electrons, each by a tuned factor times a width that grows from 1 / (1 + Z)
   at a nucleus to 1 bohr far out, and corrects for the unequal widths. The second moves one electron at a time by a step whose width is drawn anew each time.
 - **Kinetic energy.** Two independent calculations, as elsewhere. The finite-difference step shrinks near a nucleus and near another electron.
-- **Hidden weight.** The compression check also pulls single electrons towards one nucleus of each element, from 2 bohr down to 1e-8 bohr.
+- **Hidden weight.** The compression check also pulls the nearest electron of each spin, and the nearest two at once, towards every
+  nucleus down to 1e-8 of their distance, and the closest two of every combination of spins towards each other. Hydrogen without a basis has the same check.
 - **Floor.** An energy more than three error bars below a proven lower bound fails. The bound puts independent electrons in the
   field of one nucleus with the whole charge. It is far from tight.
 - **Known states.** One electron at any charge (exact at every point), two electrons in closed form, and pyscf's Hartree-Fock
@@ -431,7 +615,8 @@ it is. The energy is the total of the cell in hartree with the proton repulsion,
 - **Coulomb energy.** Ewald sums of electrons and protons over all images with a conducting boundary, the electron gas's convention.
   Every score repeats it on 16 samples with plain sums over all charges and another splitting.
 - **Samplers, warm-up and samples** are the electron gas's: 128 chains and 65,536 samples, all-electron moves first, one-electron moves second.
-- **Hidden weight.** Crowded starts as for the electron gas, and single electrons are pulled towards every proton, down to 1e-8 bohr. In a cell with
+- **Hidden weight.** Crowded starts as for the electron gas, and the nearest electron of each spin, and the nearest two at once, are pulled towards every
+  proton, down to 1e-8 of their distance. In a cell with
   more than eight protons each proton gets its share of the samples.
 - **Floor.** An energy more than three error bars below a lower bound fails. The bound is a proof up to one
   number from a differential equation solver. It is 2 to 3 hartree per atom, far from tight.
@@ -465,9 +650,9 @@ The routes for hydrogen in a Gaussian basis (sampled states, `det:` files, matri
 QMBL's 30 `Atom` and `Molecule` rows in STO-3G, 6-311G, aug-cc-pCVQZ, aug-cc-pCV5Z and Roos-aug-DZ-ANO, with any N_up and N_dn. The file
 formats are the hydrogen ones. Energies are totals in hartree. A frozen core or a pseudopotential in a basis is refused.
 
-**What fits.** 10 of the 30 rows have at most 128 functions and take any state. The other 20 have 155 to 712. There the verifier scores
-Hartree-Fock determinants (`det:`) in the whole basis, and matrix product states or sampled states that come with their own orbitals, at
-most 128. A sampled state over all functions is refused, since the two-electron integrals alone would need gigabytes.
+**What fits.** Subject to the Gaussian integral checks above, 10 of the 30 rows have at most 128 functions and take any state. The other 20 have 155 to 712. There the verifier scores
+Hartree-Fock determinants (`det:`) in the whole basis, matrix product states or sampled states that come with their own orbitals, at
+most 128, and any other sampled state over all functions as the next section says.
 
 pyscf has no aug-cc-pCVnZ and names the Roos set differently, so these come from the Basis Set Exchange as files in `qrec_verify/basis/`
 (sources and licence in its `NOTICE.md`).
@@ -475,7 +660,8 @@ Hydrogen has no core functions: its aug-cc-pCVnZ is aug-cc-pVnZ.
 
 The Exchange has no aug-cc-pCV5Z for Li and Be. Those functions (Prascher and others, Theor. Chem. Acc. 128, 69 (2011)) come from Psi4's
 copy. They give the listed Hartree-Fock energies, -7.432747 and -14.57301. pyscf's own Hartree-Fock misses them by up to 0.2 mhartree,
-because it drops a nearly dependent combination of functions, which the verifier keeps.
+because it drops a nearly dependent combination of functions. The unscreened HF reference tests keep all the functions.
+Both full orbital frames exceed the scoring norm limit, so a score requires an explicit well-conditioned frame.
 
 **Samplers.** Half of the proposals move two electrons at once, and a sample is taken every 8 sweeps. In Hartree-Fock or natural orbitals the state
 between two hops often has amplitude zero by symmetry, and with single hops 22 of 64 chains of a full-CI beryllium state never moved. The first

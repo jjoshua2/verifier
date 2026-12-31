@@ -199,12 +199,15 @@ def test_probe_and_known_state_commands(tmp_path, capfd):
 
 def test_the_audit_asks_for_the_limit_on_a_site():
     """A score is one of the state cut to MAX_OCC bosons on a site, and the card has to say so."""
-    from qrec_verify import research as R
+    from qrec_verify import research as R, score as SC
     inst = B.small_instance("Holstein/chain_4_P_f1_w1_g1")
     c = dict(n_steps=2 * B.SETTINGS["block"], physics_gates=[dict(name="floor")], repeat_check={"pass": True, "n": 8}, max_occupation=B.MAX_OCC,
              kernel_checks=[{"pass": True, "when": f"block {k}"} for k in range(2)])
     c["physics_gates"][0]["pass"] = True
-    c["gates"] = [dict(name=k, status="pass") for k in ("chains", "acceptance", "modes")]
+    c["repeat_check"].update(tol=SC.REPEAT_CHECK["tol"], max_diff=0.)
+    for i, g in enumerate(c["kernel_checks"]):
+        g.update(n=SC.KERNEL_CHECK["n" if not i else "n_block"], rtol=SC.KERNEL_CHECK["rtol"], max_abs_diff=0., max_rel=0.)
+    c["gates"] = [dict(name=k, status="pass") for k in ("chains", "acceptance", "modes", *getattr(R, "SPREAD_GATES", ()))]
     assert R.gate_evidence(inst, c) is None
     for bad in (None, 64, "127", True):
         assert "limit on the bosons" in R.gate_evidence(inst, dict(c, max_occupation=bad))

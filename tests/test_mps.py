@@ -380,7 +380,7 @@ def nk_hydrogen():
     # the operator from transformed integrals is from_pyscf_molecule's
     a = Hm.build(big).hamiltonian
     ints = chem.integrals(big)
-    b = chem.operator_from_integrals(ints, 2, 2)
+    b = chem.operator(ints["mol"], ints["X"])
     x = np.asarray(a.hilbert.random_state(__import__("jax").random.PRNGKey(0), 4))
     for v in x:
         got = []
