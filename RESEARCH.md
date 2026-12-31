@@ -255,10 +255,13 @@ energy means the same as below 128 orbitals. The draws add noise to every sample
 
 How well the draws are aimed depends on the state's mean occupations, which two short pilot runs count. The sampler uses them too: electrons
 go to orbitals that the state occupies, where uniform moves would mostly try empty ones. Both corrections are exact whatever the pilot runs
-gave. For a determinant of 10 electrons in 140 functions the noise is about three times the state's own variance.
+gave. For a determinant of 10 electrons in 140 functions the noise is about twice the state's own variance.
+For a good state of beryllium in 181 functions it is some 20 times that, and the default 131,072 samples give an error of 4 millihartree. Ask
+for more samples with `--min-samples` on `score` where that matters.
 
-The second measurement draws with other probabilities, from pilot runs of its own, and also moves electrons to near orbitals at random. A few samples of every block are repeated by plain loops on the same draws.
-Tests compare the average over many draws with the sum over all configurations, and a full score of a state whose energy is known.
+The second measurement draws with other probabilities, from pilot runs of its own, and also moves electrons to near orbitals at random. A few
+samples of every block are repeated by plain loops on the same draws. Tests compare the average over many draws with the sum over all
+configurations, and a full score with a known energy.
 Above about 900 functions two tables of integrals would pass 6 GB, and the verifier says so and stops. Determinants go on as before.
 
 ## Hydrogen above 128 orbitals
