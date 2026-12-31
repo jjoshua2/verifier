@@ -3,7 +3,7 @@
 The same design as the lattice progress (resume.py) and the open-space progress of pull request #45: one file beside
 the scorecard, `<out>.progress.npz`, replaced atomically, bound to one measurement by its identity (hashes of the
 verifier, instance, state and parameter files, the seed, the sampler and the other options, the machine). The same
-command, given again after a stop, continues. `--plain` turns it off.
+command, given again after a stop, continues. Unlike lattice runs, `--plain` electron-gas runs also save and continue.
 
 Unlike the lattice, an electron-gas score is saved at most once an hour of wall time, and also at the end of burn-in
 and after its last block, so a stop during the closing checks does not repeat the sampling. The file holds the
@@ -14,8 +14,6 @@ and reports the same numbers as an unbroken one with the same seed.
 """
 from __future__ import annotations
 
-import json
-import os
 import os
 import time
 from types import SimpleNamespace

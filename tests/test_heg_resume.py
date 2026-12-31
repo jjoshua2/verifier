@@ -101,12 +101,7 @@ def test_continued_score_is_the_unbroken_score(tmp_path, monkeypatch, second, pl
     whole, cut = tmp_path / "whole", tmp_path / "cut"
     assert op_verify.main(score_args(whole, *extra)) == 3          # 4096 of 65536 samples: a screen
     base = card(whole)
-    assert ("resumed_at" in base) == (not plain)
-    if plain:
-        assert op_verify.main(score_args(cut, *extra)) == 3
-        assert "resumed_at" not in card(cut) and not progress(cut)
-        same(base, card(cut))
-        return
+    assert "resumed_at" in base
     assert base["resumed_at"] == []
     with stopped(monkeypatch, 3):
         op_verify.main(score_args(cut, *extra))

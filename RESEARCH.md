@@ -89,14 +89,14 @@ differ. The scorecard lists each restart in `resumed_at`.
   screens (early abort or custom starts), `--upstream`, and scores without `--out`. If a save
   fails, the log says so and the measurement proceeds from memory. Keep progress files private.
   Their checksum catches accidental damage. It cannot authenticate someone else's measurement.
-- **`--plain`** on `pair` or `score` turns this off.
+- **`--plain`** on `pair` or `score` turns this off for lattice runs.
 - **Electron-gas runs** (HEG2D, HEG3D) keep the same file, `<out>.progress.npz`, and the same command continues them.
   They are saved at most once an hour of wall time, and also at the end of burn-in and after the last block, so a
   stop in the closing checks does not repeat the sampling. The file holds the random key, the walker positions and
   their log|psi|, the step and burn-in count, the uniform-redraw counts, every completed block, the compression
   positions, the repeat check and its generator, and the accumulated compiled-kernel checks and band probe. Both
   samplers, the ordinary code, the compiled kernels and the worker pool continue exactly. A file saved on the other
-  route (compiled kernel or ordinary code) is left alone and the run starts again. `--upstream` pairs keep no progress.
+  route (compiled kernel or ordinary code) is left alone and the run starts again. An electron-gas run with `--plain` also saves and continues. `--upstream` pairs keep no progress.
 
 A host state (`python:`, `c:`, `julia:`) also receives integer configurations without a detour
 through floating point. The numbers are the same. On 400,000 rows of 512 occupations the

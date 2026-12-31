@@ -309,7 +309,7 @@ def main(argv=None):
                            help="diagnostic only: change chain count for --second on a spin lattice")
             p.add_argument("--plain", action="store_true",
                            help="ordinary code only: turn off everything that happens by itself (compiled gas kernels and "
-                                "workers, saved progress, automatic row batching, faster spin estimator, spin report, stop of a run that can't "
+                                "workers, saved lattice progress, automatic row batching, faster spin estimator, spin report, stop of a run that can't "
                                 "finish in time)")
             p.add_argument("--heg-workers", type=int,
                            help="concurrent HEG local-energy chunks on CPU (default: chosen from the cores and free memory)")
@@ -634,7 +634,7 @@ def main(argv=None):
         a.abort_report = a.out + ".diagnostics.json"
     own_state = a.early_abort or a.spin_starts or a.spin_warm_start
     keeps = inst["model"] in resume.MODELS or inst["model"] in heg_resume.MODELS
-    a.checkpoint = bool(a.out and not a.plain and keeps and not own_state)
+    a.checkpoint = bool(a.out and (not a.plain or inst["model"] in heg_resume.MODELS) and keeps and not own_state)
     if keeps and not a.checkpoint:
         print("[score] progress is not saved: " + ("--plain" if a.plain else "no --out" if not a.out else
               "spin screens cannot be continued"), flush=True)
