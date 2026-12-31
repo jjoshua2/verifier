@@ -300,7 +300,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     def through(rng):                    # a random direction, long enough to cross the molecule from any electron
         u = rng.standard_normal(3)
         return 2 * (reach + 3.0) * u / np.linalg.norm(u)
-    card = Me.scorecard(inst, ser, state_id=state_id or Me.state_hash(variables), sampler_desc=desc)
+    note = not_comparable(inst)                  # another Hamiltonian: no margin, no record and no reference on the card
+    card = Me.scorecard(dict(inst, rows=[]) if note else inst, ser, state_id=state_id or Me.state_hash(variables), sampler_desc=desc)
     low, rng, base = floor(mol), np.random.default_rng(seed), np.asarray(lp(gx))
     gates = [
         coulomb_gate(mol, gx),
@@ -331,7 +332,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     card["qualified"] = bool(card["status"] != "fail" and card["stop"] == "budget")
     card["__METRIC__"] = card["energy_per_site"]
     card["scorer"] = "qrec_verify.atoms research"
-    if note := not_comparable(inst):
+    if note:
         card["listed_energies"] = note
         log(f"[atoms] {note}")
     return card

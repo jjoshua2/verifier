@@ -176,3 +176,11 @@ def test_no_record_where_the_listed_energy_has_another_hamiltonian():
         r = OV.combine(inst, a, b)
         assert ("cannot be compared" in r.get("listed_energies", "")) == other == (r["gap"] is None)
         assert not (other and r["new_record"])
+
+
+@pytest.mark.parametrize("v", ["ecepp", "eceppnocpp"])
+def test_no_margin_where_the_listed_energy_has_another_hamiltonian(v):
+    inst = BY[f"Be_q0_s0_none_{v}"]
+    card = A.evaluate(inst, *A.exponential_model(A.molecule_of(inst), 1.0), seed=3, min_samples=2 ** 12, max_hours=0.5, **quiet)
+    against = {"record", "margin_per_site", "z_vs_record", "beats_qmbl_bar", "beats_project_bar"} & set(card)
+    assert card["energy_total"] is not None and ("listed_energies" in card) == (v == "ecepp") == (not against)
