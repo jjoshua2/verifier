@@ -126,13 +126,27 @@ def sites(basis: str, order, dims) -> list:
     return [made.setdefault((kind, d), Site(kind, basis, d)) for kind, d in zip(kinds(basis, order), dims)]
 
 
-def build_mpo(inst: dict, basis: str, order, dims):
-    """MPO of the instance's Hamiltonian; dims are the local dimensions with the padding."""
-    from .mps import assemble
+def build_mpo(inst: dict, basis: str, order, dims, max_gb: float = np.inf) -> list:
+    """Tensors of the Hamiltonian's MPO; dims are the local dimensions with the padding. Equal tensors are one object,
+    made once. Refuses before the distinct ones would take more than max_gb."""
+    from .mps import OperatorTooLarge, assemble
     p, L, at = BO.params(inst), int(inst["n_sites"]), sites(basis, order, dims)
     pos = np.empty(len(order), dtype=np.int64)
     pos[np.asarray(order)] = np.arange(len(order))
-    onsite = [np.zeros((d, d)) for d in dims]
+    single: dict = {}                                                  # one-site terms: the same at equal positions
+    for s, d in zip(at, dims):
+        if id(s) not in single:
+            h = single[id(s)] = np.zeros((d, d))
+            if basis == "boson":
+                h += 0.5 * p["U"] * s.boson["pairs"]
+                continue
+            if s.boson:
+                h += p["w"] * s.boson["m"]
+            if s.electron and p["U"]:
+                h += p["U"] * s.electron["nn"]
+            if s.electron and s.boson and p["g"]:
+                h += p["g"] * s.electron["n"] @ s.boson["x"]
+    onsite = [single[id(s)] for s in at]
     closing, left_op, string = {}, {}, {}
 
     def pair(p1, p2, name, left, right, coef, fermionic=False):
@@ -147,27 +161,20 @@ def build_mpo(inst: dict, basis: str, order, dims):
             continue
         for (name, left, _, f, fermionic), (_, _, right, _, _) in zip(at[a].hops, at[b].hops):
             pair(a, b, name, left, right, -sign * f, fermionic)
-    for i in range(L):
-        e = int(pos[i])
-        if basis == "boson":
-            onsite[e] += 0.5 * p["U"] * at[e].boson["pairs"]
-            continue
-        m = int(pos[L + i]) if is_split(basis) else e
-        onsite[m] += p["w"] * at[m].boson["m"]
-        if p["U"]:
-            onsite[e] += p["U"] * at[e].electron["nn"]
-        if not p["g"]:
-            continue
-        if e == m:
-            onsite[e] += p["g"] * at[e].electron["n"] @ at[e].boson["x"]
-        elif e < m:
+    for i in range(L if is_split(basis) and p["g"] else 0):
+        e, m = int(pos[i]), int(pos[L + i])
+        if e < m:
             pair(e, m, "n", at[e].electron["n"], at[m].boson["x"], p["g"])
         else:
             pair(m, e, "x", at[m].boson["x"], at[e].electron["n"], p["g"])
-    W, seen = [], {}
-    for w in assemble(onsite, closing, left_op, string, [s.I for s in at], [s.F for s in at]):
-        W.append(seen.setdefault((w.shape, w.tobytes()), w))          # a long chain repeats a few tensors
-    return W
+    held = [0.0]
+
+    def room(size):
+        held[0] += size / 1e9
+        if held[0] > max_gb:
+            raise OperatorTooLarge(f"the operator needs more than {max_gb:.3g} GB: lower the largest number of bosons per site, split the sites, "
+                                   "or put sites with a bond closer together in site_order")
+    return assemble(onsite, closing, left_op, string, [s.I for s in at], [s.F for s in at], room)
 
 
 def targets(inst: dict) -> dict:
@@ -180,10 +187,11 @@ def targets(inst: dict) -> dict:
 
 def charge_operators(basis: str, order, dims, names) -> list:
     """For every chain position the operators of the conserved numbers `names`; zero where the position holds none."""
-    out = []
-    for s in sites(basis, order, dims):
-        out.append([s.boson["m"] if name == "n_bosons" else s.electron.get(name, np.zeros_like(s.I)) for name in names])
-    return out
+    made: dict = {}
+    for s in (at := sites(basis, order, dims)):
+        if id(s) not in made:
+            made[id(s)] = [s.boson["m"] if name == "n_bosons" else s.electron.get(name, np.zeros_like(s.I)) for name in names]
+    return [made[id(s)] for s in at]
 
 
 def charge_groups(basis: str, order, dims) -> list:

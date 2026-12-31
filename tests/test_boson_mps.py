@@ -315,6 +315,31 @@ def test_every_instance(path):
     assert want > low
 
 
+def test_operator_memory(tmp_path):
+    """The widest layout at 504 sites, 516 local states each: one tensor takes 213 MB, all of them more than 100 GB. Only the
+    distinct ones are ever in memory, and an operator that does not fit is refused before it is made."""
+    import tracemalloc
+    inst = I.load("HubbardHolstein/chain_504_A_e504_U1_w5_g4")
+    L, order = inst["n_sites"], list(range(inst["n_sites"]))
+    ts = product([np.eye(4 * 128)[1 if i % 2 else 2] for i in order])
+    path = write_mps(str(tmp_path / "wide.h5"), ts, order, "electron-phonon", energy=0.0)
+    state = MPS.load(path, inst)
+    tracemalloc.start()
+    try:
+        W = MPS.mpo_for(inst, state).W
+        assert W[1].nbytes < 8 * 100 * 516 ** 2 == W[2].nbytes and W[2] is W[L // 2]
+        assert MPS.stored_gb(W) < 1.0 and tracemalloc.get_traced_memory()[1] < 1.6e9
+        del W
+        charges = MB.charge_operators("electron-phonon", order, state.local_dims, ("n_up", "n_dn"))
+        assert MPS.stored_gb(MPS.deviation_mpo(charges, [252, 252]).W) < 0.1
+        tracemalloc.reset_peak()
+        card = MPS.evaluate(inst, path, n_samples=0, limits={"max_gb": 0.2}, **QUIET)
+        assert status(card)["size"] == "fail" and not card["qualified"] and "operator" in card["gates"][-1]["detail"]
+        assert tracemalloc.get_traced_memory()[1] < 0.4e9
+    finally:
+        tracemalloc.stop()
+
+
 def test_instance_count():
     assert len(ALL) == 80
 

@@ -492,29 +492,51 @@ def build_impurity_mpo(inst: dict, order, par: dict | None = None, *, group_bath
                         f"max D {max(w.shape[1] for w in W)}")
 
 
-def mpo_for(inst: dict, mps: MPSFile) -> MPO:
-    """The instance's MPO in the order and the local basis of a file."""
+class OperatorTooLarge(ValueError):
+    """The tensors of an operator would not fit; raised before the one that crosses the limit is allocated."""
+
+
+def mpo_for(inst: dict, mps: MPSFile, max_gb: float = LIMITS["max_gb"]) -> MPO:
+    """The instance's MPO in the order and the local basis of a file. For phonons and bosons its distinct tensors may
+    take max_gb."""
     if inst["model"] not in I.BOSON_MODELS:
         return build_mpo(inst, mps.order)
-    W = MB.build_mpo(inst, mps.basis, mps.order, mps.local_dims)
+    W = MB.build_mpo(inst, mps.basis, mps.order, mps.local_dims, max_gb)
     return MPO(W, 0, 1, f"{inst['instance_id']}: {mps.basis}, max D {max(w.shape[1] for w in W)}")
 
 
-def assemble(onsite_at: list, closing: dict, left_op: dict, fermionic: dict, eye: list, string: list) -> list:
+def stored_gb(W: list) -> float:
+    """Memory of a list of tensors, each object counted once."""
+    return sum(w.nbytes for w in {id(w): w for w in W}.values()) / 1e9
+
+
+def assemble(onsite_at: list, closing: dict, left_op: dict, fermionic: dict, eye: list, string: list, room=None) -> list:
     """The finite-state machine of sum_k onsite_at[k] + sum over channels (p, name) of left_op at p times the closing operators
-    [(q, coef, op)] at q > p. In between, a fermionic channel carries string[k], any other eye[k]."""
+    [(q, coef, op)] at q > p. In between, a fermionic channel carries string[k], any other eye[k].
+
+    With `room` equal tensors are one object, recognised by their parts before they are made, and room(bytes) is called before each new
+    one. The operators must then be the same objects at equal positions."""
     # open channels on the bond right of position k
     n = len(onsite_at)
     last = {key: max(q for q, *_ in v) for key, v in closing.items()}
     keys = sorted(closing)
     cut = [[key for key in keys if key[0] <= k < last[key]] for k in range(n)]
-    W = []
+    W, made = [], {}
     for k in range(n):
         lch = cut[k - 1] if k > 0 else []
         rch = cut[k]
         li = {key: 2 + a for a, key in enumerate(lch)}
         ri = {key: 2 + a for a, key in enumerate(rch)}
-        w = np.zeros((2 + len(lch), 2 + len(rch)) + onsite_at[k].shape)
+        shape = (2 + len(lch), 2 + len(rch)) + onsite_at[k].shape
+        if room is not None:
+            parts = (k == 0, k == n - 1, shape, id(onsite_at[k]), id(eye[k]), id(string[k]),
+                     tuple((ri[key], id(left_op[key])) for key in rch if key[0] == k),
+                     tuple((ri.get(key), fermionic[key], tuple((c, id(op)) for q, c, op in closing[key] if q == k)) for key in lch))
+            if parts in made:
+                W.append(made[parts])
+                continue
+            room(8 * math.prod(shape))
+        w = np.zeros(shape)
         w[0, 0] = eye[k]
         w[1, 1] = eye[k]
         w[0, 1] = onsite_at[k]
@@ -527,11 +549,12 @@ def assemble(onsite_at: list, closing: dict, left_op: dict, fermionic: dict, eye
             for q, c, rop in closing[key]:
                 if q == k:
                     w[li[key], 1] += c * rop
+        # first and last tensors: boundary rows / columns kept (row 0 at the left; columns 0 and 1 at
+        # the right give <psi|psi> and <psi|H|psi> in one pass)
+        w = w[: 1 if k == 0 else None, : 2 if k == n - 1 else None]
         W.append(w)
-    # first and last tensors: boundary rows / columns kept (row 0 at the left; columns 0 and 1 at
-    # the right give <psi|psi> and <psi|H|psi> in one pass)
-    W[0] = W[0][:1]
-    W[-1] = W[-1][:, :2]
+        if room is not None:
+            made[parts] = w
     return W
 
 
@@ -578,9 +601,14 @@ def charge_mpo(basis: str, n: int, targets: dict) -> MPO:
 
 
 def deviation_mpo(parts: list, targets: list) -> MPO:
-    """MPO of sum_c (Q_c - targets[c])^2, Q_c the sum of parts[k][c] over the chain positions k."""
-    W, n, m = [], len(parts), len(targets)
+    """MPO of sum_c (Q_c - targets[c])^2, Q_c the sum of parts[k][c] over the chain positions k. Positions with the same
+    operators share one tensor."""
+    W, n, m, made = [], len(parts), len(targets), {}
     for mats in parts:
+        same = tuple(id(mat) for mat in mats)
+        if same in made:
+            W.append(made[same])
+            continue
         eye = np.eye(len(mats[0]))
         w = np.zeros((2 + m, 2 + m) + eye.shape)
         w[0, 0] = w[1, 1] = eye
@@ -590,7 +618,7 @@ def deviation_mpo(parts: list, targets: list) -> MPO:
             w[2 + a, 2 + a] = eye
             w[2 + a, 1] = 2.0 * b
             w[0, 1] += b @ b
-        W.append(w)
+        W.append(made.setdefault(same, w))
     W[0] = W[0][:1]
     W[-1] = W[-1][:, :2]
     return MPO(W, 0, 1, "charge variance")
@@ -956,7 +984,11 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
         card["variance_skipped"] = "no <H^2> for the two-electron Hamiltonian"
         return _finish(card, gates, E, div, t0, inst)
 
-    mpo = mpo_for(inst, mps)
+    try:
+        mpo = mpo_for(inst, mps, min(lim["max_gb"], 0.8 * free_gb()))
+    except OperatorTooLarge as exc:
+        gate("size", "fail", str(exc))
+        return _finish(card, gates, None, div, t0, inst)
     local = mps.local_dims
     bosons = inst["model"] in I.BOSON_MODELS
     if bosons:
@@ -974,6 +1006,9 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
         small = plan.cost()
         cost.update(tflop_dense=cost["tflop_energy"], gb_dense=cost["gb_energy"], charges=plan.names,
                     tflop_energy=small["tflop"], gb_energy=small["gb"])
+    if bosons:                                      # wide sites: the operator counts as well
+        cost["gb_operator"] = stored_gb(mpo.W)
+        cost["gb_energy"] += cost["gb_operator"]
     card["cost"] = cost
     card["mpo"] = mpo.description
     log(f"[mps] {inst['instance_id']}: {mpo.description}; chi_max {mps.chi_max}; <H> needs "
