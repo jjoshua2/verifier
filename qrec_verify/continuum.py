@@ -957,13 +957,14 @@ def _spin_order(cell, ser, seed, log, kernel):
 def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0,
              min_samples: int | None = None, method: str | None = None, state_id: str = "",
              log: Callable = print, second: bool = False, chunk: int = 64,
-             heg_residuals: bool = False, kernel=None, crowding: bool = True, spin_swaps: bool = False, **overrides) -> dict:
+             heg_residuals: bool = False, kernel=None, crowding: bool = True, spin_swaps: bool | None = None, **overrides) -> dict:
     """Score one electron-gas state: the scorecard of measure.scorecard plus the physics gates. second (v1.12): the
     second measurement, with one-electron moves and the other Laplacian (molecule.kinetic_methods). kernel: a
     heg_kernels.Kernel for the sampler's log|psi| and the recorded local energies, which makes the card accelerated,
     or "auto" for the one that covers the state. The ordinary code runs where none does or where it differs from the
     state, and card["speedups"] says why. heg_workers: a number or "auto". spin_swaps: exchanges of an up and a down
-    electron between the moves of the sampler."""
+    electron between the moves of the sampler. None: where the kernel is chosen by itself, so not with --plain."""
+    spin_swaps = kernel == "auto" if spin_swaps is None else spin_swaps
     from . import measure as Me
     from .molecule import kinetic_methods, _METHOD_NAMES
     cell = cell_from_instance(inst)
