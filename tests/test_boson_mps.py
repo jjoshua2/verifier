@@ -461,6 +461,42 @@ def test_reading_a_tensor_within_the_limit(tmp_path, fill):
         assert status(card)["size"] == "fail" and card["energy_total"] is None and peak < limit, (limit, peak)
 
 
+@pytest.mark.parametrize("fill", ["nothing", "charges", "all"])
+def test_neighbouring_wide_tensors_within_the_limit(tmp_path, fill):
+    """One wide tensor after another: the one before is gone when the next is read. Whatever the limit, the peak of reading stays below
+    it, or the state is refused."""
+    import tracemalloc
+    inst, chi, d = BO.small_instance("Holstein/chain_6_P_f3_w1_g1"), 160, 6
+    ts, rng = [], np.random.default_rng(4)
+    q = [np.zeros(1, int)] + [rng.permutation(np.arange(chi) % 4) for _ in range(5)] + [np.array([3])]
+    for a, b in zip(q, q[1:]):
+        t = rng.normal(size=(len(a), d, len(b)))
+        if fill != "all":
+            t *= a[:, None, None] + (np.arange(d) % 2)[None, :, None] == b[None, None]
+        if fill == "nothing":
+            t *= rng.random(t.shape) < 0.002
+        ts.append(t)
+    path = write_mps(str(tmp_path / "s.h5"), ts, range(6), "fermion-phonon")
+    state = MPS.load(path, inst)
+    mpo, groups = MPS.mpo_for(inst, state), MB.charge_groups("fermion-phonon", range(6), state.local_dims)
+
+    def read(**kw):
+        tracemalloc.start()
+        try:
+            return B.Plan(state.tensor, 6, mpo.W, groups, need_charge=True, **kw), tracemalloc.get_traced_memory()[1] / 1e9
+        except MemoryError:
+            return None, tracemalloc.get_traced_memory()[1] / 1e9
+        finally:
+            tracemalloc.stop()
+    top = read()[1]
+    made = []
+    for f in (0.2, 0.5, 0.8, 0.9, 1.0, 1.1, 1.3, 1.6, 2.0, 3.0):
+        plan, peak = read(room=f * top, dense=state.read_gb)
+        assert peak < f * top + 2e-4, (f, peak, top)                       # 0.2 MB for lists
+        made.append(plan is not None)
+    assert made == sorted(made) and not made[0] and made[-1]
+
+
 @pytest.mark.parametrize("spec,signs,energy", [("BoseHubbard/chain_4_A_b1_U0", 1, -2 ** 0.5), ("BoseHubbard/chain_4_P_b1_U0", 1, -2.0),
                                                ("BoseHubbard/chain_4_A_b1_U0", -1, 2 ** 0.5)])
 def test_one_boson_on_a_ring(tmp_path, spec, signs, energy):
@@ -550,3 +586,8 @@ def test_pair_probe_and_evidence(tmp_path):
     assert not R.full_budget(inst, dict(c, sampling=dict(c["sampling"], n_samples=100), n_samples=100))
     for name in ("sampling", "floor"):
         assert R.audit_card(inst, dict(c, gates=[g for g in c["gates"] if g["name"] != name]), "A")
+    n = inst["n_sites"]
+    for bad in (dict(boson_cutoffs=None), dict(boson_cutoffs=[128] * n, boson_cutoff_min=128, boson_cutoff_max=128),
+                dict(boson_cutoffs=c["boson_cutoffs"][:-1]), dict(boson_cutoff_min=-1), dict(boson_cutoff_max=999),
+                dict(boson_cutoffs=[float(v) for v in c["boson_cutoffs"]]), dict(boson_cutoffs=[True] * n, boson_cutoff_min=1, boson_cutoff_max=1)):
+        assert any("bosons on the sites" in e for e in R.audit_card(inst, dict(c, **bad), "A")), bad

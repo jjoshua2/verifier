@@ -241,7 +241,7 @@ class Plan:
         return self
 
     def _fits(self, held: float, moment: float) -> None:
-        if (held + moment) / 1e9 + self.entries_gb() > self.room:
+        if held + moment > 1e9 * self.room:
             raise MemoryError(f"reading the state takes more than {self.room:.3g} GB")
 
     def _read(self, tensor, R, charges, chan):
@@ -250,9 +250,10 @@ class Plan:
         self.local = [[tuple(int(q[k][s]) for _, q, _ in charges) for s in range(d)] for k, d in enumerate(self.dims)]
         D = self.Dl + [self.Dr[-1]]
         self.channels = [_group([c[k] for c in chan], D[k]) for k in range(self.n + 1)]
-        bond, held = [np.zeros(1, dtype=np.int64) for _ in charges], 0
+        bond, held = [np.zeros(1, dtype=np.int64) for _ in charges], 1e9 * self.entries_gb() if self.dense else 0
         self.sectors, self.blocks, self.complex = [_group(bond, 1)], [], False
         for k in range(self.n):
+            A = nz = block = None                                  # the tensor before must be gone when this one is read
             if self.dense:
                 self._fits(held, 1e9 * self.dense(k))
             A = tensor(k)
@@ -272,12 +273,14 @@ class Plan:
                 for s in range(self.dims[k]):
                     q2 = self.add(q, self.local[k][s])
                     if q2 in self.sectors[k + 1]:
-                        block = A[ix, s][:, self.sectors[k + 1][q2]]
+                        to = self.sectors[k + 1][q2]
+                        if self.dense:                     # the rows of the block, then the block
+                            self._fits(held, A.nbytes + (24.0 * len(nz[0]) if charges else 0.0)
+                                       + A.itemsize * len(ix) * (A.shape[2] + len(to)))
+                        block = A[ix, s][:, to]
                         if block.any():
                             cut[q, s] = block
                             held += block.nbytes
-                            if self.dense:
-                                self._fits(held, A.nbytes + (24.0 * len(nz[0]) if charges else 0.0))
             self.blocks.append(cut)
         return None
 

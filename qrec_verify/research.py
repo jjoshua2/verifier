@@ -281,6 +281,15 @@ def crowded_evidence(c):
     return (verdict in (HC.CLEAR, HC.BORDERLINE, HC.NOT_RUN) and "detail" in result and len(lines) == 1 and lines[0] == HC.gate(result))
 
 
+def valid_cutoffs(inst, c):
+    """The largest number of bosons that each site of a matrix product state can hold, as the card lists it."""
+    from .bosons import MAX_OCC
+    cut = c.get("boson_cutoffs")
+    return (isinstance(cut, list) and len(cut) == inst["n_sites"] and all(type(v) is int and 0 <= v <= MAX_OCC for v in cut)
+            and all(type(c.get(k)) is int for k in ("boson_cutoff_min", "boson_cutoff_max"))
+            and (c["boson_cutoff_min"], c["boson_cutoff_max"]) == (min(cut), max(cut)))
+
+
 def gate_evidence(inst, c):
     """A truncated card cannot establish a full run just by keeping its verdict."""
     mps = c.get("kind") == "mps"
@@ -296,6 +305,8 @@ def gate_evidence(inst, c):
     if mps:
         if inst["model"] in I.BOSON_MODELS and [g["status"] for g in gates if g["name"] == "floor"] != ["pass"]:
             return "missing lower bound of a phonon or boson model"
+        if inst["model"] in I.BOSON_MODELS and not valid_cutoffs(inst, c):
+            return "missing or inconsistent largest numbers of bosons on the sites"
         return None
     dot = inst["model"] == "QDot2D"
     atoms = I.in_space(inst)
