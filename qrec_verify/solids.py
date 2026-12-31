@@ -145,9 +145,15 @@ def solid_of(inst: dict) -> Solid:
 
 
 def closest(cell: Solid) -> float:
-    """The smallest distance between two protons, images included."""
-    images = CT._grid(2, 3) @ cell.A
-    d = np.linalg.norm(cell.protons[:, None, None] - cell.protons[None, :, None] + images, axis=-1)
+    """The smallest distance between two protons, images included, wherever in space the positions are given."""
+    Ainv = np.linalg.inv(cell.A)
+    # Every vector up to the shortest cell vector has at most this many cells along each axis (distance of the planes of the cell).
+    reach = np.linalg.norm(cell.A, axis=1).min() * np.linalg.norm(Ainv, axis=0)
+    if reach.max() > 5:
+        raise ValueError(f"a cell this skew (a short vector needs {reach.max():.0f} cells along an axis) is not supported, use a reduced one")
+    f = (cell.protons[:, None] - cell.protons[None]) @ Ainv
+    images = CT._grid(int(math.ceil(reach.max() + 0.5)), 3)
+    d = np.linalg.norm(((f - np.round(f))[:, :, None] + images) @ cell.A, axis=-1)
     same = np.eye(len(cell.protons), dtype=bool)[:, :, None] & np.all(images == 0, axis=1)      # a proton and itself
     return float(d[~same].min())
 
@@ -263,6 +269,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
          "detail": f"energy minus the lower bound {low:.10g} (charges spread over spheres, one electron per proton ball)"},
         heg_crowding.gate(crowded)]
     card.update(common, physics_gates=gates, stop=ser["stop"], step_bohr=ser["step"], minimum_burn=n_burn, crowded_starts=crowded,
+                thin=thin, local_energy_workers=ser["heg_workers"],
                 local_energy=f"verifier Ewald (kappa {ser['ewald'].kappa:.6g}) of electrons and protons + kinetic by {method} "
                              f"({MOL._METHOD_NAMES.get(method, method)})", scorer="qrec_verify.solids")
     if not all(g["pass"] for g in gates):
