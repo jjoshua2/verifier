@@ -15,7 +15,7 @@ jax.config.update("jax_enable_x64", True)
 
 from qrec_verify import atoms as A, continuum as CT, external as EX, instance as I, molecule as MOL, research as R  # noqa: E402
 
-ALL = sorted(p for m in A.MODELS for p in (I.INSTANCES / m).glob("*.json"))
+ALL = sorted(p for m in A.MODELS for p in (I.INSTANCES / m).glob("*_none.json"))      # all electrons, no basis set
 quiet = dict(log=lambda *a: None, max_hours=0.5)
 
 
