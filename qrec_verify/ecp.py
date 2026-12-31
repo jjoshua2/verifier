@@ -1,11 +1,12 @@
-"""Pseudopotentials for atoms.py: QMBL's Atom and Molecule rows with ccECP, BFD or Stuttgart potentials.
+"""Pseudopotentials for atoms.py: QMBL's Atom and Molecule rows with ccECP, BFD, Stuttgart or eCEPP potentials.
 
 A core of electrons is replaced by a potential that acts differently on each angular momentum (RULES.md 13.2: Z_A is the valence
 charge and each nucleus adds its potential):
 
     V = sum_i sum_A [ U_loc(r_iA) + sum_l U_l(r_iA) sum_m |l m><l m| ],      U(r) = sum_k c_k r^p_k exp(-a_k r^2)
 
-with the tables that pyscf ships (ecp_tables/tables.json, copied by ecp_tables/make.py; no pyscf is needed to score). The
+with the tables that pyscf ships and the authors' tables of eCEPP (ecp_tables/tables.json, copied by ecp_tables/make.py; no pyscf is
+needed to score). The
 projector is an integral over the directions of one electron at fixed distance:
 
     (U_l |l><l| psi)(x) / psi(x) = (2 l + 1) U_l(r) / (4 pi) * integral P_l(cos angle) psi(x') / psi(x) dOmega'.
@@ -14,6 +15,11 @@ The verifier replaces it by a sum over the points of a rule turned at random: th
 so the local energy has no error on average whatever psi is (no locality approximation; it is not used here). The turns come
 from a hash of the configuration and the seed, so a repeated evaluation returns the same number. The first measurement uses the 12
 corners of an icosahedron, the second the 26 points of an octahedral rule. Terms below 1e-10 hartree are left out.
+
+eCEPP rows with core polarization add the energy of each core in the field of all other charges (Mueller, Flesch and Meyer 1984),
+which couples the electrons in pairs. d_i is the vector from the core to electron i, D_B the one to another nucleus:
+
+    V = -1/2 sum_A alpha_A |F_A|^2,    F_A = sum_i d_i / |d_i|^3 (1 - exp(-|d_i|^2 / w_A^2))^2 - sum_{B != A} Z_B D_B / |D_B|^3.
 """
 
 from __future__ import annotations
@@ -35,6 +41,8 @@ SETS = (("bfd", "BFD ECP (Burkatzki, Filippi and Dolg), from PySCF"), ("ccecp", 
         ("ccecp", "ccECP (Annaberdiyev et al.)"),
         ("stuttgart", "Stuttgart ECP (semi-empirical for Li, Be, Na, Mg; ab initio otherwise), core-polarization term omitted, "
                       "from PySCF"))
+ECEPP = re.compile(r"eCEPP \(Trail and Needs\) (?:(?P<polar>with its core-polarization term, parameters from the SI of J\. Chem\. Phys\. 146, "
+                   r"204107)|without its core-polarization term \(the paper's eCEPP\*\))(?:; on (?P<on>[A-Z][a-z]?) only, H all-electron)?")
 SMALL = 1e-10
 
 
@@ -55,15 +63,16 @@ def tables() -> dict:
 def assignment(p: dict, elements: list) -> dict:
     """{element: table} of an instance's `variant`. Every wording QMBL uses is matched as a whole; any other is refused."""
     v, note = p["variant"], p.get("variant_note")
-    if v.startswith("eCEPP"):
-        raise ValueError("eCEPP: the parameters are in the supplement of J. Chem. Phys. 146, 204107 and not in this verifier")
-    present, name, on = set(elements), None, None
+    present, name, on, polar = set(elements), None, None, True
     if v == "ccecp" and note == "ccECP on the second-row atoms (Na-Ar) only; first-row atoms and H all-electron":
         name, on = "ccecp", present & set("Na Mg Al Si P S Cl Ar".split())
     elif note is None and (m := re.fullmatch(r"ccecp \(([A-Z][a-z]?(?:, [A-Z][a-z]?)*); H all-electron\)", v)):
         name, on = "ccecp", set(m[1].split(", ")) & present
         if present - on - {"H"}:
             on = None
+    elif note is None and (m := ECEPP.fullmatch(v)):
+        name, polar = "ecepp", m["polar"] is not None
+        on = present if m["on"] is None and len(present) == 1 else {m["on"]} if present == {m["on"], "H"} else None
     elif note is None:
         for key, words in SETS:
             rest = v[len(words):] if v.startswith(words) else None
@@ -81,7 +90,7 @@ def assignment(p: dict, elements: list) -> dict:
     missing = on - set(tables()[name])
     if missing:
         raise ValueError(f"no {name} table for {sorted(missing)}")
-    return {e: tables()[name][e] for e in on}
+    return {e: {k: t for k, t in tables()[name][e].items() if polar or k != "polarization"} for e in on}
 
 
 # ------------------------------------------------------------------ rules on the sphere
@@ -130,16 +139,27 @@ def channels(mol: PseudoMolecule) -> list:
 
 
 def local_fn(mol: PseudoMolecule) -> Callable:
-    """Batched x -> sum of the local parts."""
+    """Batched x -> sum of the local parts and of the core polarization."""
     import jax.numpy as jnp
 
     def f(x):
         r, e = x.reshape(-1, mol.n, 3), 0.0
         for a, t in mol.potentials:
-            d = jnp.linalg.norm(r - jnp.asarray(mol.atoms[a]), axis=-1)
+            v = r - jnp.asarray(mol.atoms[a])
+            d = jnp.linalg.norm(v, axis=-1)
             e = e + jnp.sum(_radial(t["channels"]["local"], d, jnp), axis=1)
+            if "polarization" in t:
+                alpha, w = t["polarization"]
+                F = jnp.sum(v * (jnp.expm1(-(d / w) ** 2) ** 2 / d ** 3)[..., None], axis=1) - jnp.asarray(ion_field(mol, a))
+                e = e - alpha / 2 * jnp.sum(F * F, axis=1)
         return e
     return f
+
+
+def ion_field(mol: PseudoMolecule, a: int) -> np.ndarray:
+    """sum over the other nuclei B of Z_B D_B / |D_B|^3 at nucleus a."""
+    d = np.delete(mol.atoms, a, axis=0) - mol.atoms[a]
+    return np.sum(np.delete(mol.charges, a)[:, None] * d / np.linalg.norm(d, axis=1, keepdims=True) ** 3, axis=0)
 
 
 def nonlocal_fn(mol: PseudoMolecule, lp: Callable) -> Callable:
@@ -207,6 +227,12 @@ def gate(mol: PseudoMolecule, lp: Callable, x: np.ndarray, rtol: float = 1e-8) -
     for b, y in enumerate(x):
         r, base = y.reshape(mol.n, 3), complex(np.asarray(lp(jnp.asarray(y[None])))[0])
         moved, weight, e = [], [], 0.0
+        for a, t in mol.potentials:
+            if "polarization" in t:                                            # pair by pair
+                alpha, wide = t["polarization"]
+                pulls = [(d := r[i] - mol.atoms[a]) * (1 - math.exp(-(d @ d) / wide ** 2)) ** 2 / (d @ d) ** 1.5 for i in range(mol.n)]
+                pulls += [-z * (d := where - mol.atoms[a]) / (d @ d) ** 1.5 for k, (where, z) in enumerate(zip(mol.atoms, mol.charges)) if k != a]
+                e -= alpha / 2 * sum(float(one @ two) for one in pulls for two in pulls)
         for i in range(mol.n):
             for k, (a, t) in enumerate(mol.potentials):
                 d = r[i] - mol.atoms[a]
@@ -232,18 +258,21 @@ def gate(mol: PseudoMolecule, lp: Callable, x: np.ndarray, rtol: float = 1e-8) -
 
 # ------------------------------------------------------------------ floor
 
-def atom_levels(charge: float, table: dict | None, n: int, share: float) -> float:
+def atom_levels(charge: float, table: dict | None, n: int, share: float, fields: int = 1) -> float:
     """The sum of the n lowest levels of -1/2 lap + v / share for one atom's v, from three-point differences on 20,000 radii,
-    lowered by 0.2 percent (their error is below 1e-5 for the hydrogen levels)."""
+    lowered by 0.2 percent (their error is below 1e-5 for the hydrogen levels). A core polarization counts `fields` times."""
     if n == 0:
         return 0.0
     from scipy.linalg import eigh_tridiagonal
     z = charge / share
     r = np.arange(1, 20001) * (120.0 / z / 20000)
     ch = table["channels"] if table else {"local": []}
-    levels = []
+    levels, polar = [], 0.0
+    if table and "polarization" in table:
+        alpha, w = table["polarization"]
+        polar = -alpha / 2 * fields * (1 - np.exp(-(r / w) ** 2)) ** 4 / r ** 4
     for l in range(5):
-        v = (-charge / r + _radial(ch["local"], r, np) + _radial(ch.get(str(l), []), r, np)) / share + l * (l + 1) / (2 * r * r)
+        v = (-charge / r + polar + _radial(ch["local"], r, np) + _radial(ch.get(str(l), []), r, np)) / share + l * (l + 1) / (2 * r * r)
         h = r[0]
         e = eigh_tridiagonal(1 / h ** 2 + v, np.full(len(r) - 1, -0.5 / h ** 2), eigvals_only=True, select="i", select_range=(0, 5))
         levels += [min(x, 0.0) for x in e for _ in range(2 * l + 1)]
@@ -253,7 +282,10 @@ def atom_levels(charge: float, table: dict | None, n: int, share: float) -> floa
 
 def floor(mol: PseudoMolecule) -> float:
     """atoms.floor with pseudopotentials: independent electrons, whose Hamiltonian is the average, with weights Z_A / Z, of atoms
-    with the whole potential v_A Z / Z_A. The sum of the lowest levels is concave, so the average of the atoms' sums is a bound."""
-    total, tab = float(mol.charges.sum()), dict(mol.potentials)
-    e = sum(z / total * atom_levels(z, tab.get(a), k, z / total) for a, z in enumerate(mol.charges) for k in (mol.n_up, mol.n_dn))
+    with the whole potential v_A Z / Z_A. The sum of the lowest levels is concave, so the average of the atoms' sums is a bound.
+    The core polarization couples the electrons. A sum of m fields has |F_1 + ... + F_m|^2 <= m (|F_1|^2 + ... + |F_m|^2), so m times
+    the terms of single electrons and of the ions, with m = electrons + 1 (electrons in an atom), is below it."""
+    total, tab, m = float(mol.charges.sum()), dict(mol.potentials), mol.n + (len(mol.charges) > 1)
+    e = sum(z / total * atom_levels(z, tab.get(a), k, z / total, m) for a, z in enumerate(mol.charges) for k in (mol.n_up, mol.n_dn))
+    e -= sum(t["polarization"][0] / 2 * m * float(np.sum(ion_field(mol, a) ** 2)) for a, t in tab.items() if "polarization" in t)
     return e + MOL.nuclear_repulsion(mol)

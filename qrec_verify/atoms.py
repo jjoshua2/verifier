@@ -402,7 +402,36 @@ def uhf_model(inst: dict, basis: str = "6-31g"):
                     s, la = jnp.linalg.slogdet(p @ C)
                     out = out + la + jnp.log(s.astype(jnp.complex128))
             return out
-    return UHFDeterminant(), {}, float(mf.e_tot), {"basis": basis, "converged": bool(mf.converged)}
+    return UHFDeterminant(), {}, float(mf.e_tot) + _polarization(mol, pm, cu, cd), {"basis": basis, "converged": bool(mf.converged)}
+
+
+def _polarization(mol, pm, cu, cd) -> float:
+    """The mean core polarization (ecp.py) of a determinant, which pyscf has no integrals for: one-electron integrals on pyscf's grid, and
+    <|F|^2> = tr(a^2) + (tr a - ion)^2 - tr(a a) of each spin, with a the field of one electron."""
+    from . import ecp
+    out = 0.0
+    for k, t in getattr(mol, "potentials", ()):
+        if "polarization" not in t:
+            continue
+        from pyscf import dft
+        grid = dft.gen_grid.Grids(pm)
+        grid.level = 7
+        grid.build()
+        phi = pm.eval_gto("GTOval", grid.coords)
+        alpha, w = t["polarization"]
+        d = grid.coords - mol.atoms[k]
+        s = np.maximum(np.linalg.norm(d, axis=1), 1e-9)
+        g = np.expm1(-(s / w) ** 2) ** 2 / s ** 3
+        total, square = -ecp.ion_field(mol, k), 0.0
+        for C in (np.asarray(cu), np.asarray(cd)):
+            if not C.shape[1]:
+                continue
+            u = phi @ C
+            a = np.einsum("g,gx,gi,gj->xij", grid.weights * g, d, u, u, optimize=True)
+            total = total + np.einsum("xii->x", a)
+            square += float(np.sum(grid.weights * (g * s) ** 2 * np.sum(u * u, axis=1)) - np.sum(a * a))
+        out -= alpha / 2 * (square + float(total @ total))
+    return out
 
 
 def uhf_check(inst: dict, *, seed: int = 7, max_hours: float = 1.0, min_samples: int = 2 ** 16, basis: str = "6-31g",

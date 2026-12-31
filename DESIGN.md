@@ -382,6 +382,8 @@ no other region exists.
 - **Turns from a hash.** They depend on the bits of the configuration and on the seed, so energies can be repeated and a state cannot
   know them in advance.
 - **Cost.** Pairs of an electron and a core are sorted by the size of their term, and blocks below 1e-10 hartree are skipped.
+- **Core polarization.** Part of the local potential, since eCEPP's cutoff is the same for all angular momenta. It couples electrons, so the
+  floor bounds the square of the summed fields by the number of fields times the sum of their squares.
 - **Which nuclei.** The row's `variant` text is matched as a whole and the cores must add up to `core_electrons`. Any other
   wording is refused.
 
