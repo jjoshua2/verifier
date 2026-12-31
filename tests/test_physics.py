@@ -532,7 +532,8 @@ def nk_triangular_stripe():
     for iid in iids:
         inst = I.load(iid)
         r = SC.neel_check(inst)
-        assert r["pass"] and r["state"].startswith("stripe"), (iid, r)
+        kind = "configuration pair" if "-XC" in iid else "stripe"       # the XC cylinder has its own (score.strip_check)
+        assert r["pass"] and r["state"].startswith(kind), (iid, r)
     print(f"  stripe known state passes on {len(iids)} triangular instances, e.g. 144_P "
           f"{SC.neel_check(I.load('Heisenberg/triangular_144_P'))['energy_per_site']} per site")
 
@@ -1147,9 +1148,29 @@ def nk_grid_order():
             assert i == int(round(x)) * ly + int(round(y)), (lx, ly, i, x, y)
 
 
+def sparse_rows(H, cells=2 ** 26):
+    """H.to_sparse() of NetKet in blocks of rows. All at once ten hydrogen atoms (63,504 states) take more than 12 GB."""
+    import scipy.sparse as sp
+    hi, blocks, a, step = H.hilbert, [], 0, 64
+    xs = np.asarray(hi.all_states())
+    while a < len(xs):
+        y, mels = (np.asarray(v) for v in H.get_conn_padded(xs[a:a + step]))
+        i, k = np.nonzero(mels)
+        y = np.where((mels == 0)[..., None], xs[0], y)      # the same shape each time, or NetKet compiles and keeps a program per block
+        at = np.asarray(hi.states_to_numbers(y.reshape(-1, y.shape[-1]))).reshape(mels.shape)
+        blocks.append(sp.csr_matrix((mels[i, k], (i, at[i, k])), shape=(len(mels), len(xs))))
+        a, step = a + len(mels), max(1, min(65536, cells // (y.shape[1] * y.shape[2])))
+    return blocks
+
+
 def ground_energy(H):
-    import netket as nk
-    return float(nk.exact.lanczos_ed(H, k=1, compute_eigenvectors=False)[0])
+    from scipy.sparse.linalg import LinearOperator, eigsh
+    blocks = sparse_rows(H)
+    n = blocks[0].shape[1]
+    if n <= 100:
+        return float(np.linalg.eigvalsh(np.concatenate([b.toarray() for b in blocks]))[0])
+    M = LinearOperator((n, n), matvec=lambda v: np.concatenate([b @ v for b in blocks]), dtype=blocks[0].dtype)
+    return float(eigsh(M, k=1, which="SA", return_eigenvectors=False)[0])
 
 
 def nk_j1j2_ed():
