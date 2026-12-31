@@ -238,7 +238,15 @@ def logpsi_fn(model, variables) -> Callable:
     """Batched log psi: x (batch, n * dim) -> (batch,) complex."""
     def f(x):
         return as_logpsi(model.apply(variables, x))
+    second = getattr(getattr(model, "fn", None), "second", None)        # isolate.SecondDerivatives of an exported state
+    if second is not None:
+        f.laplacian = lambda x: second.laplacian(_plain_dict(variables), x)
     return f
+
+
+def _plain_dict(variables):
+    import flax
+    return flax.core.unfreeze(variables)
 
 
 def kinetic_fn(logpsi_single: Callable, ncoord: int, method: str = "fwdlap") -> Callable:

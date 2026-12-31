@@ -255,6 +255,12 @@ def kinetic_parts_batched(lp: Callable, ncoord: int, method: str = "fwdlap",
         g = gr + 1j * gi
         return -0.5 * (lr + 1j * li + jnp.sum(g * g, -1)), 0.5 * jnp.sum(gr ** 2 + gi ** 2, -1)
 
+    if method == "revrev" and getattr(lp, "laplacian", None) is not None:
+        # The same trace from the state's second export, many directions at a time (isolate.SecondDerivatives)
+        def parts(x):
+            h, g = lp.laplacian(x)
+            return finish(jnp.real(g), jnp.imag(g), jnp.real(h), jnp.imag(h))
+        return parts
     if method == "revrev":
         def parts(x):
             (gr, gi), pull = jax.vjp(grads, x)
