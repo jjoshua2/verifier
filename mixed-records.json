@@ -1,0 +1,394 @@
+{
+  "328": {
+    "instance": "HEG3D/sc_14_P_7_7_3",
+    "source": {
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/77d1a756c5924d9fbc32a989f7d803b46a0d77d5/qmbl-heg3d-pair-amplitude/weights/sc_14_P_7_7_3/params.npz",
+        "e87bb08de6c5debf745d1b91eee30f742fc4fbeeba2963cf7aaa9c202c99760b"
+      ],
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/77d1a756c5924d9fbc32a989f7d803b46a0d77d5/qmbl-heg3d-pair-amplitude/state.py",
+        "289b960ed9b5d77040667a6ce1752bfbc87e3fd680aa365f98ca26085a6285ce"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/HEG3D/sc_14_P_7_7_3.json",
+        "86decd2e783ca793305261257740057f51719caf7bf4284057341eef910cbdfe"
+      ]
+    },
+    "reference": {
+      "instance_id": "HEG3D/sc_14_P_7_7_3",
+      "pr": "328",
+      "energy": "-0.07429423",
+      "sigma": "3e-06",
+      "beat": "-0.07338895999999999",
+      "beat_sigma": "1.3898399999999999e-05",
+      "record": "yes",
+      "measured": "2026-12-30",
+      "entry": "submissions/HEG3D/sc_14_P_7_7_3/2026-12-24_jjoshua2_pair-amplitude"
+    }
+  },
+  "329": {
+    "instance": "HEG3D/sc_14_P_7_7_4",
+    "source": {
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/77d1a756c5924d9fbc32a989f7d803b46a0d77d5/qmbl-heg3d-pair-amplitude/weights/sc_14_P_7_7_4/params.npz",
+        "43c182c602c69ae78705dc688ef87ad0e5e96c34fdfc1582778c90b0865ffd9f"
+      ],
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/77d1a756c5924d9fbc32a989f7d803b46a0d77d5/qmbl-heg3d-pair-amplitude/state.py",
+        "289b960ed9b5d77040667a6ce1752bfbc87e3fd680aa365f98ca26085a6285ce"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/HEG3D/sc_14_P_7_7_4.json",
+        "f238814f40fab1d78d24c18a0587dd017c405c79a6bcffeaf72dd0e08848a469"
+      ]
+    },
+    "reference": {
+      "instance_id": "HEG3D/sc_14_P_7_7_4",
+      "pr": "329",
+      "energy": "-0.08283437",
+      "sigma": "2.37e-06",
+      "beat": "-0.08206512",
+      "beat_sigma": "1.02359e-05",
+      "record": "yes",
+      "measured": "2026-12-30",
+      "entry": "submissions/HEG3D/sc_14_P_7_7_4/2026-12-24_jjoshua2_pair-amplitude"
+    }
+  },
+  "330": {
+    "instance": "HEG3D/sc_14_P_7_7_6",
+    "source": {
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/77d1a756c5924d9fbc32a989f7d803b46a0d77d5/qmbl-heg3d-pair-amplitude/weights/sc_14_P_7_7_6/params.npz",
+        "6d86aeee4f0ae5517fb968e983a34ab92020481cc8ef3521fe5e8e670e9204ff"
+      ],
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/77d1a756c5924d9fbc32a989f7d803b46a0d77d5/qmbl-heg3d-pair-amplitude/state.py",
+        "289b960ed9b5d77040667a6ce1752bfbc87e3fd680aa365f98ca26085a6285ce"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/HEG3D/sc_14_P_7_7_6.json",
+        "6de39680676b8ebacaa55fc2e2ee04d7830adb42989e10d458b1419bdaf07f86"
+      ]
+    },
+    "reference": {
+      "instance_id": "HEG3D/sc_14_P_7_7_6",
+      "pr": "330",
+      "energy": "-0.07459483",
+      "sigma": "1.69e-06",
+      "beat": "-0.07406686",
+      "beat_sigma": "7.0715e-06",
+      "record": "yes",
+      "measured": "2026-12-30",
+      "entry": "submissions/HEG3D/sc_14_P_7_7_6/2026-12-24_jjoshua2_pair-amplitude"
+    }
+  },
+  "331": {
+    "instance": "HEG3D/sc_14_P_7_7_7",
+    "source": {
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/77d1a756c5924d9fbc32a989f7d803b46a0d77d5/qmbl-heg3d-pair-amplitude/weights/sc_14_P_7_7_7/params.npz",
+        "db36a6a449d9669ccf16f8b623baefefe02c3f315abde6ca5848e35435f02b0d"
+      ],
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/77d1a756c5924d9fbc32a989f7d803b46a0d77d5/qmbl-heg3d-pair-amplitude/state.py",
+        "289b960ed9b5d77040667a6ce1752bfbc87e3fd680aa365f98ca26085a6285ce"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/HEG3D/sc_14_P_7_7_7.json",
+        "9f120728f6b276af747b50ae51af884028930fcd40f67c002a600761ee18c96e"
+      ]
+    },
+    "reference": {
+      "instance_id": "HEG3D/sc_14_P_7_7_7",
+      "pr": "331",
+      "energy": "-0.06904157",
+      "sigma": "1.6e-06",
+      "beat": "-0.06857832999999999",
+      "beat_sigma": "5.8211e-06",
+      "record": "yes",
+      "measured": "2026-12-30",
+      "entry": "submissions/HEG3D/sc_14_P_7_7_7/2026-12-24_jjoshua2_pair-amplitude"
+    }
+  },
+  "332": {
+    "instance": "HEG3D/sc_14_P_7_7_8",
+    "source": {
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/77d1a756c5924d9fbc32a989f7d803b46a0d77d5/qmbl-heg3d-pair-amplitude/weights/sc_14_P_7_7_8/params.npz",
+        "4d7ef8e76823148a83bc896216ad9a618d9cc058791167d49a405b5c7d485fa3"
+      ],
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/77d1a756c5924d9fbc32a989f7d803b46a0d77d5/qmbl-heg3d-pair-amplitude/state.py",
+        "289b960ed9b5d77040667a6ce1752bfbc87e3fd680aa365f98ca26085a6285ce"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/HEG3D/sc_14_P_7_7_8.json",
+        "9df73694eb171f4bf40df43c8c1a0f1ec739f4ff61eee1a5ca2f782681b2f9b3"
+      ]
+    },
+    "reference": {
+      "instance_id": "HEG3D/sc_14_P_7_7_8",
+      "pr": "332",
+      "energy": "-0.06390167",
+      "sigma": "1.31e-06",
+      "beat": "-0.06348305",
+      "beat_sigma": "4.6068e-06",
+      "record": "yes",
+      "measured": "2026-12-30",
+      "entry": "submissions/HEG3D/sc_14_P_7_7_8/2026-12-24_jjoshua2_pair-amplitude"
+    }
+  },
+  "333": {
+    "instance": "HEG3D/sc_14_P_7_7_9",
+    "source": {
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/77d1a756c5924d9fbc32a989f7d803b46a0d77d5/qmbl-heg3d-pair-amplitude/weights/sc_14_P_7_7_9/params.npz",
+        "976be02e2c4a1d470411e7d6314e56781fea41d1774743744e5d46dca9d58b36"
+      ],
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/77d1a756c5924d9fbc32a989f7d803b46a0d77d5/qmbl-heg3d-pair-amplitude/state.py",
+        "289b960ed9b5d77040667a6ce1752bfbc87e3fd680aa365f98ca26085a6285ce"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/HEG3D/sc_14_P_7_7_9.json",
+        "569dc6810cca19dc35a3c47f1163b8036bfd29d32543d49dfb506662fda9336d"
+      ]
+    },
+    "reference": {
+      "instance_id": "HEG3D/sc_14_P_7_7_9",
+      "pr": "333",
+      "energy": "-0.0593108",
+      "sigma": "1.22e-06",
+      "beat": "-0.058937010000000005",
+      "beat_sigma": "3.4683e-06",
+      "record": "yes",
+      "measured": "2026-12-29",
+      "entry": "submissions/HEG3D/sc_14_P_7_7_9/2026-12-24_jjoshua2_pair-amplitude"
+    }
+  },
+  "44": {
+    "instance": "HEG3D/sc_14_P_7_7_80",
+    "source": {
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/4a7a5b30a4657984b1bdd8bc71f8cfcbc3a58ed2/qmbl-heg3d-q01-moved-nodes/states/sc_14_P_7_7_80/params.npz",
+        "d9e99d625977bff4ffe25e9c1fe6de2deaf901c52308f5e4c6bd42834bb32559"
+      ],
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/4a7a5b30a4657984b1bdd8bc71f8cfcbc3a58ed2/qmbl-heg3d-q01-moved-nodes/state.py",
+        "2c1fcb182196e1e482e865620157895e7946731906a55af6ded4f195f2540ca1"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/HEG3D/sc_14_P_7_7_80.json",
+        "68167f82e6e4268dd6a601197e136c93a251b9298c67b1d42a4edf5dbbeaae80"
+      ]
+    },
+    "reference": {
+      "instance_id": "HEG3D/sc_14_P_7_7_80",
+      "pr": "44",
+      "energy": "-0.00950232654897309",
+      "sigma": "3.5296529379265416e-07",
+      "beat": "-0.00925831",
+      "beat_sigma": "4.4530000000000005e-07",
+      "record": "yes",
+      "measured": "2026-12-29",
+      "entry": "submissions/HEG3D/sc_14_P_7_7_80/2026-12-23_jjoshua2_sjb-moved-nodes"
+    }
+  },
+  "454": {
+    "instance": "HEG3D/sc_14_P_7_7_5",
+    "source": {
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/0cff7aa89bc1d96054e40f28723972addc67c27a/qmbl-heg3d-pair-amplitude/weights/sc_14_P_7_7_5/params.npz",
+        "daa7f795bc08c6a6aaac9eeb6c4dc1147c69ad29715e923edda20d6ba9c80021"
+      ],
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/0cff7aa89bc1d96054e40f28723972addc67c27a/qmbl-heg3d-pair-amplitude/state.py",
+        "cd3c9eae68a16f3cd1b8b7dbd34c45b5d06d67dcebde3c53ec14eb4869e2a16d"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/HEG3D/sc_14_P_7_7_5.json",
+        "0c7ae75ada5cc31605a1d055f8c7d16d41a07b1d2be130393f7028a6e4a65042"
+      ]
+    },
+    "reference": {
+      "instance_id": "HEG3D/sc_14_P_7_7_5",
+      "pr": "454",
+      "energy": "-0.0799566",
+      "sigma": "5.76e-06",
+      "beat": "-0.079863",
+      "beat_sigma": "2.1428571428571428e-07",
+      "record": "yes",
+      "measured": "2026-12-30",
+      "entry": "submissions/HEG3D/sc_14_P_7_7_5/2026-12-25_jjoshua2_pair-amplitude"
+    }
+  },
+  "456": {
+    "instance": "HEG3D/sc_14_P_7_7_10",
+    "source": {
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/a41ad913a3a91edec1c8f733ee56cc4eb95913ff/qmbl-heg3d-pair-amplitude/weights/sc_14_P_7_7_10/params.npz",
+        "ef78af5b4193bdfbcb35ca1f3fd9221ead8e532bea4dca7a4a0f8ad7290bc9d6"
+      ],
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/a41ad913a3a91edec1c8f733ee56cc4eb95913ff/qmbl-heg3d-pair-amplitude/state.py",
+        "cd3c9eae68a16f3cd1b8b7dbd34c45b5d06d67dcebde3c53ec14eb4869e2a16d"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/HEG3D/sc_14_P_7_7_10.json",
+        "3a0a620eab733b1406eea339b4609f6c85ed0e0de1738110c79e642c83e1c435"
+      ]
+    },
+    "reference": {
+      "instance_id": "HEG3D/sc_14_P_7_7_10",
+      "pr": "456",
+      "energy": "-0.05527745",
+      "sigma": "2.4e-06",
+      "beat": "-0.0552126",
+      "beat_sigma": "6e-07",
+      "record": "yes",
+      "measured": "2026-12-30",
+      "entry": "submissions/HEG3D/sc_14_P_7_7_10/2026-12-25_jjoshua2_pair-amplitude"
+    }
+  },
+  "49": {
+    "instance": "HEG3D/sc_14_P_7_7_70",
+    "source": {
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/4a7a5b30a4657984b1bdd8bc71f8cfcbc3a58ed2/qmbl-heg3d-q01-moved-nodes/states/sc_14_P_7_7_70/params_moved_plus_bispectrum.npz",
+        "fd511c9833398d8e1a666bb508d249c93dc6e3f8d41d8d5ccfffea1146ee29b1"
+      ],
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/4a7a5b30a4657984b1bdd8bc71f8cfcbc3a58ed2/qmbl-heg3d-q01-moved-nodes/state.py",
+        "2c1fcb182196e1e482e865620157895e7946731906a55af6ded4f195f2540ca1"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/HEG3D/sc_14_P_7_7_70.json",
+        "f95ef6d88c8078102488e39a82fefae4da91de1f746ec3473083e584463ffa39"
+      ]
+    },
+    "reference": {
+      "instance_id": "HEG3D/sc_14_P_7_7_70",
+      "pr": "49",
+      "energy": "-0.010748650477615586",
+      "sigma": "4.137758089224715e-07",
+      "beat": "-0.01053783",
+      "beat_sigma": "5.443e-07",
+      "record": "yes",
+      "measured": "2026-12-30",
+      "entry": "submissions/HEG3D/sc_14_P_7_7_70/2026-12-23_jjoshua2_sjb-moved-nodes-bispectrum"
+    }
+  },
+  "495": {
+    "instance": "HEG3D/fcc_226_P_113_113_30",
+    "source": {
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/f7da9d09c184f9a1f44e7c1eeadcf78ae01a6bea/research/heg3d-fcc/claude-q15-checks/entries/fcc_226_P_113_113_30/params.npz",
+        "5964491511c206bec6b5f15bba0ba6b3231b9ae43b9b49b07c3f47ed781c6c8f"
+      ],
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/f7da9d09c184f9a1f44e7c1eeadcf78ae01a6bea/research/heg3d-fcc/claude-q15-checks/entries/fcc_226_P_113_113_30/state.py",
+        "f57904a45547d6970ca49a37ef92b1808339f8e48b7555dfa1fad9712f490e6d"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/HEG3D/fcc_226_P_113_113_30.json",
+        "71876afef5f0faf2c4f625cbdbe236676d3353afb71c358454ffd00e12a80022"
+      ]
+    },
+    "reference": {
+      "instance_id": "HEG3D/fcc_226_P_113_113_30",
+      "pr": "495",
+      "energy": "-0.0226265",
+      "sigma": "2.3e-07",
+      "beat": "-0.022553100000000003",
+      "beat_sigma": "4e-07",
+      "record": "yes",
+      "measured": "2026-12-29",
+      "entry": "submissions/HEG3D/fcc_226_P_113_113_30/2026-12-25_jjoshua2_capped-three-body-sjb"
+    }
+  },
+  "50": {
+    "instance": "HEG3D/sc_14_P_7_7_60",
+    "source": {
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/bf9afddf8ae4546f84b9b05306a7fc789b2e86bd/qmbl-heg3d-beyond-modes/states/sc_14_P_7_7_60/params.npz",
+        "59f7bcb7c007e65d79bdafeffcd82bfa644bfd9e789ef998c4de7b15b7ca6d6b"
+      ],
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/bf9afddf8ae4546f84b9b05306a7fc789b2e86bd/qmbl-heg3d-beyond-modes/state.py",
+        "2c1fcb182196e1e482e865620157895e7946731906a55af6ded4f195f2540ca1"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/HEG3D/sc_14_P_7_7_60.json",
+        "6b65a3ad6614c2e5e0e648ff800c5a34626aa528ef7b9514248db9aa9ce780da"
+      ]
+    },
+    "reference": {
+      "instance_id": "HEG3D/sc_14_P_7_7_60",
+      "pr": "50",
+      "energy": "-0.012382130612732996",
+      "sigma": "4.7356742595717e-07",
+      "beat": "-0.01220787",
+      "beat_sigma": "3.7880000000000003e-07",
+      "record": "yes",
+      "measured": "2026-12-26",
+      "entry": "submissions/HEG3D/sc_14_P_7_7_60/2026-12-19_jjoshua2_sjb-beyond-modes-css"
+    }
+  },
+  "52": {
+    "instance": "HEG3D/sc_14_P_7_7_30",
+    "source": {
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/d3c82a7e9926c31d32b1439338414a82b2a98a3f/qmbl-heg3d-modes/states/sc_14_P_7_7_30/params.npz",
+        "daa3b64b55fabe7b3d273a40d4a9e79713ee5de3986d060b5516889e69d88fb5"
+      ],
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/d3c82a7e9926c31d32b1439338414a82b2a98a3f/qmbl-heg3d-modes/state.py",
+        "dfac6ed51d964840ed1feb6fe0c5100b1978efa4d171fc74ebfe04a82c9c59d2"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/HEG3D/sc_14_P_7_7_30.json",
+        "2f0fd700e2c246361305d9f778f361f63f3f50d939f9d5bb53b042453fbf3d01"
+      ]
+    },
+    "reference": {
+      "instance_id": "HEG3D/sc_14_P_7_7_30",
+      "pr": "52",
+      "energy": "-0.022976266025412112",
+      "sigma": "1.281326753346273e-06",
+      "beat": "-0.02288344",
+      "beat_sigma": "6.797999999999999e-07",
+      "record": "yes",
+      "measured": "2026-12-26",
+      "entry": "submissions/HEG3D/sc_14_P_7_7_30/2026-12-18_jjoshua2_sjb-modes"
+    }
+  },
+  "65": {
+    "instance": "HEG3D/sc_14_P_7_7_90",
+    "source": {
+      "params.npz": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/d3c82a7e9926c31d32b1439338414a82b2a98a3f/qmbl-heg3d-beyond-modes/states/sc_14_P_7_7_90/params.npz",
+        "953e13ae8dea5555c91ca6eead9dd04704e5f0889189e273e9d1ace8cc20ba27"
+      ],
+      "state.py": [
+        "https://raw.githubusercontent.com/jjoshua2/open-problems/d3c82a7e9926c31d32b1439338414a82b2a98a3f/qmbl-heg3d-beyond-modes/state.py",
+        "2a808c4c13264abdb0d95bbcb6ebfe4c2450e3ac3ece78be62036dfe860d117f"
+      ],
+      "instance.json": [
+        "https://raw.githubusercontent.com/quantum-many-body-leaderboard/quantum-many-body-leaderboard/8f93cdc52874c5da118c520485f6ce9b5d2eda16/data/HEG3D/sc_14_P_7_7_90.json",
+        "2017d3c636b3300edc06f62bbe54e6a9bb744f4779be65b280de3496a551a52a"
+      ]
+    },
+    "reference": {
+      "instance_id": "HEG3D/sc_14_P_7_7_90",
+      "pr": "65",
+      "energy": "-0.008521916277164383",
+      "sigma": "2.6556760334294924e-07",
+      "beat": "-0.00824671",
+      "beat_sigma": "4.295e-07",
+      "record": "yes",
+      "measured": "2026-12-26",
+      "entry": "submissions/HEG3D/sc_14_P_7_7_90/2026-12-18_jjoshua2_sjb-beyond-modes"
+    }
+  }
+}
