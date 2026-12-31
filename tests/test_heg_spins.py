@@ -1,0 +1,183 @@
+"""The spin-order check (qrec_verify/heg_spins.py) on states whose settled spin order is known, and on states that must fail."""
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+jax = pytest.importorskip("jax")
+jax.config.update("jax_enable_x64", True)
+import jax.numpy as jnp  # noqa: E402
+
+import run_pair  # noqa: E402
+from op_verify import combine  # noqa: E402
+from qrec_verify import continuum as CT, heg_crowding as HC, heg_spins as HS, research as R  # noqa: E402
+from test_heg_kernels import accelerated_cards, instance  # noqa: E402
+
+QUIET = dict(log=lambda s: None)
+SIDE = 4                                            # the electrons sit on 4 x 4 sites of the square cell
+NEXT = np.array([[(a + 1) % SIDE * SIDE + b, a * SIDE + (b + 1) % SIDE] for a in range(SIDE) for b in range(SIDE)])
+
+
+class Sites:
+    """Electrons tied to the sites of a lattice with one electron each. coupling: every pair of like spins on next sites costs
+    this much log|psi|. The spins of the settled state follow from the coupling alone, and moves never change them."""
+
+    def __init__(self, coupling, pinned=0.0):
+        self.cell = CT.make_cell(2, "square", 8, 8, 5.0)
+        self.sites = jnp.asarray(np.stack(np.meshgrid(*[np.arange(SIDE) + 0.5] * 2, indexing="ij"), -1).reshape(-1, 2) / SIDE)
+        self.spin = jnp.where(jnp.arange(16) < 8, 1.0, -1.0)
+        self.coupling, self.pinned = coupling, pinned
+        self.f = jax.jit(jax.vmap(self.one))
+
+    def one(self, x):
+        f = x.reshape(16, 2) @ jnp.linalg.inv(jnp.asarray(self.cell.A))
+        d = f[:, None] - self.sites
+        d = ((d - jnp.round(d)) ** 2).sum(-1) * SIDE ** 2
+        on = jnp.argmin(d, 1)
+        count = jnp.zeros(16).at[on].add(1.0)
+        s = jnp.zeros(16).at[on].add(self.spin)
+        bonds = (s[:, None] * s[NEXT]).sum()
+        alternate = (s * (-1.0) ** (jnp.arange(16) // SIDE + jnp.arange(16) % SIDE)).sum()
+        return jnp.where((count == 1).all(), -40 * d.min(1).sum() - 0.5 * self.coupling * bonds + self.pinned * alternate, -jnp.inf)
+
+    def __call__(self, x):
+        return np.asarray(self.f(jnp.asarray(x)))
+
+    def samples(self, spins, seed, chains=128):
+        """Electrons near their sites, the spins as given by spins(rng), an order of the sites, up electrons first"""
+        rng = np.random.default_rng(seed)
+        x = np.array([np.asarray(self.sites)[spins(rng)] for _ in range(chains)])
+        # exp(2 log|psi|) of one electron is a Gaussian of variance 1 / 160 in units of the site distance
+        x = x + rng.normal(size=x.shape) / 160 ** 0.5 / SIDE
+        return (x @ self.cell.A).reshape(chains, 1, -1)
+
+    def settled(self, seed, chains=128):
+        """Exact samples of the spins: all 12,870 arrangements with their weights"""
+        from itertools import combinations
+        up = np.array(list(combinations(range(16), 8)))
+        s = -np.ones((len(up), 16))
+        np.put_along_axis(s, up, 1.0, 1)
+        w = -self.coupling * (s[:, :, None] * s[:, NEXT]).sum((1, 2))
+        w = np.exp(w - w.max())
+        order = np.concatenate([up, np.argsort(s, 1, kind="stable")[:, :8]], 1)
+        return self.samples(lambda rng: order[rng.choice(len(up), p=w / w.sum())], seed, chains)
+
+
+def random_spins(rng):
+    return rng.permutation(16)
+
+
+def test_spin_order_counts_neighbours_and_long_waves():
+    c = CT.make_cell(3, "fcc", 9, 7, 4.0)
+    x = np.random.default_rng(2).random((5, 16, 3)) @ c.A
+    got = HS.spin_order(c)(x.reshape(5, -1))
+    images = np.stack(np.meshgrid(*[np.arange(-3, 4)] * 3, indexing="ij"), -1).reshape(-1, 3) @ c.A
+    spin = np.where(np.arange(16) < 9, 1, -1)
+    for r, (near, wave) in zip(x, got):
+        want = 0
+        for i in range(16):
+            for j in range(i):
+                want -= spin[i] * spin[j] * (np.linalg.norm(r[i] - r[j] + images, axis=1).min() < 2 * c.rs)
+        assert near == want
+        b = 2 * np.pi * np.linalg.inv(c.A).T
+        k = [m @ b for m in np.stack(np.meshgrid(*[[-2, -1, 0, 1, 2]] * 3, indexing="ij"), -1).reshape(-1, 3) if m.any()]
+        low = min(np.linalg.norm(q) for q in k)
+        s = [abs((spin * np.exp(1j * r @ q)).sum()) ** 2 / 16 for q in k if np.linalg.norm(q) < 1.0001 * low]
+        assert len(s) == 8 and abs(wave - np.mean(s)) < 1e-9
+
+
+@pytest.mark.parametrize("coupling", [0.0, 0.15, -0.3])
+def test_settled_spins_pass_and_others_fail(coupling):
+    """No moves of electrons can change the spins of these samples. Random spins are settled without a coupling, and only then."""
+    state = Sites(coupling)
+    good = HS.compare(state.cell, state, state.settled(3), seed=4, **QUIET)
+    assert good["verdict"] == HS.SETTLED, good
+    bad = HS.compare(state.cell, state, state.samples(random_spins, 3), seed=4, **QUIET)
+    assert bad["verdict"] == (HS.UNSETTLED if coupling else HS.SETTLED), bad
+    assert HS.gate(bad)["pass"] == (not coupling) and good["exchanged"] > 20
+    if coupling:
+        # opposite neighbours more often than by chance for a positive coupling. The copies end where the exact samples are.
+        assert np.sign(bad["neighbours"]["t"]) == np.sign(coupling)
+        gap = bad["neighbours"]["after"] - good["neighbours"]["recorded"]
+        assert abs(gap) < 5 * np.hypot(bad["neighbours"]["standard_error"], good["neighbours"]["standard_error"])
+
+
+def test_no_false_alarm_on_settled_samples(monkeypatch):
+    """Fifty sets of exact samples: none fails, and the scores have the spread of Student's t."""
+    monkeypatch.setattr(HS, "FEWEST", 80)
+    monkeypatch.setattr(HS, "TRIES", 5)
+    state = Sites(0.15)
+    runs = [HS.compare(state.cell, state, state.settled(100 + s), seed=s, **QUIET) for s in range(50)]
+    assert all(r["verdict"] == HS.SETTLED for r in runs), [r["worst_t"] for r in runs]
+    t = np.array([[r[k]["t"] for k in ("neighbours", "log_psi")] for r in runs])
+    assert 0.6 < t.std() < 1.4 and abs(t.mean()) < 0.5
+
+
+def test_refused_exchanges_decide_nothing():
+    """Spins held on the two halves of a chessboard: exchanges are refused, the check says so and doesn't pass."""
+    state = Sites(0.0, pinned=20.0)
+    chess = np.argsort((np.arange(16) // SIDE + np.arange(16) % SIDE) % 2, kind="stable")
+    r = HS.compare(state.cell, state, state.samples(lambda rng: chess, 1), seed=1, **QUIET)
+    assert r["verdict"] == HS.UNDECIDED and r["tried"] == HS.PARTS * HS.FEWEST and "are needed" in r["detail"]
+    assert HS.gate(r)["status"] == "warn" and HS.gate(r)["pass"]
+
+
+def test_the_compiled_code_is_compared_at_the_end():
+    state = Sites(0.0)
+    x = state.settled(3, chains=16)
+    off = lambda y: state(y) + 1e-3
+    with pytest.raises(ValueError, match="differs from the state"):
+        HS.compare(state.cell, off, x, seed=1, reference=state, **QUIET)
+    r = HS.compare(state.cell, state, x, seed=1, reference=state, energy=lambda y: np.full(16, 3.2), energies=np.full(16, 1.6), **QUIET)
+    assert r["kernel_max_diff"] == 0 and r["energy_change_per_electron"] == dict(mean=pytest.approx(0.1), standard_error=pytest.approx(0), hartree=True)
+
+
+def test_a_failing_kernel_leaves_the_check_to_the_state(monkeypatch):
+    calls = []
+
+    def check(cell, ser, *, seed, log, fast=None, energy=None):
+        calls.append(fast is not None)
+        return HS.unavailable("differs", log) if fast else dict(verdict=HS.UNSETTLED, detail="moved")
+    monkeypatch.setattr(HS, "after_score", check)
+    r = CT._spin_order(SimpleNamespace(n=12, n_up=6), {}, 7, print, SimpleNamespace(logpsi=None, energy=None))
+    assert calls == [True, False] and r["kernel_fallback"] == "differs" and not HS.gate(r)["pass"]
+
+
+SHORT = dict(seed=3, min_samples=4096, crowding=False, **QUIET)
+
+
+def test_every_score_runs_it_without_changing_the_measurement(monkeypatch):
+    inst = instance("HEG2D", 5, 5, 5)
+    model = CT.slater_model(CT.cell_from_instance(inst))
+    on = CT.evaluate(inst, model, {}, **SHORT)
+    assert on["heg_spin_order"]["verdict"] == HS.SETTLED, on["heg_spin_order"]
+    assert on["physics_gates"][-1]["name"] == "spin_order" and on["physics_gates"][-1]["status"] == "pass"
+    monkeypatch.setattr(HS, "after_score", lambda *a, **k: dict(verdict=HS.UNSETTLED, detail="moved"))
+    off = CT.evaluate(inst, model, {}, **SHORT)
+    for key in ("energy_total", "sigma_total", "gates", "values", "n_samples", "n_burn", "step_bohr", "state_hash"):
+        assert repr(on[key]) == repr(off[key]), key
+    assert on["physics_gates"][:-1] == off["physics_gates"][:-1]
+    assert off["status"] == "fail" and off["qualified"] is False and "spin_order" in run_pair.failed_checks(off)
+    assert run_pair.crowded_starts(off, "heg_spin_order") == dict(verdict=HS.UNSETTLED, detail="moved")
+
+
+def test_one_spin_has_nothing_to_settle():
+    inst = instance("HEG2D", 5, 0, 5)
+    c = CT.evaluate(inst, CT.slater_model(CT.cell_from_instance(inst)), {}, **SHORT)
+    assert c["heg_spin_order"]["verdict"] == HS.ONE_SPIN and c["physics_gates"][-1]["status"] == "pass"
+
+
+@pytest.mark.parametrize("verdict", [HS.SETTLED, HS.BORDERLINE, HS.UNDECIDED, HS.NOT_RUN])
+def test_pair_audit(verdict):
+    inst, cards = accelerated_cards()
+    for c in cards:
+        c["research"].update(heg_crowding=True, heg_spin_order=True)
+        c["heg_crowding"] = dict(verdict=HC.CLEAR, detail="test")
+        c["heg_spin_order"] = dict(verdict=verdict, detail="test")
+        c["physics_gates"] += [HC.gate(c["heg_crowding"]), HS.gate(c["heg_spin_order"])]
+    a, b = cards
+    assert combine(inst, a, b)["accelerated_pair"], combine(inst, a, b)["problems"]
+    for wrong in (HS.UNSETTLED, HS.ONE_SPIN, None):
+        assert R.audit_card(inst, dict(b, heg_spin_order=dict(verdict=wrong)), "B", kernels=True)
+    assert R.audit_card(inst, {k: v for k, v in b.items() if k != "heg_spin_order"}, "B", kernels=True)
+    assert R.audit_card(inst, dict(b, physics_gates=b["physics_gates"][:-1]), "B", kernels=True)

@@ -927,6 +927,18 @@ def _crowded_starts(cell, ser, seed, log, kernel):
     return result
 
 
+def _spin_order(cell, ser, seed, log, kernel):
+    from . import heg_spins
+    if kernel is None:
+        return heg_spins.after_score(cell, ser, seed=seed, log=log)
+    result = heg_spins.after_score(cell, ser, seed=seed, log=log, fast=lambda x: kernel.logpsi(x)[1],
+                                   energy=lambda x: kernel.energy(x)[0])
+    if result["verdict"] == heg_spins.NOT_RUN:
+        log("[heg] retrying the spin order with the packaged state")
+        return dict(heg_spins.after_score(cell, ser, seed=seed, log=log), kernel_fallback=result["detail"])
+    return result
+
+
 def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0,
              min_samples: int | None = None, method: str | None = None, state_id: str = "",
              log: Callable = print, second: bool = False, chunk: int = 64,
@@ -1047,6 +1059,9 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     card["heg_crowding"] = (_crowded_starts(cell, ser, seed, log, fast_kernel) if crowding else
                             heg_crowding.unavailable("skipped on request", log))
     gates.append(heg_crowding.gate(card["heg_crowding"]))
+    from . import heg_spins
+    card["heg_spin_order"] = _spin_order(cell, ser, seed, log, fast_kernel)
+    gates.append(heg_spins.gate(card["heg_spin_order"]))
     card["state_hash"] = Me.state_hash(variables)
     card["physics_gates"] = gates
     card["stop"] = ser["stop"]
@@ -1066,7 +1081,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     card["budget_samples"] = budget
     if not all(g["pass"] for g in gates):
         card["status"] = "fail"
-    elif gates[-1]["status"] == "warn" and card["status"] == "pass":    # crowded starts: borderline or not run
+    elif card["status"] == "pass" and "warn" in (g["status"] for g in gates[-2:]):  # crowded starts, spin order: open or not run
         card["status"] = "warn"
     card["qualified"] = bool(card["status"] != "fail" and card["stop"] == "budget")
     card["__METRIC__"] = card["energy_per_site"]

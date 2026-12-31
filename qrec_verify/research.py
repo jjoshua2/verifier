@@ -97,6 +97,7 @@ def provenance(inst, args):
     if hasattr(args, "plain") and inst["model"] in I.HEG_MODELS:
         meta["speedups"] = "off" if args.plain else "auto"
         meta["heg_crowding"] = not getattr(args, "no_heg_crowding", False)
+        meta["heg_spin_order"] = True
         if not args.plain:
             meta["heg_workers"] = getattr(args, "heg_workers", None) or "auto"
     if getattr(args, "orbitals", None):
@@ -545,6 +546,17 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
                 and len(reports) == 1 and reports[0].get("verdict") == verdict
                 and reports[0].get("status") == status and reports[0].get("pass") is True,
                 "missing or inconsistent crowded-start evidence")
+    if "heg_spin_order" in meta:
+        from . import heg_spins as HS
+        result, gates = c.get("heg_spin_order"), c.get("physics_gates")
+        reports = [g for g in gates if isinstance(g, dict) and g.get("name") == "spin_order"] if isinstance(gates, list) else []
+        verdict = result.get("verdict") if isinstance(result, dict) else None
+        polarized = 0 in (inst["params"].get("N_up"), inst["params"].get("N_dn"))
+        require(inst["model"] in I.HEG_MODELS and meta["heg_spin_order"] is True
+                and verdict in ((HS.ONE_SPIN,) if polarized else (HS.SETTLED, HS.BORDERLINE, HS.UNDECIDED, HS.NOT_RUN))
+                and len(reports) == 1 and reports[0].get("verdict") == verdict and reports[0].get("pass") is True
+                and reports[0].get("status") == ("pass" if verdict in (HS.SETTLED, HS.ONE_SPIN) else "warn"),
+                "missing or inconsistent spin-order evidence")
     problem = speedup_problem(inst, c)
     require(problem is None, problem)
     groups = c.get("kernel_checks")
