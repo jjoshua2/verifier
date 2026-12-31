@@ -67,7 +67,7 @@ def random_state(inst, basis, order, dims, copies, rng, dtype=float):
     """Random MPS in the instance's sector: every bond state carries the numbers of the part to its left."""
     names = MB.targets(inst)
     q = [[tuple(int(round(o[s, s])) for o in ops) for s in range(d)]
-         for ops, d in zip(MB.charge_operators(basis, order, dims, names), dims)]
+         for ops, d in zip(MB.charge_operators(MB.sites(basis, order, dims), names), dims)]
     goal, zero = tuple(names.values()), (0,) * len(names)
     left, right = [{zero}], [{goal}]
     for local in q:
@@ -201,7 +201,7 @@ def test_low_cutoff_cannot_hide(tmp_path):
     assert card["qualified"] and abs(card["energy_total"] - e) < 1e-12 and e > ED.ground(inst, 14)[2]
     _, e2 = moments(inst, "fermion-phonon", order, ts, top)
     assert abs(card["variance_total"] - (e2 - e * e)) < 1e-10
-    cut = [w for w in MB.build_mpo(inst, "fermion-phonon", order, [2 * (top + 1)] * 4)]
+    cut = MB.build_mpo(inst, "fermion-phonon", order, MB.sites("fermion-phonon", order, [2 * (top + 1)] * 4))
     low = MPS.contract(ts, MPS.MPO(cut), layers=2)["value"] - e * e
     assert card["variance_total"] - low == pytest.approx((top + 1) * weight[top], rel=1e-10)          # g^2 (M + 1) of the weight at M
 
@@ -308,7 +308,7 @@ def test_every_instance(path):
         x = 2 * np.sum(cloud[:, 1:] * cloud[:, :-1] * np.sqrt(m[1:]), axis=1)
         want = want + np.sum(p["w"] * (cloud ** 2 @ m)[occ] + p["g"] * occ * x[occ])
         ts = product([np.eye(de)[(up[i] + 2 * dn[i]) if de == 4 else dn[i]] if i < L else cloud[occ[i - L]] for i in order])
-    W = MB.build_mpo(inst, basis, order, dims)
+    W = MB.build_mpo(inst, basis, order, MB.sites(basis, order, dims))
     plan = B.Plan(ts.__getitem__, len(ts), W, MB.charge_groups(basis, order, dims), need_charge=True)
     assert plan.names and abs(B.contract(plan)["value"] - want) < 1e-10 * max(1, abs(want))
     low = BO.floor(inst)["energy"]
@@ -326,18 +326,42 @@ def test_operator_memory(tmp_path):
     state = MPS.load(path, inst)
     tracemalloc.start()
     try:
-        W = MPS.mpo_for(inst, state).W
+        mpo = MPS.mpo_for(inst, state)
+        W = mpo.W
         assert W[1].nbytes < 8 * 100 * 516 ** 2 == W[2].nbytes and W[2] is W[L // 2]
-        assert MPS.stored_gb(W) < 1.0 and tracemalloc.get_traced_memory()[1] < 1.6e9
-        del W
-        charges = MB.charge_operators("electron-phonon", order, state.local_dims, ("n_up", "n_dn"))
-        assert MPS.stored_gb(MPS.deviation_mpo(charges, [252, 252]).W) < 0.1
+        assert mpo.gb < 0.6 and tracemalloc.get_traced_memory()[1] < 1e9 * mpo.gb + 3e7        # and lists, and a moment
+        del W, mpo
         tracemalloc.reset_peak()
         card = MPS.evaluate(inst, path, n_samples=0, limits={"max_gb": 0.2}, **QUIET)
         assert status(card)["size"] == "fail" and not card["qualified"] and "operator" in card["gates"][-1]["detail"]
         assert tracemalloc.get_traced_memory()[1] < 0.4e9
     finally:
         tracemalloc.stop()
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_memory_limit_counts_every_operator(split):
+    """Another cutoff on every site: local operators, on-site terms, both matrix product operators and what is needed for a moment stay
+    within the limit, or the operator is refused before it crosses it."""
+    import tracemalloc
+    from types import SimpleNamespace
+    inst = I.load("Holstein/chain_16_P_e4_w1_g1")
+    L, basis = inst["n_sites"], "electron-phonon" + "-split" * split
+    order = list(range(2 * L)) if split else list(range(L))
+    dims = [4] * L + [2 + i for i in range(L)] if split else [4 * (2 + i) for i in range(L)]
+    state, made, full = SimpleNamespace(basis=basis, order=order, local_dims=dims), [], MPS.mpo_for(
+        inst, SimpleNamespace(basis=basis, order=order, local_dims=dims)).gb
+    MPS.mpo_for(inst, SimpleNamespace(basis=basis, order=order, local_dims=[4 if split and d == 4 else 8 for d in dims]))    # imports
+    for limit in full * np.array([1e-3, 0.01, 0.03, 0.1, 0.3, 0.7, 0.99, 1.1]):
+        tracemalloc.start()
+        try:
+            made.append(MPS.mpo_for(inst, state, limit).gb <= limit)
+        except MB.OperatorTooLarge:
+            made.append(False)
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        assert peak < 1e9 * limit + 2e5, (limit, peak)                     # 0.2 MB for the lists of terms
+    assert made == [False] * 7 + [True]
 
 
 def test_instance_count():

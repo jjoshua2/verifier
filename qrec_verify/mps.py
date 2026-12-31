@@ -235,6 +235,8 @@ class MPO:
     start: int = 0          # left boundary picks row `start` of W[0]
     done: int = 1           # <H> is the `done` component at the right end, <psi|psi> the `start` one
     description: str = ""
+    charge: MPO | None = None        # phonons and bosons: the operator of the sector, made with this one
+    gb: float = 0.0                  # and the memory of both with their local operators
 
     @property
     def bond_dims(self) -> list:
@@ -492,30 +494,24 @@ def build_impurity_mpo(inst: dict, order, par: dict | None = None, *, group_bath
                         f"max D {max(w.shape[1] for w in W)}")
 
 
-class OperatorTooLarge(ValueError):
-    """The tensors of an operator would not fit; raised before the one that crosses the limit is allocated."""
-
-
 def mpo_for(inst: dict, mps: MPSFile, max_gb: float = LIMITS["max_gb"]) -> MPO:
-    """The instance's MPO in the order and the local basis of a file. For phonons and bosons its distinct tensors may
-    take max_gb."""
+    """The instance's MPO in the order and the local basis of a file. For phonons and bosons everything made for it and for the
+    sector's operator may take max_gb (mps_bosons.Budget)."""
     if inst["model"] not in I.BOSON_MODELS:
         return build_mpo(inst, mps.order)
-    W = MB.build_mpo(inst, mps.basis, mps.order, mps.local_dims, max_gb)
-    return MPO(W, 0, 1, f"{inst['instance_id']}: {mps.basis}, max D {max(w.shape[1] for w in W)}")
-
-
-def stored_gb(W: list) -> float:
-    """Memory of a list of tensors, each object counted once."""
-    return sum(w.nbytes for w in {id(w): w for w in W}.values()) / 1e9
+    budget, targets = MB.Budget(max_gb), MB.targets(inst)
+    at = MB.sites(mps.basis, mps.order, mps.local_dims, budget)
+    W = MB.build_mpo(inst, mps.basis, mps.order, at, budget)
+    charge = deviation_mpo(MB.charge_operators(at, targets, budget), list(targets.values()), budget.take)
+    return MPO(W, 0, 1, f"{inst['instance_id']}: {mps.basis}, max D {max(w.shape[1] for w in W)}", charge, budget.held / 1e9)
 
 
 def assemble(onsite_at: list, closing: dict, left_op: dict, fermionic: dict, eye: list, string: list, room=None) -> list:
     """The finite-state machine of sum_k onsite_at[k] + sum over channels (p, name) of left_op at p times the closing operators
     [(q, coef, op)] at q > p. In between, a fermionic channel carries string[k], any other eye[k].
 
-    With `room` equal tensors are one object, recognised by their parts before they are made, and room(bytes) is called before each new
-    one. The operators must then be the same objects at equal positions."""
+    With `room` equal tensors are one object, recognised by their parts before they are made, and room(bytes, more bytes for a
+    moment) is called before each new one. The operators must then be the same objects at equal positions."""
     # open channels on the bond right of position k
     n = len(onsite_at)
     last = {key: max(q for q, *_ in v) for key, v in closing.items()}
@@ -535,7 +531,7 @@ def assemble(onsite_at: list, closing: dict, left_op: dict, fermionic: dict, eye
             if parts in made:
                 W.append(made[parts])
                 continue
-            room(8 * math.prod(shape))
+            room(8 * math.prod(shape), 16 * math.prod(shape[2:]))
         w = np.zeros(shape)
         w[0, 0] = eye[k]
         w[1, 1] = eye[k]
@@ -600,15 +596,17 @@ def charge_mpo(basis: str, n: int, targets: dict) -> MPO:
                          [targets[name] for name in names])
 
 
-def deviation_mpo(parts: list, targets: list) -> MPO:
+def deviation_mpo(parts: list, targets: list, room=None) -> MPO:
     """MPO of sum_c (Q_c - targets[c])^2, Q_c the sum of parts[k][c] over the chain positions k. Positions with the same
-    operators share one tensor."""
+    operators share one tensor. room as in `assemble`."""
     W, n, m, made = [], len(parts), len(targets), {}
     for mats in parts:
         same = tuple(id(mat) for mat in mats)
         if same in made:
             W.append(made[same])
             continue
+        if room is not None:
+            room(8 * (2 + m) ** 2 * len(mats[0]) ** 2, 32 * len(mats[0]) ** 2)
         eye = np.eye(len(mats[0]))
         w = np.zeros((2 + m, 2 + m) + eye.shape)
         w[0, 0] = w[1, 1] = eye
@@ -986,7 +984,7 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
 
     try:
         mpo = mpo_for(inst, mps, min(lim["max_gb"], 0.8 * free_gb()))
-    except OperatorTooLarge as exc:
+    except MB.OperatorTooLarge as exc:
         gate("size", "fail", str(exc))
         return _finish(card, gates, None, div, t0, inst)
     local = mps.local_dims
@@ -1007,8 +1005,8 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
         cost.update(tflop_dense=cost["tflop_energy"], gb_dense=cost["gb_energy"], charges=plan.names,
                     tflop_energy=small["tflop"], gb_energy=small["gb"])
     if bosons:                                      # wide sites: the operator counts as well
-        cost["gb_operator"] = stored_gb(mpo.W)
-        cost["gb_energy"] += cost["gb_operator"]
+        cost["gb_operator"] = mpo.gb
+        cost["gb_energy"] += mpo.gb
     card["cost"] = cost
     card["mpo"] = mpo.description
     log(f"[mps] {inst['instance_id']}: {mpo.description}; chi_max {mps.chi_max}; <H> needs "
@@ -1035,8 +1033,7 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
         gate("sector", "pass", "the Hamiltonian conserves no charge the instance fixes (transverse-field Ising)")
     else:
         want = sector_targets(inst)
-        charge = (deviation_mpo(MB.charge_operators(mps.basis, mps.order, local, want), list(want.values())) if bosons else
-                  charge_mpo(mps.basis, mps.n_sites, want))
+        charge = mpo.charge if bosons else charge_mpo(mps.basis, mps.n_sites, want)
         q = B.contract(B.Plan(mps.tensor, mps.n_sites, charge.W, groups)) if plan.names else contract(mps, charge)
         card["sector_deviation"] = q["value"]
         what = "<(N_up - n_up)^2> + <(N_dn - n_dn)^2>" if mps.basis == "electron" else "<(S^z_total)^2>"

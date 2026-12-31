@@ -93,6 +93,23 @@ def _electron_ops(de: int) -> dict:
     return {"I": np.eye(2), "F": np.diag([1.0, -1.0]), "a": a, "n": np.diag([0.0, 1.0])}
 
 
+class OperatorTooLarge(ValueError):
+    """The operators would not fit; raised before the array that crosses the limit is allocated."""
+
+
+class Budget:
+    """Memory of all dense operators of one score. `take` comes before an allocation: bytes that stay, and bytes in use for a moment."""
+
+    def __init__(self, max_gb: float = np.inf):
+        self.max_gb, self.held = max_gb, 0.0
+
+    def take(self, stays: float, moment: float = 0.0) -> None:
+        if self.held + stays + moment > 1e9 * self.max_gb:
+            raise OperatorTooLarge(f"the operator needs more than {self.max_gb:.3g} GB: lower the largest number of bosons per site, split "
+                                   "the sites, or put sites with a bond closer together in site_order")
+        self.held += stays
+
+
 class Site:
     """Operators of one chain position with d local states (padding included). An operator of the other half of a split
     site is absent."""
@@ -120,22 +137,31 @@ class Site:
             self.electron = {name: np.kron(stack, ops[name]) for name in ("n", "nn", "n_up", "n_dn") if name in ops}
 
 
-def sites(basis: str, order, dims) -> list:
-    """`Site` of every chain position; equal positions share one object."""
+MATRICES = {"boson": 5, "phonon": 5, "electron": 14, "both": 18}       # d x d matrices that a Site keeps, at most
+
+
+def sites(basis: str, order, dims, budget: Budget | None = None) -> list:
+    """`Site` of every chain position, dims with the padding. Equal positions share one object."""
     made: dict = {}
-    return [made.setdefault((kind, d), Site(kind, basis, d)) for kind, d in zip(kinds(basis, order), dims)]
+    for key in zip(kinds(basis, order), dims):
+        if key not in made:
+            if budget is not None:
+                budget.take(8 * MATRICES[key[0]] * key[1] ** 2, 32 * key[1] ** 2)
+            made[key] = Site(key[0], basis, key[1])
+    return [made[key] for key in zip(kinds(basis, order), dims)]
 
 
-def build_mpo(inst: dict, basis: str, order, dims, max_gb: float = np.inf) -> list:
-    """Tensors of the Hamiltonian's MPO; dims are the local dimensions with the padding. Equal tensors are one object,
-    made once. Refuses before the distinct ones would take more than max_gb."""
-    from .mps import OperatorTooLarge, assemble
-    p, L, at = BO.params(inst), int(inst["n_sites"]), sites(basis, order, dims)
+def build_mpo(inst: dict, basis: str, order, at: list, budget: Budget | None = None) -> list:
+    """Tensors of the Hamiltonian's MPO from the `sites` of the chain. Equal tensors are one object, made once."""
+    from .mps import assemble
+    p, L, budget = BO.params(inst), int(inst["n_sites"]), budget or Budget()
     pos = np.empty(len(order), dtype=np.int64)
     pos[np.asarray(order)] = np.arange(len(order))
     single: dict = {}                                                  # one-site terms: the same at equal positions
-    for s, d in zip(at, dims):
+    for s in at:
         if id(s) not in single:
+            d = len(s.I)
+            budget.take(8 * d ** 2, 24 * d ** 2)
             h = single[id(s)] = np.zeros((d, d))
             if basis == "boson":
                 h += 0.5 * p["U"] * s.boson["pairs"]
@@ -167,14 +193,7 @@ def build_mpo(inst: dict, basis: str, order, dims, max_gb: float = np.inf) -> li
             pair(e, m, "n", at[e].electron["n"], at[m].boson["x"], p["g"])
         else:
             pair(m, e, "x", at[m].boson["x"], at[e].electron["n"], p["g"])
-    held = [0.0]
-
-    def room(size):
-        held[0] += size / 1e9
-        if held[0] > max_gb:
-            raise OperatorTooLarge(f"the operator needs more than {max_gb:.3g} GB: lower the largest number of bosons per site, split the sites, "
-                                   "or put sites with a bond closer together in site_order")
-    return assemble(onsite, closing, left_op, string, [s.I for s in at], [s.F for s in at], room)
+    return assemble(onsite, closing, left_op, string, [s.I for s in at], [s.F for s in at], budget.take)
 
 
 def targets(inst: dict) -> dict:
@@ -185,12 +204,18 @@ def targets(inst: dict) -> dict:
     return {"n": p["n_dn"]} if p["n_up"] is None else {"n_up": p["n_up"], "n_dn": p["n_dn"]}
 
 
-def charge_operators(basis: str, order, dims, names) -> list:
+def charge_operators(at: list, names, budget: Budget | None = None) -> list:
     """For every chain position the operators of the conserved numbers `names`; zero where the position holds none."""
     made: dict = {}
-    for s in (at := sites(basis, order, dims)):
-        if id(s) not in made:
-            made[id(s)] = [s.boson["m"] if name == "n_bosons" else s.electron.get(name, np.zeros_like(s.I)) for name in names]
+    for s in at:
+        if id(s) in made:
+            continue
+        zero = None
+        if "n_bosons" not in names and not s.electron:
+            if budget is not None:
+                budget.take(s.I.nbytes)
+            zero = np.zeros_like(s.I)
+        made[id(s)] = [s.boson["m"] if name == "n_bosons" else s.electron.get(name, zero) for name in names]
     return [made[id(s)] for s in at]
 
 
