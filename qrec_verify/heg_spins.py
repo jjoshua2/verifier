@@ -172,7 +172,7 @@ def record_problem(r, n, n_up, chains):
         return "no record"
     if not 0 < n_up < n:
         return None if r.get("verdict") == ONE_SPIN else "one spin has nothing to settle"
-    number = lambda v: type(v) in (int, float) and np.isfinite(v)       # noqa: E731
+    number = lambda v: type(v) in (int, float) and abs(v) <= 1e300      # noqa: E731  (no nan, no infinity, no giant integer)
     first, look = cycles_of(n)
     part = first + LOOKS * look
     tried, exchanged, worst = (r.get(k) for k in ("tried", "exchanged", "worst_t"))
@@ -185,8 +185,10 @@ def record_problem(r, n, n_up, chains):
         q = r.get(name)
         if not isinstance(q, dict) or not all(number(q.get(k)) for k in ("recorded", "after", "standard_error", "t")) or q["standard_error"] < 0:
             return f"no numbers for {name}"
-        change = q["after"] - q["recorded"]
-        if abs(q["t"]) < CERTAIN and abs(q["t"] * q["standard_error"] - change) > 1e-6 * (abs(q["after"]) + abs(q["recorded"]) + q["standard_error"]):
+        # t was the mean change over its error. The two means are rounded sums over the chains, and nothing else may differ.
+        t, change = q["t"], q["after"] - q["recorded"]
+        rounding = 1e-13 * (abs(q["after"]) + abs(q["recorded"])) + 1e-9 * abs(change)
+        if abs(t) < CERTAIN and (abs(t * q["standard_error"] - change) > rounding or (t != 0 and q["standard_error"] == 0)):
             return f"{name}: t doesn't follow from the change and its error"
         ts.append(abs(q["t"]))
     if not number(worst) or worst != max(ts):

@@ -460,19 +460,21 @@ def accelerated_cards():
 def test_the_numbers_of_the_comparison_have_to_fit_its_verdict():
     inst, (c, _) = accelerated_cards()
     check = c["heg_kernel"]["check"]
-    rows = dict(check["rows"], energy=200, t_lap=200, t_grad=200)
-    good = dict(check, rows=rows, spared=dict(energy=2, scored_log_abs=7), worst=dict(check["worst"], energy=5.0, scored_log_abs=9e-4, phase=5e-8),
+    rows = dict(check["rows"], energy=108, t_lap=108, t_grad=108)
+    good = dict(check, rows=rows, spared=dict(energy=1, scored_log_abs=7), worst=dict(check["worst"], energy=5.0, scored_log_abs=9e-4, phase=5e-8),
                 share_of_limit=dict(check["share_of_limit"], energy=0.99, scored_log_abs=0.9, phase=0.5))
     problem = lambda check: R.kernel_problem(inst, dict(c, heg_kernel=dict(c["heg_kernel"], check=check)))      # noqa: E731
     assert problem(check) is None and problem(good) is None
     for change in (dict(worst=dict(check["worst"], log_abs=1000.0)), dict(worst=dict(check["worst"], phase=2e-7)), dict(problem="x"),
-                   dict(spared={}), dict(spared=dict(energy=3)), dict(spared=dict(energy=0)), dict(spared=dict(another=1)), dict(spared=None),
+                   dict(spared={}), dict(spared=dict(energy=2)), dict(spared=dict(log_abs=1)), dict(spared=dict(phase=1)), dict(spared=dict(recorded_potential=1)),
+                   dict(share_of_limit=dict(good["share_of_limit"], scored_log_abs=0.0)), dict(rows=dict(rows, energy=200, t_lap=200, t_grad=200)),
+                   dict(spared=dict(energy=0)), dict(spared=dict(another=1)), dict(spared=None),
                    dict(share_of_limit=dict(check["share_of_limit"], t_lap=1.01)), dict(share_of_limit={}), dict(share_of_limit=None),
                    dict(share_of_limit=dict(check["share_of_limit"], t_lap=float("nan"))), dict(tolerances=dict(HK.TOL, rtol=1.0)),
                    dict(loose=1.0), dict(start_rtol=1.0), dict(worst=dict(good["worst"], phase=1e-7)),
                    dict(share_of_limit=dict(good["share_of_limit"], phase=0.0)), dict(share_of_limit=dict(good["share_of_limit"], t_lap=0.5)),
                    dict(rows=dict(rows, log_abs=1, phase=1)), dict(rows=dict(rows, phase=rows["phase"] - 1)),
-                   dict(rows=dict(rows, energy=1, t_lap=1, t_grad=1), spared={}), dict(rows=dict(rows, t_grad=108))):
+                   dict(rows=dict(rows, energy=1, t_lap=1, t_grad=1), spared={}), dict(rows=dict(rows, t_grad=10))):
         assert problem(dict(good, **change)), change
     for research in (None, [1], "x", 3):
         assert R.kernel_problem(inst, dict(c, research=research))
@@ -485,7 +487,10 @@ def test_a_gas_card_keeps_all_gates_of_its_statistics():
         assert R.gate_evidence(inst, dict(c, gates=[g for g in c["gates"] if g["name"] != name])), name
     few = [dict(name=n, status="pass") for n in ("chains", "acceptance", "modes", "eigenstate")]
     assert R.gate_evidence(inst, dict(c, gates=few)) and R.gate_evidence(inst, dict(c, gates=few, sigma_total=0.0))
-    assert R.gate_evidence(inst, dict(c, gates=few, sigma_total=0.0, variance_total=0.0)) is None
+    still = dict(c, gates=few, sigma_total=0.0, variance_total=0.0, values={})
+    assert R.gate_evidence(inst, still) is None and R.gate_evidence(inst, dict(still, values=None))
+    assert R.gate_evidence(inst, dict(still, values=dict(logabs_rhat=1.2)))
+    assert R.gate_evidence(inst, dict(still, values=dict(logabs_rhat=1.0), gates=[*few, dict(name="rhat", status="pass")])) is None
 
 
 def test_the_report_keeps_the_share_of_each_limit():
