@@ -189,6 +189,21 @@ temporary directory at every start (4 to 8 seconds).
 `rounds3d` holds two programs. One evaluates log|psi| and the moves. The other, the engine the states were trained
 with, takes the energies. Neither uses `-ffast-math`, which made an earlier build of that engine wrong on GCC 14.
 
+What that means for a full pair, from Open Problems #583 (3D, 130 electrons, rs 50) on 4 cores with AVX-512:
+
+| | first run | second run |
+|---|---|---|
+| warm-up | 15 min | 3.2 h (338,000 moves of one electron) |
+| 65,536 samples and their energies | 1.4 h | 1.6 h |
+| closing checks, mostly on the packaged state | 2.1 h | 3.2 h |
+
+That is 12 hours for the pair, with other work on the same machine. The ordinary code needs 34 seconds for one energy of this
+state, so 25 days for the energies of one run (14 days with the shared Laplacian). Closing checks are now most of the time.
+
+The pair passed: -14478.10 +- 0.12 and -14478.22 +- 0.12 microhartree per electron, together -14478.16 +- 0.09. It ran on
+commit 8c6095d. Later commits changed the audit and the spin check. The sampler and the energies are the same bit for bit in
+a small test.
+
 ### Local-energy workers
 
 On the CPU several chunks of local energies are worked out at a time: one per core, no

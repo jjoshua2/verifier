@@ -374,6 +374,9 @@ From settled starts, 128 chains, 160 samples each:
 | 0 | 3.34 +- 0.42 | 38 +- 5 | -14478.05 +- 0.29 |
 | 16 | 1.52 +- 0.19 | 8 +- 1 | -14478.46 +- 0.19 |
 
+With exchanges the pair that had failed passed (seeds 1880363008 and 2188701707): Geweke, spin order and all physics gates
+pass in both runs. Warnings are left for R-hat (1.012 and 1.013), a few chains at a higher log|psi|, and in the first run the tails.
+
 Both samplers exchange, so an order that neither moves nor exchanges reach stays unseen by both. The `spin_order` check
 still runs at the end.
 
