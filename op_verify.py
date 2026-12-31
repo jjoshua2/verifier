@@ -157,7 +157,7 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
         out.update(accelerated_pair=False,
                    heg_kernel={k: kernel.get(k) for k in ("name", "form", "sources_sha256", "verifier_commit")})
     if any("spin_swaps" in c for c in (a, b)):              # not the sampling of upstream, whatever code ran
-        out["protocol"] = [(c.get("spin_swaps") or {}).get("protocol") for c in (a, b)]
+        out["protocol"] = [c["spin_swaps"].get("protocol") if isinstance(c.get("spin_swaps"), dict) else None for c in (a, b)]
     out["unreliable_sigma_seeds"] = [c.get("seed") for c in (a, b) if R.unreliable_sigma(c)]
     if any(R.spin_screen(c) for c in (a, b)):
         problems.append("spin screens cannot contribute to a pair")

@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from qrec_verify import continuum as C, external as EX, heg_kernels as HK, molecule as M, research as R
-from research_cards import card
+from research_cards import card, exchanges
 
 DATA = Path(__file__).parent / "data" / "heg_kernels"
 needs_kernel = pytest.mark.skipif(HK.available() is not None, reason=str(HK.available()))
@@ -438,7 +438,9 @@ def test_twists_and_complex_numbers_are_refused():
 def accelerated_cards():
     inst = instance("HEG2D", 5, 5, 10)
     record = dict(name="pair2d", form="f", sources_sha256="s", verifier_commit="c",
-                  check={"pass": True, "rows": {k: 5 for k in HK.COMPARED}, "worst": {k: 0.0 for k in HK.COMPARED}})
+                  check={"pass": True, "rows": {k: 5 for k in HK.COMPARED}, "worst": {k: 0.0 for k in HK.COMPARED},
+                         "share_of_limit": {k: 0.0 for k in HK.COMPARED}, "spared": {}, "problem": None, "tolerances": dict(HK.TOL),
+                         "loose": HK.LOOSE, "start_rtol": HK.START_RTOL})
     out = []
     for i, variant in enumerate(("first", "second")):
         c = card(inst, dict(energy_per_site=-0.1, sigma_per_site=.01, status="warn", seed=i, qualified=True, state_hash="x",
@@ -448,8 +450,37 @@ def accelerated_cards():
         c["physics_gates"].append({"name": "heg_kernel", "pass": True})
         c.update(heg_workers=1, speedups={"heg_kernel": {"used": True, "why_not": None}, "heg_workers": 1})
         R.stamp(inst, c, dict(c["research"], speedups="auto", heg_workers="auto"))
+        exchanges(c, inst["n_sites"])
         out.append(c)
     return inst, out
+
+
+def test_the_numbers_of_the_comparison_have_to_fit_its_verdict():
+    inst, (c, _) = accelerated_cards()
+    check = c["heg_kernel"]["check"]
+    rows = dict(check["rows"], energy=200)
+    good = dict(check, rows=rows, spared=dict(energy=2, scored_log_abs=7), worst=dict(check["worst"], energy=5.0, scored_log_abs=9e-4),
+                share_of_limit=dict(check["share_of_limit"], energy=0.99))
+    problem = lambda check: R.kernel_problem(inst, dict(c, heg_kernel=dict(c["heg_kernel"], check=check)))      # noqa: E731
+    assert problem(check) is None and problem(good) is None
+    for change in (dict(worst=dict(check["worst"], log_abs=1000.0)), dict(worst=dict(check["worst"], phase=2e-7)), dict(problem="x"),
+                   dict(spared={}), dict(spared=dict(energy=3)), dict(spared=dict(energy=0)), dict(spared=dict(another=1)), dict(spared=None),
+                   dict(share_of_limit=dict(check["share_of_limit"], t_lap=1.01)), dict(share_of_limit={}), dict(share_of_limit=None),
+                   dict(share_of_limit=dict(check["share_of_limit"], t_lap=float("nan"))), dict(tolerances=dict(HK.TOL, rtol=1.0)),
+                   dict(loose=1.0), dict(start_rtol=1.0)):
+        assert problem(dict(good, **change)), change
+
+
+def test_the_report_keeps_the_share_of_each_limit():
+    check = HK.Check(None, None, None)
+    assert check._note("energy", np.array([3e-8, -5e-8]), 1e-7, 1e-3) and check.share["energy"] == pytest.approx(0.5)
+    error = np.zeros(200)
+    error[7] = 4e-4                                                 # one of a hundred may reach the looser limit
+    assert check._note("energy", error, 1e-7, 1e-3) and check.spared == dict(energy=1) and check.share["energy"] == pytest.approx(0.5)
+    error[8] = 9e-4
+    assert check._note("energy", error, 1e-7, 1e-3) and check.share["energy"] == pytest.approx(0.9)
+    assert not check._note("energy", np.array([2e-7]), 1e-7, 1e-3) and check.share["energy"] == pytest.approx(2)
+    assert not check._note("phase", np.array([np.nan]), 1e-7) and check.report()["share_of_limit"]["phase"] == np.inf
 
 
 def test_accelerated_pair_has_its_own_verdict():

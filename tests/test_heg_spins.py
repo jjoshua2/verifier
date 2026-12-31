@@ -10,8 +10,9 @@ import jax.numpy as jnp  # noqa: E402
 
 import run_pair  # noqa: E402
 from op_verify import combine  # noqa: E402
-from qrec_verify import continuum as CT, heg_crowding as HC, heg_spins as HS, research as R  # noqa: E402
-from test_heg_kernels import accelerated_cards, instance  # noqa: E402
+from qrec_verify import continuum as CT, heg_spins as HS, research as R  # noqa: E402
+from research_cards import evidence  # noqa: E402
+from test_heg_kernels import accelerated_cards, fallen_back, instance  # noqa: E402
 
 QUIET = dict(log=lambda s: None)
 FIXED = dict(QUIET, step=0.2)    # bohr, about half of the moves of Sites accepted
@@ -172,16 +173,20 @@ def test_one_spin_has_nothing_to_settle():
 def test_pair_audit(verdict):
     inst, cards = accelerated_cards()
     for c in cards:
-        c["research"].update(heg_crowding=True, heg_spin_order=True)
-        c["heg_crowding"] = dict(verdict=HC.CLEAR, detail="test")
-        c["heg_spin_order"] = dict(verdict=verdict, detail="test")
-        c["physics_gates"] += [HC.gate(c["heg_crowding"]), HS.gate(c["heg_spin_order"])]
+        evidence(c, "heg_spin_order", verdict)
     a, b = cards
     assert combine(inst, a, b)["accelerated_pair"], combine(inst, a, b)["problems"]
     for wrong in (HS.UNSETTLED, HS.ONE_SPIN, HS.NOT_RUN, None):
         assert R.audit_card(inst, dict(b, heg_spin_order=dict(verdict=wrong)), "B", kernels=True)
     assert R.audit_card(inst, {k: v for k, v in b.items() if k != "heg_spin_order"}, "B", kernels=True)
     assert R.audit_card(inst, dict(b, physics_gates=b["physics_gates"][:-1]), "B", kernels=True)
+    # Without the check, its gate and its place in the plan the card is no older one but an incomplete one
+    for name, gate in (("heg_spin_order", "spin_order"), ("heg_crowding", "crowded_starts")):
+        bare = dict({k: v for k, v in b.items() if k != name}, research={k: v for k, v in b["research"].items() if k != name},
+                    physics_gates=[g for g in b["physics_gates"] if g["name"] != gate])
+        assert any("evidence" in p for p in R.audit_card(inst, bare, "B", kernels=True)) and not combine(inst, a, bare)["accelerated_pair"]
+        standard = {k: v for k, v in bare.items() if k not in ("heg_kernel", "speedups")}
+        assert any("evidence" in p for p in R.audit_card(inst, standard, "B"))
 
 
 @pytest.mark.parametrize("coupling", [0.15, -0.3])
@@ -230,35 +235,43 @@ def test_audit_of_the_exchanges():
     n, burn, steps = inst["n_sites"], 7300, 512
     for a, moves in zip(cards, ("all", "one")):
         first = HS.warm_up(burn, n, moves)
-        used = dict(warm_up=dict(tried=first, accepted=first / 5), all=dict(tried=first + HS.SWAPS * steps, accepted=2100.0),
+        used = dict(warm_up=dict(tried=first, accepted=first // 5 + 0.5), all=dict(tried=first + HS.SWAPS * steps, accepted=first // 5 + 700.25),
                     per_sample=HS.SWAPS, protocol=HS.PROTOCOL)
         good = dict(a, spin_swaps=used, research=dict(a["research"], heg_spin_swaps=True), moves=moves, n_burn=burn, n_steps=steps,
                     n_chains=128, n_samples=128 * steps)
         objects = lambda c: any("spin exchanges outside the plan" in str(p) for p in R.audit_card(inst, c, "A", kernels=True))
         none = {k: v for k, v in good.items() if k != "spin_swaps"}
-        off = dict(good["research"], heg_spin_swaps=False)
-        assert not objects(good) and not objects(dict(none, research=off)) and not objects(none | dict(research=a["research"]))
-        for bad in (none, dict(good, research=off), dict(good, research=a["research"]), dict(good, spin_swaps=None), dict(good, n_steps=511),
+        off, plain = dict(good["research"], heg_spin_swaps=False), dict(good["research"], heg_spin_swaps=False, speedups="off")
+        silent = {k: v for k, v in good["research"].items() if k != "heg_spin_swaps"}
+        assert not objects(good) and not objects(dict(none, research=plain))
+        for bad in (none, dict(good, research=off), dict(good, research=plain), dict(good, research=silent), dict(none, research=silent),
+                    dict(none, research=off), dict(good, spin_swaps=None), dict(good, spin_swaps=[1]), dict(good, n_steps=511),
                     dict(good, n_burn=burn - 2 * n), dict(good, moves="both"), *(dict(good, spin_swaps=dict(used, **change)) for change in (
                         dict(per_sample=1), dict(protocol="another"), dict(all=used["warm_up"]), dict(all=None), dict(warm_up=dict(tried=0, accepted=0)),
-                        dict(all=dict(tried=first + HS.SWAPS * steps - 1, accepted=2100.0)), dict(all=dict(used["all"], accepted=float("nan"))),
+                        dict(all=dict(tried=first + HS.SWAPS * steps - 1, accepted=first // 5 + 700.25)), dict(all=dict(used["all"], accepted=float("nan"))),
                         dict(warm_up=dict(tried=1, accepted=0), all=dict(tried=1, accepted=0)),
                         # more accepted between samples than tried there, and fewer than none
                         dict(warm_up=dict(tried=first, accepted=0), all=dict(used["all"], accepted=HS.SWAPS * steps + 1.0)),
-                        dict(all=dict(used["all"], accepted=first / 5 - 1))))):
+                        dict(all=dict(used["all"], accepted=first // 5 - 1)),
+                        # no mean of whole numbers over 128 chains
+                        dict(all=dict(used["all"], accepted=first // 5 + 700.001)), dict(warm_up=dict(tried=first, accepted=0.001))))):
             assert objects(bad), bad.get("spin_swaps")
 
 
 def test_a_pair_says_that_it_swapped_whatever_code_ran():
     inst, cards = accelerated_cards()
-    assert "protocol" not in combine(inst, *cards)
-    a, b = (dict(c, spin_swaps=dict(protocol=HS.PROTOCOL)) for c in cards)
-    for c in (a, b):
-        c["speedups"] = dict(heg_kernel=dict(used=False, why_not="differs"), heg_workers=1)
-        c.pop("heg_kernel", None)
-    out = combine(inst, a, b)
-    assert out["protocol"] == [HS.PROTOCOL] * 2 and out["evidence"] == "research only" and not out["verified"]
-    assert combine(inst, a, cards[1])["protocol"] == [HS.PROTOCOL, None] and combine(inst, a, cards[1])["problems"]
+    a, b = (fallen_back(c) for c in cards)
+    for pair in (cards, (a, b)):
+        out = combine(inst, *pair)
+        assert out["protocol"] == [HS.PROTOCOL] * 2 and not out["problems"], out["problems"]
+    assert out["evidence"] == "research only"
+    plain = {k: v for k, v in b.items() if k != "spin_swaps"}
+    out = combine(inst, a, plain)
+    assert out["protocol"] == [HS.PROTOCOL, None] and out["problems"] and not out["verified"]
+    assert "protocol" not in combine(inst, {k: v for k, v in a.items() if k != "spin_swaps"}, plain)
+    for broken in ([1], "x", None, 3):                              # no crash, an unverified pair
+        out = combine(inst, dict(a, spin_swaps=broken), b)
+        assert out["protocol"] == [None, HS.PROTOCOL] and out["problems"] and not out["verified"]
 
 
 def test_exchanges_do_not_hide_frozen_electrons(monkeypatch):
