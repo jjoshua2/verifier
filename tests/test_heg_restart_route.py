@@ -100,3 +100,30 @@ def test_stop_at_last_block_is_valid_only_for_gas(tmp_path):
     assert research.valid_stops(inst, card)
     spin = dict(model="J1J2", n_sites=16)
     assert not research.valid_stops(spin, dict(card, n_steps=research.SC.settings(spin)["block"]))
+
+
+@pytest.mark.parametrize("plain", [False, True])
+@pytest.mark.parametrize("initial", [False, True])
+def test_residual_option_is_bound_before_loading(tmp_path, monkeypatch, capsys, plain, initial):
+    import op_verify
+    from test_heg_resume import score_args
+    args = score_args(tmp_path, *(["--plain"] if plain else []))
+    options = [[], ["--heg-residuals"]]
+    # Save a checksummed identity from the CLI. Stop before state loading in both directions.
+    path = resume.beside(tmp_path / "card.json")
+    original = resume.Checkpoint.check
+
+    def checked(self):
+        if not path.exists():
+            self._write(dict(format=resume.FORMAT, identity=self.identity), {})
+            raise Stop
+        original(self)
+        pytest.fail("the command accepted a change to the residual probe")
+
+    monkeypatch.setattr(resume.Checkpoint, "check", checked)
+    with pytest.raises(Stop):
+        op_verify.main(args + options[initial])
+    before = path.read_bytes()
+    assert op_verify.main(args + options[not initial]) == resume.CANNOT_CONTINUE
+    assert "heg_residuals" in capsys.readouterr().err
+    assert path.read_bytes() == before

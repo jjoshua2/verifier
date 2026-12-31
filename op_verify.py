@@ -696,6 +696,8 @@ def main(argv=None):
         checkpoint = resume.Checkpoint(a.out, dict(
             meta, runtime=resume.runtime(), seed=a.seed, second=a.second, trace=a.spin_trace,
             report_path=str(pathlib.Path(report_path).resolve()) if report_path else None,
+            # The residual probe needs data from every completed block, including those before a stop.
+            **({"heg_residuals": a.heg_residuals} if inst["model"] in I.HEG_MODELS else {}),
             **{k: getattr(a, k) for k in ("chunk_size", "host_chunk", "min_samples", "sigma_target", "max_hours")}))
         files = [pathlib.Path(str(checkpoint.path) + suffix) for suffix in ("", ".tmp", ".lock")]
         checkpoint_paths = {p.resolve() for p in files}
