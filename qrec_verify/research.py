@@ -296,7 +296,10 @@ def gate_evidence(inst, c):
         return None
     if gas:                                             # those of stats.diagnose, whatever the energies are
         names = {g["name"] for g in gates}
-        constant = "eigenstate" in names and c.get("sigma_total") == 0 and c.get("variance_total") == 0
+        values = c.get("values")
+        constant = "eigenstate" in names and c.get("sigma_total") == 0 and c.get("variance_total") == 0 and isinstance(values, dict)
+        if constant and "logabs_rhat" in values and "rhat" not in names:        # log psi can vary where the energy doesn't
+            return "missing gates on the statistics of log psi"
         if not constant and not SPREAD_GATES <= names:
             return "missing gates on the statistics of the energy"
     dot = inst["model"] == "QDot2D"
@@ -541,7 +544,7 @@ def kernel_problem(inst, c):
             or not isinstance(check, dict) or not all(isinstance(k.get(x), str) and k[x] for x in ("name", "form", "sources_sha256"))):
         return "missing or malformed kernel record"
     rows, worst, share, spared = (check.get(k) for k in ("rows", "worst", "share_of_limit", "spared"))
-    from .heg_kernels import CHECK_ROWS, COMPARED, LOOSE, SPARE, START_RTOL, TOL
+    from .heg_kernels import CHECK_ROWS, COMPARED, LOOSE, MAY_SPARE, SPARE, START_RTOL, TOL
     from .molecule import KINETIC_PATHS_SAMPLES
     names, n = set(COMPARED), c.get("n_samples")
     if (check.get("pass") is not True or not isinstance(rows, dict) or not isinstance(worst, dict)
@@ -552,7 +555,7 @@ def kernel_problem(inst, c):
         return "missing, incomplete or failed comparison with the packaged state"
     # The numbers have to say the same as the verdict, with the limits of this version
     if (check.get("tolerances") != TOL or check.get("loose") != LOOSE or check.get("start_rtol") != START_RTOL
-            or not isinstance(share, dict) or set(share) != names or not isinstance(spared, dict) or not set(spared) <= names
+            or not isinstance(share, dict) or set(share) != names or not isinstance(spared, dict) or not set(spared) <= set(MAY_SPARE)
             or not all(finite_number(s) and 0 <= s <= 1 for s in share.values())
             or not all(type(m) is int and 0 < m <= rows[k] // SPARE for k, m in spared.items())
             or max(worst["log_abs"], worst["phase"]) > TOL["logpsi"]
@@ -560,14 +563,15 @@ def kernel_problem(inst, c):
         return "comparison with the packaged state outside its limits"
     fixed = [k for k in ("log_abs", "phase", "scored_log_abs") if k not in spared]
     if any(abs(share[k] - worst[k] / TOL["logpsi"]) > 1e-9 for k in fixed) or any(
-            share[k] > worst[k] / TOL["atol"] * (1 + 1e-9) for k in names):        # no limit is below atol
+            share[k] > worst[k] / TOL["atol"] * (1 + 1e-9) for k in names) or (        # no limit is below atol
+            share["scored_log_abs"] < worst["scored_log_abs"] / LOOSE * (1 - 1e-9)):   # nor this one above LOOSE
         return "largest differences and their share of the limits don't fit together"
-    # log psi: all chains at the start and the rows of the repeat check. Energies: two at the start and eight in the first block,
-    # each replaced by a hundred if one of them failed
+    # log psi: all chains at the start and the rows of the repeat check. Energies: two at the start, or a hundred if one of them
+    # failed, and eight in the first block, which has no more rows to ask
     chains, steps = c.get("n_chains"), c.get("n_steps")
     if type(chains) is not int or type(steps) is not int or chains < 1 or steps < 1 or steps % CT.HEG["block"]:
         return "missing chains or steps"
-    energies = {a + b for a in (CHECK_ROWS["start"], SPARE) for b in (CHECK_ROWS["first"], SPARE)}
+    energies = {start + CHECK_ROWS["first"] for start in (CHECK_ROWS["start"], SPARE)}
     if (rows["log_abs"] != rows["phase"] or rows["log_abs"] != chains + SC.repeat_rows(steps // CT.HEG["block"])
             or rows["energy"] not in energies or not rows["energy"] == rows["t_lap"] == rows["t_grad"]):
         return "another number of comparisons than a finished run makes"

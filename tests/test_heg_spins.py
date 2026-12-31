@@ -184,7 +184,13 @@ def test_pair_audit(verdict):
     for change in (dict(worst_t=1000.0), dict(worst_t=None), dict(exchanged=record["tried"] + 1.0), dict(needed=0), dict(chains=64),
                    dict(tried=1), dict(tried=record["tried"] * 2 if verdict != HS.SETTLED else 7), dict(log_psi={}), dict(neighbours=None),
                    dict(log_psi=dict(record["log_psi"], t=1000.0)), dict(log_psi=dict(record["log_psi"], after=11.0)),
-                   dict(log_psi=dict(record["log_psi"], t=1000.0, after=510.0), worst_t=1000.0)):
+                   dict(log_psi=dict(record["log_psi"], t=1000.0, after=510.0), worst_t=1000.0),
+                   # a small error beside large means, no error at all, and an integer no float can hold
+                   dict(log_psi=dict(recorded=369.0, after=369.0001, standard_error=1e-8, t=0.0)),
+                   dict(log_psi=dict(recorded=-1000.0, after=-999.9999, standard_error=1e-8, t=0.0)),
+                   dict(log_psi=dict(recorded=369.0, after=369.0001, standard_error=0.0, t=0.0)),
+                   dict(log_psi=dict(recorded=369.0, after=369.0, standard_error=0.0, t=1.0)),
+                   dict(log_psi=dict(record["log_psi"], after=10 ** 400)), dict(exchanged=10 ** 400), dict(worst_t=float("inf"))):
         assert problem(dict(record, **change)), change
     assert problem(dict(verdict=verdict)) and problem(dict(record, exchanged=0.0 if verdict != HS.UNDECIDED else 60.0))
     assert R.audit_card(inst, {k: v for k, v in b.items() if k != "heg_spin_order"}, "B", kernels=True)
@@ -233,3 +239,16 @@ def test_a_check_that_did_not_run_fails_the_score(monkeypatch):
     card = CT.evaluate(inst, CT.slater_model(CT.cell_from_instance(inst)), {}, **SHORT)
     assert card["heg_spin_order"]["verdict"] == HS.NOT_RUN and "no memory" in card["heg_spin_order"]["reason"]
     assert card["status"] == "fail" and not card["qualified"] and run_pair.failed_checks(card) == ["spin_order"]
+
+
+def test_real_records_hold_with_their_own_rounding():
+    """What judge() writes passes the audit's arithmetic, for means far larger than their scatter too"""
+    rng = np.random.default_rng(7)
+    first, look = HS.cycles_of(16)
+    tried = (first + HS.LOOKS * look) * HS.PARTS
+    for offset in (0.0, 1e3, -1e7):
+        for scatter in (1.0, 1e-3):
+            for shift in (0.0, 0.4):
+                before = offset + rng.normal(size=(128, 3))
+                r = HS.judge(before, before + scatter * (rng.normal(size=(128, 3)) + shift), exchanged=60.0, needed=4.0)
+                assert HS.record_problem(dict(r, tried=tried, exchanged=60.0, needed=4.0, chains=128), 16, 8, 128) is None
