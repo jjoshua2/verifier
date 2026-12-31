@@ -795,6 +795,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             kernel.compact_work.update(old["compact_work"])
         elif old["fallback"] is not None:
             kernel.use_ordinary(old["fallback"])
+        if getattr(kernel, "sampled_doubles", False):
+            kernel.calls = b                                  # one call for each block: the next one gets new draws
         if old["row_batch"] is not None:
             batch.restore(old["row_batch"])
         if old["host"] is not None:

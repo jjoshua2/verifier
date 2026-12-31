@@ -19,8 +19,8 @@ state. So p_i(a) follows s_i(a) sqrt(n(a)), P(i, j) the product of the sums of p
 second use other constant parts and other random numbers. Electrons (pairs) come from one draw in each of so many equal parts of the
 cumulative probabilities, which spreads the draws.
 
-The random numbers come from the score's seed, a hash of all configurations of one call and the place in the call. The same call gives
-the same answer, which the plain evaluation needs. A configuration that comes back, as the Hartree-Fock one does in half of all samples
+The random numbers come from the score's seed, the number of the call and the place in it, so a score with the same seed repeats itself. The
+plain evaluation reuses the keys of the call that it checks. A configuration that comes back, as the Hartree-Fock one does in half of all samples
 of many states, gets new draws each time. With draws fixed by the configuration alone, their error on such a one would never average
 out, and the error bar would not show it.
 
@@ -35,7 +35,6 @@ Integrals: the Cholesky vectors of chem_large.py, and from them (pq|rr) and (pr|
 
 from __future__ import annotations
 
-import hashlib
 import itertools
 
 import numpy as np
@@ -53,9 +52,9 @@ FLAT = (0.05, 0.3)            # constant part of the probabilities, first and se
 ROWS = 1 << 15                # configurations per call of the state
 
 
-def standard(second: bool) -> dict:
+def standard(second: bool, electrons: int) -> dict:
     """The settings of a full score, which the audit asks for."""
-    return dict(doubles=DOUBLES, singles=SINGLES, constant_part=FLAT[bool(second)])
+    return dict(doubles=DOUBLES if electrons > 1 else 0, singles=SINGLES, constant_part=FLAT[bool(second)])
 
 
 def guided_rule(q: np.ndarray, count: int):
@@ -143,12 +142,11 @@ def tables(ints: dict) -> dict:
     return ints["sampled"]
 
 
-def keys(x, seed: int, second: bool) -> np.ndarray:
-    """One random key for each row of x, from all of x and the place in it."""
+def keys(rows: int, seed: int, second: bool, call: int) -> np.ndarray:
+    """One random key for each row of the call."""
     import jax
-    all_of_it = hashlib.blake2b(np.packbits(np.asarray(x) > 0.5).tobytes(), digest_size=16).digest()
-    words = np.random.SeedSequence([seed, 0xD0B1, int(second), len(x), *np.frombuffer(all_of_it, np.uint32)]).generate_state(1, np.uint64)
-    return np.asarray(jax.random.split(jax.random.PRNGKey(int(words[0] >> np.uint64(2))), len(x)))
+    word = np.random.SeedSequence([seed, 0xD0B1, int(second), call]).generate_state(1, np.uint64)[0]
+    return np.asarray(jax.random.split(jax.random.PRNGKey(int(word >> np.uint64(2))), rows))
 
 
 class LocalEnergy:
@@ -169,13 +167,13 @@ class LocalEnergy:
         self.doubles, self.singles = int(doubles) if len(self.pairs) else 0, int(singles)
         self.drawn_singles = self.singles if N * self.n > self.singles else 0
         self.rows = 1 + (self.drawn_singles or N * self.n) + self.doubles       # asked of the state for each configuration
-        self.last = None                                                        # (configurations, keys) of the last call
+        self.calls, self.last = 0, None                                         # calls so far, (configurations, keys) of the last one
         self._plan = jax.jit(jax.vmap(self._one, (None, 0, 0)))
         self._sum = jax.jit(lambda logs, w: _reduce(logs, w))
         self._apply = jax.jit(lambda v, y: model.apply(v, y))
 
     def report(self) -> dict:
-        return dict(standard(self.second), doubles=self.doubles, singles=self.singles, configurations_per_sample=self.rows,
+        return dict(standard(self.second, sum(self.counts)), doubles=self.doubles, singles=self.singles, configurations_per_sample=self.rows,
                     singles_drawn=bool(self.drawn_singles),
                     note="variance_total includes the noise of the draws, so it is above the variance of the state")
 
@@ -252,7 +250,8 @@ class LocalEnergy:
         import jax.numpy as jnp
         x = np.asarray(x)
         out, per = [], max(1, ROWS // self.rows)
-        self.last = x, keys(x, self.seed, self.second)
+        self.last = x, keys(len(x), self.seed, self.second, self.calls)
+        self.calls += 1
         fill = lambda v: np.concatenate([v, np.repeat(v[:1], per - len(v), 0)]) if len(v) < per else v
         for s in range(0, len(x), per):
             part = x[s:s + per]
