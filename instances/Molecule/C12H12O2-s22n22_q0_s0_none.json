@@ -1,0 +1,266 @@
+{
+  "model": "Molecule",
+  "lattice": "molecule",
+  "n_sites": 26,
+  "boundary": "O",
+  "n_electrons": 100,
+  "params": {
+    "formula": "C12H12O2",
+    "name": "Phenol dimer",
+    "charge": 0,
+    "N_up": 50,
+    "N_dn": 50,
+    "basis": "none",
+    "geometry": [
+      {
+        "el": "C",
+        "r": [
+          -3.87132821633266,
+          1.7924639436488,
+          -0.27234624634282
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          -2.84326992585109,
+          0.06193180410908,
+          1.43472678651317
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          -4.13678441597866,
+          -2.16340549261524,
+          1.98912472714885
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          -6.45499120308803,
+          -2.68049748213245,
+          0.85759181966289
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          -7.47554145409511,
+          -0.94329412252857,
+          -0.84068511734502
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          -6.19558606697962,
+          1.28056530683087,
+          -1.40856652269856
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          3.77087821410252,
+          1.8352821323161,
+          0.21501426090701
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          2.926978964072,
+          0.48069144814061,
+          -1.87684588442341
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          4.15782226965977,
+          -1.74287898809864,
+          -2.54844670305745
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          6.2173043672855,
+          -2.61136682302906,
+          -1.15392773161427
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          7.04522480414463,
+          -1.23778076441242,
+          0.93139983405574
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          5.82219328330113,
+          0.98839257686184,
+          1.62569518079265
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          -6.96303544594692,
+          2.64206354348706,
+          -2.72409300814168
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          -1.06830887152599,
+          4.06165902345227,
+          -0.07980200397567
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          3.29336299346043,
+          4.78749863832043,
+          2.25622506131633
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          -1.04343799902843,
+          0.45607001363085,
+          2.32150621404155
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          -3.31954298569606,
+          -3.49119503767444,
+          3.31093950261577
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          -7.4530418927853,
+          -4.40816862852527,
+          1.29262251843913
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          -9.27588449074672,
+          -1.3182903078313,
+          -1.73269109735982
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.32855107234074,
+          1.17443333594845,
+          -2.94348888407246
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          3.49719204352452,
+          -2.79733927519275,
+          -4.16864781389729
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          7.16491808341099,
+          -4.33969815046741,
+          -1.68645839701192
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          8.64030374930455,
+          -1.89034111769153,
+          2.02861208905681
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          6.45979036734655,
+          2.05549816815899,
+          3.25256056775554
+        ]
+      },
+      {
+        "el": "O",
+        "r": [
+          -2.70234094216274,
+          3.99589721887158,
+          -0.90496950159566
+        ]
+      },
+      {
+        "el": "O",
+        "r": [
+          2.4785736982639,
+          4.01180903642224,
+          0.82495034923061
+        ]
+      }
+    ],
+    "geometry_source": "GMTKN55 S22 system '22' (www.thch.uni-bonn.de/tc.old/downloads/GMTKN/GMTKN55/S22.tar, coord in bohr); S22 set, Jurečka et al. 2006 (Ref. [6])",
+    "geometry_label": "s22n22"
+  },
+  "instance_id": "Molecule/C12H12O2-s22n22_q0_s0_none",
+  "rows": [
+    {
+      "energy": -614.9097,
+      "sigma": 0.0002,
+      "energy_variance": null,
+      "dof": 100,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "LapNet",
+      "method_detail": "Forward Laplacian, KFAC",
+      "method_as_published": "LapNet [VMC, Forward Laplacian, KFAC]",
+      "family": "transformer / ViT",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "R. Li, H. Ye, D. Jiang, X. Wen, C. Wang, Z. Li, X. Li, D. He, J. Chen, W. Ren & L. Wang, A computational framework for neural network-based variational Monte Carlo with Forward Laplacian, Nat. Mach. Intell. 6, 209–219 (2024), arXiv:2307.08214, doi:10.1038/s42256-024-00794-x",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-12",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-12",
+        "method": "source text of arXiv:2307.08214 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; single reading",
+        "reported_as": "-614.9097(2)",
+        "note": "Nat. Mach. Intell. 6, 209, Supplementary Table 9 system 11 ('Equilibrium'), SI text line 305; same digits in the arXiv text | Hartree, all-electron total energy, basis-free; closed shell. S22 system 22 (CCSD(T)/CBS[9] 0.01131 Ha = S22 reference 7.097 kcal/mol).",
+        "secondary_of": null,
+        "journal_read": {
+          "checked_on": "2026-12-02",
+          "scope": "value",
+          "method": "Nat. Mach. Intell. 6, 209-219 (2024), doi:10.1038/s42256-024-00794-x: Supplementary Information, publisher PDF 42256_2024_794_MOESM1_ESM.pdf (static-content.springer.com, sha256 d6a688da4874626b...), pypdf layout mode; compared with arXiv:2307.08214v1 (only version) PDF, pypdf plain mode (layout mode returned empty pages); version: Nat. Mach. Intell. 6, 209 (2024) Supplementary Information + arXiv:2307.08214v1",
+          "location": "Supplementary Table 9, system 11 Phenol dimer, column Equilibrium (Ha)",
+          "reported_as": "-614.9097(2) Ha (total energy)",
+          "conversion": "total energy in Hartree as printed; stored = -614.9097, sigma = 0.0002 (last-digit parenthetical 2 x 10^-4)",
+          "note": "Supplementary Table 9, system 11 Phenol dimer, column Equilibrium (Ha): '-614.9097(2)' (my SI extraction line 305); arXiv v1 prints the same digits. Geometry equals the GMTKN55 S22 coord of the system (project's cached S22.tar); SI Note 2: 'The non-covalent systems ... are listed in Supplementary Table5 and the corresponding configurations can be found in Ref.[6]' (Jurecka et al. 2006, S22). S22 numbering of the 11 systems checked (2,3,4,5,8,9,13,16,17,20,22). The authors' released config lapnet/configs/s22.py (github.com/bytedance/LapNet, fetched 2026-12-02) has the same geometry (all pair distances within 0.001 A). Closed shell. Kind: VMC energy of the trained LapNet, evaluated by MCMC without parameter updates, standard error by reblocking (arXiv v1 Sec. 4.1) -> variational, sigma = 1 standard error. Own computation (primary). No duplicate on the instance: no other row carries this number. The journal article body (nature.com HTML/PDF) is behind the subscription wall from this connection on 2026-12-02 (the .pdf URL redirected to the abstract page; the laptop was on an Init7 line, not the ETH network); the energies are only in the Supplementary Information, which the publisher serves openly, so the journal reading of every number is complete. Methods statements (C6, C7) are from arXiv v1 Section 4.1.",
+          "source_entry": "JP3-arxiv-2307-08214#12 (qmbl-verify 2026-12-02, journal versions)"
+        }
+      }
+    }
+  ]
+}

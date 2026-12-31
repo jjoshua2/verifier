@@ -13,7 +13,7 @@ N = 8
 def _mps(inst, path, out):
     from . import mps
     state = mps.load(path, inst)
-    if inst["model"] in ("Hchain", "Hsheet"):      # no MPO: the contraction of mps_chem.py, which needs charges
+    if inst["model"] in I.MOLECULE_MODELS:      # no MPO: the contraction of mps_chem.py, which needs charges
         from . import chem, mps_chem
         p = chem.params(inst)
         qs = mps_chem.charges(state.tensors(), (p["n_up"], p["n_dn"]))
@@ -35,7 +35,7 @@ def _basis(inst, spec, out):
     params = chem.params(inst)
     mol, _ = chem_large.preflight(inst)
     n = int(mol.nao)
-    if params["n_up"] != params["n_dn"]:
+    if params["n_up"] != params["n_dn"] and inst["model"] in ("Hchain", "Hsheet"):
         raise ValueError("the Gaussian scorer requires equal spin counts")
     out.update(route="Gaussian hydrogen", n_orbitals=n, factorised=n > chem.MAX_ORBITALS)
     kind, path = EX.parse_spec(spec)
@@ -68,11 +68,19 @@ def _inputs(inst, seed):
         from . import quantum_dot as QD
         dot = QD.dot_of(inst)
         return QD.start_positions(rng, dot, N, QD.rms_radius(dot) / np.sqrt(2)), dot
+    if inst["model"] in I.SOLID_MODELS:
+        from . import solids
+        cell = solids.solid_of(inst)
+        return (rng.random((N, cell.n, 3)) @ cell.A).reshape(N, -1), cell
+    if I.in_space(inst):
+        from . import atoms
+        mol = atoms.molecule_of(inst)
+        return atoms.start_positions(rng, mol, N), mol
     if MOL.is_continuum_hydrogen(inst):
         mol = MOL.molecule_of(inst)
         return MOL.start_positions(rng, mol, N, MOL.MOLECULE["start_width"]), mol
     key = jax.random.PRNGKey(seed)
-    if inst["model"] in ("Hchain", "Hsheet"):
+    if inst["model"] in I.MOLECULE_MODELS:
         from . import chem
         p = chem.params(inst)
         hi = chem.hilbert(chem.n_orbitals(inst), p["n_up"], p["n_dn"])
@@ -126,6 +134,12 @@ def _sampled(inst, st, seed, out):
                               MOL.antisymmetry_gate(lp, system.n_up, system.n, 2, x,
                                                     np.asarray(lp(x)), np.random.default_rng(seed))])
         out["scope"] = "trap, Coulomb, repeat and exchange only"
+    elif inst["model"] in I.SOLID_MODELS:
+        from . import solids
+        out["checks"].extend([solids.coulomb_gate(system, system.coulomb(), x), *CT.state_gates(lp, system, x, seed=seed)])
+    elif I.in_space(inst):
+        from . import atoms
+        out["checks"].extend([atoms.coulomb_gate(system, x), *MOL.state_gates(lp, system, x, seed=seed)])
     elif MOL.is_continuum_hydrogen(inst):
         out["checks"].extend(MOL.state_gates(lp, system, x, seed=seed))
     elif system is None:
@@ -146,14 +160,14 @@ def _sampled(inst, st, seed, out):
 
 
 def run(inst, args):
+    from . import chem
     start = time.perf_counter()
     out = dict(instance_id=inst["instance_id"], instance_sha256=R.fingerprint(inst),
                verifier=R.VERSION, diagnostic_only=True, qualified=False, seed=args.seed, checks=[])
     try:
         if args.mps:
             _mps(inst, args.mps, out)
-        elif (inst["model"] in ("Hchain", "Hsheet") and not MOL.is_continuum_hydrogen(inst)
-              and _basis(inst, args.state, out)):
+        elif chem.is_chem(inst) and _basis(inst, args.state, out):              # a Gaussian basis, not electrons in space
             pass
         else:
             import jax

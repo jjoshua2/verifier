@@ -50,7 +50,7 @@ def basis_for(inst: dict, found: str | None = None) -> str:
         return "spin-half"
     if inst["model"] in ("Hubbard", "tJ", "Impurity"):
         return "electron"
-    if inst["model"] in ("Hchain", "Hsheet"):       # Gaussian basis: mps_chem.py, no MPO
+    if inst["model"] in I.MOLECULE_MODELS:       # Gaussian basis: mps_chem.py, no MPO
         from . import chem
         if chem.is_chem(inst):
             return "electron"
@@ -175,7 +175,7 @@ def load(path: str, inst: dict | None = None) -> MPSFile:
         want = basis_for(inst, basis)
         if basis != want:
             raise ValueError(f"instance {inst['instance_id']} needs local_basis {want!r}, file has {basis!r}")
-        if inst["model"] in ("Hchain", "Hsheet"):
+        if inst["model"] in I.MOLECULE_MODELS:
             from . import chem
             nao = int(chem.molecule(inst).nao)
             if n > chem.MAX_ORBITALS:
@@ -972,7 +972,7 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
                  + ("" if dev <= CLAIM_RTOL else "a wrong site order, local basis or fermion ordering, or a "
                     "different Hamiltonian, gives this"))
 
-    if inst["model"] in ("Hchain", "Hsheet"):       # Gaussian basis: no MPO
+    if inst["model"] in I.MOLECULE_MODELS:       # Gaussian basis: no MPO
         from . import mps_chem
         E = mps_chem.score(inst, mps, card, gate, lim, n_samples, seed, log)
         if E is None:
@@ -1119,7 +1119,7 @@ def _finish(card: dict, gates: list, E, div, t0, inst) -> dict:
     card["method"] = "exact MPS contraction"
     card["wall_s"] = time.perf_counter() - t0
     card["n_samples"] = card.get("sampling", {}).get("n_samples")
-    rec = I.target(inst)
+    rec = None if I.provisional(inst) else I.target(inst)
     if rec is not None and E is not None:
         card["record"] = {"energy_total": rec["energy"], "energy_per_site": rec["energy"] / div,
                           "method": rec.get("method"), "bound_type": rec.get("bound_type")}

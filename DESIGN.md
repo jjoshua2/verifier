@@ -219,7 +219,7 @@ claim rule below a projected or extrapolated energy (Decision):
 
 | family | first measurement | second measurement |
 |---|---|---|
-| spins | parallel tempering over exchanges on the J1 and J2 bonds (and graph distance 2), 256 chains x 16 replicas; NetKet's local estimator | Metropolis exchanges on the J1 and J2 bonds only, no tempering, 1024 chains (single flips for the transverse-field Ising model); the verifier's own estimator over the connected elements (`score.own_local_energy_fn`) |
+| spins | parallel tempering over exchanges on the J1 and J2 bonds (and graph distance 2), 256 chains x 16 replicas; NetKet's local estimator | Metropolis exchanges on the J1 and J2 bonds only, no tempering, 1024 chains, a sample every 4 sweeps, every sweep with `--plain`; movement is counted on every sweep, and the frozen-chain test covers the last quarter, 64 sweeps instead of 16 (single flips for the transverse-field Ising model); the verifier's own estimator over the connected elements (`score.own_local_energy_fn`) |
 | fermions, t-J | hops (nearest neighbours) and site exchanges 3:1, 64 chains; NetKet's estimator or the state's kernel | hops up to graph distance 2 and site exchanges 1:1, 128 chains; the verifier's own estimator (factorised Gaussian bases keep the verifier's determinant kernel) |
 | electron gas, hydrogen | all-electron Gaussian moves; Laplacian by reverse over reverse (forward Laplacian for the verifier's own states) | one-electron Gaussian moves, N times the burn-in moves (a move moves 1/N of the electrons); -1/2 lap psi / psi by central differences of psi itself, step 1e-4 of the electron spacing (1e-4 bohr for hydrogen), from log psi values alone (jax.hessian for the verifier's own states) |
 
@@ -342,6 +342,68 @@ no other region exists.
   exact with a cut H. <psi|H^2|psi> is not, it misses g^2 n^2 (M + 1) of the weight at the cutoff M. One empty level per tensor repairs it.
   The samples use the compiled operator, so an error in the matrix product operator or in the signs of the electrons shows as disagreement
   (tested with both).
+
+## Research fork (2026-12-30): atoms and molecules (`qrec_verify/atoms.py`)
+
+- **Shared code.** Potential, kinetic energies, chains and gates are molecule.py's, which hydrogen uses. `collect` takes an optional
+  proposal and `compression_gate` optional anchor points. Hydrogen's results are bit for bit as before (tested).
+- **Moves.** One Gaussian width is poor from Z = 3 on. All-electron moves use sigma(r) = step * scale(r) with the Hastings
+  ratio prod (sigma / sigma')^3 exp(...). One-electron moves are symmetric: the width is log-uniform between the tuned one
+  and 1 / (1 + Z) of it, so the two measurements share no rule. A test moves both through a known density.
+- **Floor.** Drop the electron repulsion (positive). The field of the nuclei is the average, with weights Z_I / Z, of atoms of
+  charge Z centred on each nucleus, and the sum of the N lowest levels is concave in the Hamiltonian (Ky Fan), so it is
+  at least that of one atom of charge Z, plus the nuclear repulsion.
+- **Anchors.** The first version pulled electrons to 1e-3 bohr of a nucleus and passed a well of width 1e-5 bohr. The maps now go
+  down to 1e-8 bohr.
+- **Open.** Weight in a region of space no map leads to, away from nuclei and from other electrons, stays unseen.
+
+## Research fork (2026-12-30): hydrogen solids (`qrec_verify/solids.py`)
+
+- **Shared code.** `Solid` is an electron-gas cell with protons. `continuum.collect` asks the cell for its Coulomb energy and its
+  finite-difference step, and the electron gas's own results stay bit for bit the same (compared on a 2D and a 3D cell).
+- **Neutral cell.** Electrons, protons and the attraction each carry a background term. The three cancel, so no background enters.
+- **Closed form.** A determinant of plain plane waves has uniform density and does not see the protons, so its energy is the
+  electron gas's Hartree-Fock energy plus the proton lattice's. Mixed plane waves test the attraction through the Slater rules.
+- **Floor.** Charges spread over spheres of radius a have a positive total energy with their self energies. Spreading lowers equal
+  charges' repulsion and changes electron and proton only within 2 a, where the remaining attraction has a lowest Neumann
+  level e(a) in a ball. So E >= N (e(a) - 1 / a), with the balls apart.
+- **Anchors on a torus.** The maps that pull an electron to a proton use its nearest image and only shrink, so they stay one to one.
+- **Open.** Weight that no map or crowded start leads to stays unseen, as for the electron gas.
+
+## Research fork (2026-12-30): spin chains and two clusters
+
+- Every new lattice goes through `hamiltonians.spin_lattice`, so the sampled Hamiltonian and the matrix product operator use the
+  same bonds. Hubbard's chain is an n x 1 strip with an open second axis, as for the Ising chain.
+- The 576-site kagome torus is one more entry of FRUSTRATED with a 36-site cell. Tests place each site on the infinite kagome
+  lattice and count bonds by brute force over images. The XC cylinder is counted the same way.
+- The chain is compared with a matrix from bit patterns, and at J2 = 1/2 with the exact dimer state.
+
+## Research fork (2026-12-30): pseudopotentials (`qrec_verify/ecp.py`)
+
+- **No locality approximation.** The projector is an integral over a sphere. A quadrature rule turned uniformly at random has the integral
+  as its mean for every psi, so the local energy is unbiased, at the price of noise where psi has angular momentum above the rule's
+  degree (5 and 7).
+- **Turns from a hash.** They depend on the bits of the configuration and on the seed, so energies can be repeated and a state cannot
+  know them in advance.
+- **Cost.** Pairs of an electron and a core are sorted by the size of their term, and blocks below 1e-10 hartree are skipped.
+- **Core polarization.** Part of the local potential, since eCEPP's cutoff is the same for all angular momenta. It couples electrons, so the
+  floor bounds the square of the summed fields by the number of fields times the sum of their squares.
+- **Which nuclei.** The row's `variant` text is matched as a whole and the cores must add up to `core_electrons`. Any other
+  wording is refused.
+
+## Research fork (2026-12-31): own orbitals in a large basis (`chem.own_integrals`)
+
+- For m orbitals the result has m^4 / 8 numbers and the half-transformed integrals m^2 n^2 / 4. The new route never holds the latter. It
+  is compared with pyscf's transformation to 1e-10 and takes over from 600 functions on, so results below stay as they were.
+- The saved file is named by a hash of the nuclei, the basis functions, the orbitals and the code, and carries a checksum. It is a cache of
+  the verifier's own machine: whoever can write there can also change the verifier.
+
+## Research fork (2026-12-30): atoms and molecules in a Gaussian basis
+
+- **Open shells.** NetKet's `from_pyscf_molecule` puts pyscf's (N_up, N_dn) into a space whose order is (down, up). With unequal
+  numbers the operator is therefore built from pyscf's transformed integrals, the route of a state's own orbitals.
+- **Basis files.** pyscf's loader returns every line of a file for an element that is not in it, which gives a wrong Hamiltonian without
+  an error. The verifier picks an element's lines itself and refuses an element without any. The files are part of the source digest.
 
 ## Open: ways not closed yet
 
