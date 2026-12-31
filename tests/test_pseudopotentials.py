@@ -211,7 +211,28 @@ def test_no_record_where_the_listed_energy_has_another_hamiltonian():
                 for k, n in ((1, "first"), (2, "second")))
         r = OV.combine(inst, a, b)
         assert ("cannot be compared" in r.get("listed_energies", "")) == other == (r["gap"] is None)
-        assert not (other and r["new_record"])
+        assert not (other and r["new_record"]) and (r["target"] is None) == other
+
+
+@pytest.mark.parametrize("listed", [True, False])
+@pytest.mark.parametrize("v,other", [("ecepp", True), ("eceppnocpp", False)])
+def test_no_claim_where_the_listed_energy_has_another_hamiltonian(monkeypatch, v, other, listed):
+    """A pair without any problem is verified. It is ready for a claim only where the listed energies mean the same, listed or not."""
+    import op_verify as OV
+    monkeypatch.setattr(OV.R, "audit", lambda *a, **k: [])
+    inst = BY[f"Be_q0_s0_none_{v}"]
+    inst = inst if listed else dict(inst, rows=[])
+    a, b = (dict(seed=k, energy_per_site=-1.02, sigma_per_site=1e-4, energy_total=-1.02, sigma_total=1e-4, status="pass", state_hash="x",
+                 variant=n, qualified=True) for k, n in ((1, "first"), (2, "second")))
+    r = OV.combine(inst, a, b)
+    assert r["verified"] and r["claim_ready"] != other
+    assert bool(r.get("first_state_candidate")) == (not other and not listed) and bool(r["new_record"]) == (not other and listed)
+
+
+def test_a_basis_instance_has_no_such_note():
+    d = json.loads((I.INSTANCES / "Atom" / "Be_q0_s0_sto3g.json").read_text())
+    assert A.not_comparable(d) is None
+    assert sum(A.not_comparable(x) is not None for x in ROWS) == 13
 
 
 @pytest.mark.parametrize("v", ["ecepp", "eceppnocpp"])

@@ -216,8 +216,8 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
                                and not r.get("defect") and out["energy_total"] < r["energy"]]
     from qrec_verify import atoms
     note = atoms.not_comparable(inst)
-    if note:                                # another Hamiltonian: no gap, no record and no check against listed values
-        out.update(listed_energies=note, gap=None, new_record=False, below_estimates=[])
+    if note:                                # another Hamiltonian: no comparison with a listed value and so no claim
+        out.update(listed_energies=note, target=None, gap=None, new_record=False, below_estimates=[], first_state_candidate=False)
     ex = None if note else I.exact_record(inst)
     if ex is not None:
         out["exact_check"] = I.exact_check(ex, out["energy_total"], out["sigma_total"])
@@ -225,7 +225,7 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
             problems.append("below the exact energy: a bug, not a result")
     out["problems"] = problems
     out["verified"] = not problems
-    out["claim_ready"] = not problems and (not out["below_estimates"] or out["second_sampler"])
+    out["claim_ready"] = not problems and not note and (not out["below_estimates"] or out["second_sampler"])
     if problems and out.get("first_state_candidate"):
         out["first_state_candidate"] = False
     if problems and out["new_record"]:

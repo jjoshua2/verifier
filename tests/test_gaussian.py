@@ -178,3 +178,14 @@ def test_two_electrons_move_at_once(second):
     assert (old > 0).sum(1).max() == 1
     q = np.random.default_rng(1).random(len(x)) ** 2
     np.testing.assert_allclose(visits(make(system, d), q).mean(0), q / q.sum(), atol=0.002)
+
+
+@pytest.mark.parametrize("second", [False, True])
+def test_one_orbital_has_no_two_electron_move(second):
+    """Hydrogen in STO-3G has one function and no other orbital to go to, so the sampler is built without that move."""
+    d = json.loads(json.dumps(BY["B_q0_s1_sto3g"]))
+    d.update(instance_id="test/H", n_electrons=1, rows=[])
+    d["params"].update(element="H", Z=1, N_up=1, N_dn=0)
+    system = Hm.build(d)
+    sampler = SC.second_sampler(system, d) if second else SC.default_sampler(system, d)
+    assert len(sampler.rule.rules) == 2

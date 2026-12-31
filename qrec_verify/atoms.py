@@ -456,7 +456,8 @@ def uhf_check(inst: dict, *, seed: int = 7, max_hours: float = 1.0, min_samples:
 
 def not_comparable(inst: dict) -> str | None:
     """Why the listed energies of an instance and a score belong to different Hamiltonians, or None."""
-    if inst.get("model") not in ("Atom", "Molecule") or "core-polarization term, " not in str(inst["params"].get("variant")):
+    from . import instance as I
+    if not I.in_space(inst) or not inst["params"].get("variant"):
         return None
     mol = molecule_of(inst)
     if mol.n < 2 or not any("polarization" in t for _, t in getattr(mol, "potentials", ())):

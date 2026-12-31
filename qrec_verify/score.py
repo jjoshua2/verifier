@@ -240,7 +240,7 @@ def fermion_sampler(system, n_chains: int | None = None, p_exchange: float | Non
     if total_n_only(system.hilbert):
         q = FERMION["p_move"]
         rules, probs = rules + [particle_move_rule(system)], [x * (1.0 - q) for x in probs] + [q]
-    if pairs:                                                           # atoms and molecules in a basis: "any" or "near"
+    if pairs and system.n_sites > 1:                                    # atoms and molecules in a basis: "any" or "near"
         q = BASIS["p_two"]
         rules, probs = rules + [two_moves_rule(system, pairs == "near")], [x * (1.0 - q) for x in probs] + [q]
     rule = nk.sampler.rules.MultipleRules(rules, probs)
@@ -267,7 +267,8 @@ def default_sampler(system, inst: dict):
 
 
 def second_sampler(system, inst: dict, *, spin_chains=None):
-    """(v1.12) The second measurement's sampler, sharing no rule with default_sampler: for spins plain Metropolis
+    """(v1.12) The second measurement's sampler, sharing no rule with default_sampler but for atoms and molecules in a Gaussian
+    basis: there both also move two electrons at once, the first to any empty orbital and the second to near ones. For spins plain Metropolis
     (no parallel tempering) with exchanges on the J1 and J2 bonds only (single flips for the transverse-field Ising
     model), SECOND["spin_chains"] chains; for fermions hops up to graph distance SECOND["hop_d_max"] and site
     exchanges in equal parts, SECOND["fermion_chains"] chains."""
