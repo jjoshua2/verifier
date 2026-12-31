@@ -1065,6 +1065,10 @@ files, validate transitive imports or eliminate selection bias.
 
 ## Reproduce the checks in a full checkout
 
+GitHub runs every test file on each pull request and on each push to `research-stable` (`.github/workflows/tests.yml`), split into groups
+that run side by side. Some files hold checks that run only when they are started as scripts, and the group `scripts` does that. A branch named `ci/...` runs them without a pull request. `python tests/ci.py GROUP` is the same on your own machine.
+The full pairs behind `QMBL_FULL_PAIR=1` and `QMBL_LOWER_FULL=1` stay out and show as skipped.
+
 ```bash
 python -m pip install -r requirements-test.txt -r requirements-mps.txt
 python -m pytest -q tests/test_research.py tests/test_zero_mean.py tests/test_pair.py
