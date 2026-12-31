@@ -322,9 +322,10 @@ def check(inst: dict, *, seed: int = 7, max_hours: float = 1.0, min_samples: int
     cell = solid_of(inst)
     model, exact = planewave_state(cell)
     card = evaluate(inst, model, {}, seed=seed, max_hours=max_hours, min_samples=min_samples, second=second)
-    z = (card["energy_total"] - exact) / card["sigma_total"]
+    done = card["energy_total"] is not None and card["sigma_total"] > 0             # a time cap leaves a card without an energy
+    z = float((card["energy_total"] - exact) / card["sigma_total"]) if done else float("inf")
     return {"instance_id": inst["instance_id"], "exact": exact, "energy": card["energy_total"], "sigma": card["sigma_total"],
-            "z": z, "status": card["status"], "gates": card["gates"], "physics_gates": card["physics_gates"],
+            "z": z, "status": card["status"], "gates": card["gates"], "physics_gates": card.get("physics_gates"),
             "pass": bool(abs(z) < 4 and card["status"] != "fail")}
 
 
