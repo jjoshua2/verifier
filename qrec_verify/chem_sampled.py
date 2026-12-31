@@ -1,0 +1,276 @@
+"""Any state in a Gaussian basis of more than chem.MAX_ORBITALS (128) orbitals: local energies with random excitations.
+
+A configuration of N electrons in n orbitals is connected with up to N n others by moving one electron and N^2 n^2 / 4 by moving two,
+millions for some rows, too many to ask a state for on every sample. So the local energy
+
+    E(x) = H_xx + sum over electrons i and empty orbitals a of h_x(a, i) R(i -> a)
+                + sum over pairs of electrons i < j and empty orbitals a, b of (ai|bj) R(i -> a, j -> b)
+
+is estimated. R is psi(y) / psi(x) with the fermions' sign; for two electrons of one spin both orders of a and b count, which gives the
+exchange integral. The verifier draws DOUBLES terms of the last sum with known probabilities P(i, j) p_i(a) p_j(b) and averages the term
+over its probability. Up to SINGLES terms of the first sum are all counted, and above that so many are drawn with probabilities q(a, i).
+Both averages are right for every psi and every x, so the energy keeps its meaning: the mean of E(x) over |psi|^2 is the state's energy.
+A single E(x) carries extra noise. The error bar contains it, and the variance on the card is too large by it, so an exact state does
+not show zero variance here.
+
+Probabilities. |(ai|bj)| <= s_i(a) s_j(b) with s_i(a) = sqrt((ai|ai)), so p_i(a) follows s_i(a) and P(i, j) the product of the sums of
+s_i and s_j. q follows |h_x(a, i)|. Each has a small constant part, so no weight is large unless R is. The first measurement and the
+second use other constant parts and other random numbers. Electrons (pairs) come from one draw in each of so many equal parts of the
+cumulative probabilities, which spreads the draws.
+
+The random numbers come from the score's seed, a hash of all configurations of one call and the place in the call. The same call gives
+the same answer, which the plain evaluation needs. A configuration that comes back, as the Hartree-Fock one does in half of all samples
+of many states, gets new draws each time. With draws fixed by the configuration alone, their error on such a one would never average
+out, and the error bar would not show it.
+
+Integrals: the Cholesky vectors of chem_large.py, and from them (pq|rr) and (pr|rq), n^2 (n + 1) / 2 numbers each.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import itertools
+
+import numpy as np
+
+from . import chem_large as CL
+
+DOUBLES = 1024                # draws of (pair of electrons, a, b) for each configuration
+SINGLES = 1024                # single excitations counted one by one, or drawn if there are more
+MAX_TABLES_GB = 6.0           # for (pq|rr) and (pr|rq)
+FLAT = (0.05, 0.3)            # constant part of the probabilities, first and second measurement
+ROWS = 1 << 15                # configurations per call of the state
+
+
+def standard(second: bool) -> dict:
+    """The settings of a full score, which the audit asks for."""
+    return dict(doubles=DOUBLES, singles=SINGLES, constant_part=FLAT[bool(second)])
+
+
+def tables(ints: dict) -> dict:
+    """What a configuration needs: h, the Cholesky vectors by pair, (pq|rr), (pr|rq) and sqrt((pq|pq))."""
+    if "sampled" not in ints:
+        n, Lp, at = ints["n_orb"], ints["Lp"], CL.pair_index(ints["n_orb"])
+        need = 8e-9 * n * n * (n + 1)
+        if need > MAX_TABLES_GB:
+            raise ValueError(f"a general state in {n} orbitals needs {need:.1f} GB for two tables of integrals, over the limit of "
+                             f"{MAX_TABLES_GB:g} GB (chem_sampled.MAX_TABLES_GB). Determinants need none of them")
+        p, q = np.tril_indices(n)
+        by_pair = np.ascontiguousarray(Lp.T)
+        exchange = np.empty((len(p), n))
+        for r in range(n):
+            A = by_pair[at[r]]
+            exchange[:, r] = (A @ A.T)[p, q]
+        ints["sampled"] = dict(L=by_pair, at=at, coulomb=by_pair @ Lp[:, at[np.arange(n), np.arange(n)]], exchange=exchange,
+                               size=np.sqrt(np.sum(by_pair ** 2, axis=1))[at])
+    return ints["sampled"]
+
+
+def keys(x, seed: int, second: bool) -> np.ndarray:
+    """One random key for each row of x, from all of x and the place in it."""
+    import jax
+    all_of_it = hashlib.blake2b(np.packbits(np.asarray(x) > 0.5).tobytes(), digest_size=16).digest()
+    words = np.random.SeedSequence([seed, 0xD0B1, int(second), len(x), *np.frombuffer(all_of_it, np.uint32)]).generate_state(1, np.uint64)
+    return np.asarray(jax.random.split(jax.random.PRNGKey(int(words[0] >> np.uint64(2))), len(x)))
+
+
+class LocalEnergy:
+    """(variables, x) -> local energies of any state on a chem_large.FactorisedHamiltonian."""
+    sampled_doubles = True
+    description = ("random single and double excitations with known probabilities, right on average (chem_sampled.py), cross-checked "
+                   "against plain loops on the same draws")
+
+    def __init__(self, system, model, *, seed: int, second: bool = False, doubles: int = DOUBLES, singles: int = SINGLES):
+        import jax
+        self.ints, self.model, self.seed, self.second = system.hamiltonian.ints, model, int(seed), bool(second)
+        self.n, self.counts = self.ints["n_orb"], (system.meta["n_dn"], system.meta["n_up"])
+        self.t = tables(self.ints)
+        N = sum(self.counts)
+        self.pairs = np.array(list(itertools.combinations(range(N), 2)), int).reshape(-1, 2)
+        self.doubles, self.singles = int(doubles) if len(self.pairs) else 0, int(singles)
+        self.drawn_singles = self.singles if N * self.n > self.singles else 0
+        self.rows = 1 + (self.drawn_singles or N * self.n) + self.doubles       # asked of the state for each configuration
+        self.last = None                                                        # (configurations, keys) of the last call
+        self._plan = jax.jit(jax.vmap(self._one))
+        self._sum = jax.jit(lambda logs, w: _reduce(logs, w))
+        self._apply = jax.jit(lambda v, y: model.apply(v, y))
+
+    def report(self) -> dict:
+        return dict(standard(self.second), doubles=self.doubles, singles=self.singles, configurations_per_sample=self.rows,
+                    singles_drawn=bool(self.drawn_singles),
+                    note="variance_total includes the noise of the draws, so it is above the variance of the state")
+
+    def _one(self, x, key):
+        """(diagonal, configurations (rows, 2 n), their factors) of one configuration."""
+        import jax
+        import jax.numpy as jnp
+        n, (nd, nu) = self.n, self.counts
+        N = nd + nu
+        t, h = self.t, jnp.asarray(self.ints["h"])
+        at, J, K, L = (jnp.asarray(t[k]) for k in ("at", "coulomb", "exchange", "L"))
+        occ = x > 0.5
+        modes = jnp.concatenate([jnp.nonzero(occ[:n], size=nd)[0], n + jnp.nonzero(occ[n:], size=nu)[0]])
+        orb, spin = modes % n, jnp.asarray(np.repeat([0, 1], [nd, nu]))
+        same = (spin[:, None] == spin[None]).astype(float)
+        dd = at[orb, orb]
+        diag = self.ints["e_nuc"] + jnp.sum(h[orb, orb]) + 0.5 * jnp.sum(J[dd][:, orb]) - 0.5 * jnp.sum(K[dd][:, orb] * same)
+        before = jnp.concatenate([jnp.zeros(1, int), jnp.cumsum(occ.astype(int))])                 # occupied modes below
+
+        def between(a, i):
+            lo, hi = jnp.minimum(a, i), jnp.maximum(a, i)
+            return before[hi] - before[lo + 1]
+
+        def move(y, i, a, ok):
+            return jnp.where(ok, y.at[i].set(0).at[a].set(1), y)
+        x8 = x.astype(jnp.int8)
+        flat, u = FLAT[self.second], jax.random.uniform(key, (self.drawn_singles + self.doubles, 3))
+
+        def mixed(v, allowed):
+            """Probabilities that follow v on the allowed entries, with the constant part."""
+            v = v * allowed + 1e-300 * allowed
+            return (1 - flat) * v / jnp.sum(v) + flat * allowed / jnp.maximum(jnp.sum(allowed), 1)
+
+        def spread(p, v):
+            """One draw in each of len(v) equal parts of the cumulative probabilities."""
+            c = jnp.cumsum(p)
+            return jnp.minimum(jnp.searchsorted(c / c[-1], (jnp.arange(len(v)) + v) / len(v), side="right"), len(p) - 1)
+        # singles
+        i = jnp.repeat(jnp.arange(N), n)
+        a = jnp.tile(jnp.arange(n), N)
+        free = ~occ[a + n * spin[i]]
+        pa = at[a, orb[i]]
+        m1 = h[a, orb[i]] + jnp.sum(J[pa][:, orb], 1) - jnp.sum(K[pa][:, orb] * same[i], 1)
+        if self.drawn_singles:
+            q = mixed(jnp.abs(m1), free.astype(float))
+            k = spread(q, u[:self.drawn_singles, 0])
+            i, a, free, m1 = i[k], a[k], free[k], m1[k] / (q[k] * self.drawn_singles)
+        mode_a = a + n * spin[i]
+        w1 = jnp.where(free, m1 * (1 - 2 * (between(mode_a, modes[i]) % 2)), 0.0)
+        y1 = jax.vmap(move, (None, 0, 0, 0))(x8, modes[i], mode_a, free)
+        if not self.doubles:
+            return diag, jnp.concatenate([x8[None], y1]), jnp.concatenate([jnp.zeros(1), w1])
+        # doubles
+        empty = jnp.stack([~occ[:n], ~occ[n:]]).astype(float)[spin]                                # (N, n)
+        size = jnp.asarray(t["size"])[orb] * empty
+        p, total, pairs = jax.vmap(mixed)(size, empty), jnp.sum(size, 1), jnp.asarray(self.pairs)
+        P = mixed(total[pairs[:, 0]] * total[pairs[:, 1]], jnp.ones(len(pairs)))
+        cdf = jnp.cumsum(p, 1)
+        cdf = cdf / cdf[:, -1:]
+        u = u[self.drawn_singles:]
+        k = spread(P, u[:, 0])
+        e1, e2 = pairs[k, 0], pairs[k, 1]
+        draw = jax.vmap(lambda e, v: jnp.minimum(jnp.searchsorted(cdf[e], v, side="right"), n - 1))
+        a, b = draw(e1, u[:, 1]), draw(e2, u[:, 2])
+        ma, mb, mi, mj = a + n * spin[e1], b + n * spin[e2], modes[e1], modes[e2]
+        ok = (ma != mb) & ~occ[ma] & ~occ[mb]
+        v = jnp.sum(L[at[a, orb[e1]]] * L[at[b, orb[e2]]], 1)
+        inside = lambda q, lo, hi: ((q > jnp.minimum(lo, hi)) & (q < jnp.maximum(lo, hi))).astype(int)
+        swaps = between(mb, mj) + between(ma, mi) - inside(mj, ma, mi) + inside(mb, ma, mi)
+        w2 = jnp.where(ok, v * (1 - 2 * (swaps % 2)) / (P[k] * p[e1, a] * p[e2, b] * self.doubles), 0.0)
+        y2 = jax.vmap(lambda i, a, j, b, ok: move(move(x8, j, b, ok), i, a, ok))(mi, ma, mj, mb, ok)
+        return diag, jnp.concatenate([x8[None], y1, y2]), jnp.concatenate([jnp.zeros(1), w1, w2])
+
+    def __call__(self, variables, x):
+        import jax.numpy as jnp
+        x = np.asarray(x)
+        out, per = [], max(1, ROWS // self.rows)
+        self.last = x, keys(x, self.seed, self.second)
+        fill = lambda v: np.concatenate([v, np.repeat(v[:1], per - len(v), 0)]) if len(v) < per else v
+        for s in range(0, len(x), per):
+            part = x[s:s + per]
+            full = jnp.asarray(fill(part))
+            diag, y, w = self._plan(full, jnp.asarray(fill(self.last[1][s:s + per])))
+            logs = self._apply(variables, y.reshape(-1, y.shape[-1]).astype(full.dtype)).reshape(w.shape)
+            out.append(np.asarray(diag + self._sum(logs, w))[:len(part)])
+        return np.concatenate(out)
+
+    def plain(self, variables, x, key) -> np.ndarray:
+        """The same estimates by plain loops: the draws of `key` repeated in numpy, matrix elements from full integral matrices, signs by
+        moving electrons one at a time."""
+        import jax
+        import jax.numpy as jnp
+        n, (nd, nu), L = self.n, self.counts, self.ints["Lp"]
+        at, h = CL.pair_index(n), self.ints["h"]
+        eri = lambda p, q, r, s: float(L[:, at[p, q]] @ L[:, at[r, s]])
+        out = []
+        flat = FLAT[self.second]
+
+        def mixed(v, allowed):
+            return (1 - flat) * v / v.sum() + flat * allowed / allowed.sum()
+
+        def spread(p, v):
+            c = np.cumsum(p) / np.sum(p)
+            return [min(int(np.sum(c <= (k + t) / len(v))), len(p) - 1) for k, t in enumerate(v)]
+        for one, k1 in zip(np.asarray(x), key):
+            u = np.asarray(jax.random.uniform(jnp.asarray(k1), (self.drawn_singles + self.doubles, 3)))
+            occ = [int(m) for m in np.flatnonzero(one > 0.5)]
+            e = self.ints["e_nuc"] + sum(h[m % n, m % n] for m in occ)
+            for m, k in itertools.combinations(occ, 2):
+                e += eri(m % n, m % n, k % n, k % n) - (eri(m % n, k % n, k % n, m % n) if m // n == k // n else 0.0)
+            ys, ws, single = [one], [0.0], []
+
+            def hop(y, a, i):
+                z = y.copy()
+                z[i], z[a] = 0, 1
+                return z, (-1) ** int(np.sum(y[min(a, i) + 1:max(a, i)] > 0.5))
+            for i in occ:
+                for a in range(n):
+                    if one[a + n * (i // n)] < 0.5:
+                        single.append((i, a + n * (i // n), h[a, i % n] + sum(
+                            eri(a, i % n, k % n, k % n) - (eri(a, k % n, k % n, i % n) if k // n == i // n else 0.0) for k in occ)))
+            if self.drawn_singles:
+                m = np.array([s[2] for s in single])
+                q = mixed(np.abs(m) + 1e-300, np.ones(len(m)))
+                single = [(*single[k][:2], m[k] / (q[k] * self.drawn_singles)) for k in spread(q, u[:self.drawn_singles, 0])]
+            for i, a, m in single:
+                y, s = hop(one, a, i)
+                ys.append(y)
+                ws.append(s * m)
+            p, total = {}, {}
+            for i in occ:
+                empty = (one[n * (i // n):n * (i // n) + n] < 0.5).astype(float)
+                size = np.array([np.sqrt(eri(a, i % n, a, i % n)) for a in range(n)]) * empty
+                p[i], total[i] = mixed(size + 1e-300 * empty, empty), size.sum()
+            if self.doubles:
+                every = [(occ[r], occ[s]) for r, s in self.pairs]
+                P = mixed(np.array([total[i] * total[j] for i, j in every]), np.ones(len(every)))
+                v = u[self.drawn_singles:]
+                for k, (_, v1, v2) in zip(spread(P, v[:, 0]), v):
+                    i, j = every[k]
+                    a, b = (min(int(np.sum(np.cumsum(p[q]) / np.sum(p[q]) <= t)), n - 1) for q, t in ((i, v1), (j, v2)))
+                    ma, mb = a + n * (i // n), b + n * (j // n)
+                    if ma == mb:
+                        continue
+                    y, s1 = hop(one, mb, j)
+                    y, s2 = hop(y, ma, i)
+                    ys.append(y)
+                    ws.append(s1 * s2 * eri(a, i % n, b, j % n) / (P[k] * p[i][a] * p[j][b] * self.doubles))
+            logs = np.asarray(self.model.apply(variables, jnp.asarray(np.array(ys), dtype=np.asarray(x).dtype)))
+            with np.errstate(over="ignore", invalid="ignore"):
+                e = e + np.sum(np.array(ws)[1:] * np.exp(logs[1:] - logs[0]))
+            out.append(e)
+        return np.asarray(out)
+
+
+def _reduce(logs, w):
+    import jax.numpy as jnp
+    return jnp.sum(jnp.where(w == 0, 0, w * jnp.exp(logs - logs[:, :1])), 1)
+
+
+def kernel_check(kernel: LocalEnergy, variables, x, rtol: float, ek=None, at=None, count: int = 2) -> dict:
+    """The compiled estimates against `LocalEnergy.plain` on the same draws, for the first `count` of the rows `at` of the last call.
+    Without `at`, x is asked now."""
+    x = np.asarray(x)
+    if at is None:
+        ek, at = kernel(variables, x) if ek is None else ek, np.arange(len(x))
+        if kernel.last is None or not np.array_equal(kernel.last[0], x):
+            kernel(variables, x)
+    if not np.array_equal(kernel.last[0][at], x):
+        raise ValueError("the check asks for other configurations than the last call had")
+    x, ek = x[:count], np.asarray(ek)[:count]
+    ref = kernel.plain(variables, x, kernel.last[1][at][:count])
+    with np.errstate(invalid="ignore"):
+        rel = np.abs(ek - ref) / np.maximum(1.0, np.abs(ref))
+    return {"n": len(x), "max_abs_diff": float(np.max(np.abs(ek - ref))), "max_rel": float(np.max(rel)), "rtol": rtol,
+            "pass": bool(np.isfinite(ref).all() and np.isfinite(ek).all() and np.all(rel <= rtol)),
+            "estimator": "plain loops on the same draws"}

@@ -41,8 +41,7 @@ def _basis(inst, spec, out):
     kind, path = EX.parse_spec(spec)
     if kind != "det":
         if n > chem.MAX_ORBITALS:
-            raise ValueError(f"{n} orbitals: above {chem.MAX_ORBITALS} the verifier scores determinants (det:), an MPS file "
-                             "(--mps) or a sampled state in at most 128 orbitals of its own (score --orbitals)")
+            out["scope"] = "log psi only. A score draws double excitations at random (chem_sampled.py)"
         return False
     # Avoid _load_det here. It constructs all integrals before the shape check.
     phi = chem_large.load_det_state(path, inst)

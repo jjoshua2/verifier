@@ -1,0 +1,154 @@
+"""Sampled states above 128 orbitals: local energies with random double excitations (qrec_verify/chem_sampled.py).
+
+    python -m pytest tests/test_chem_sampled.py
+"""
+import json
+from pathlib import Path
+import sys
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+pytest.importorskip("pyscf")
+jax.config.update("jax_enable_x64", True)
+import flax.linen as nn  # noqa: E402
+from qrec_verify import chem, chem_large as CL, chem_sampled as CS, hamiltonians as Hm, instance as I  # noqa: E402
+
+
+class Rough(nn.Module):
+    """Any function without a symmetry: a sum of orbital terms, pair terms and a sign that changes."""
+    n: int
+
+    @nn.compact
+    def __call__(self, x):
+        r = np.random.default_rng(1)
+        a, B, c = r.normal(size=self.n) * 0.3, r.normal(size=(self.n, self.n)) * 0.1, r.normal(size=self.n)
+        x = x.astype(float)
+        return x @ a + jnp.einsum("bi,ij,bj->b", x, B, x) + 1j * jnp.pi * (jnp.sin(3 * (x @ c)) > 0)
+
+
+def small(monkeypatch, n_up, n_dn, element="B", basis="6-311g"):
+    monkeypatch.setattr(chem, "MAX_ORBITALS", 1)
+    d = json.loads((I.INSTANCES / "Atom" / "B_q0_s1_sto3g.json").read_text())
+    Z = {"Li": 3, "Be": 4, "B": 5}[element]
+    d.update(instance_id="test/atom", n_electrons=n_up + n_dn, rows=[])
+    d["params"].update(element=element, Z=Z, charge=Z - n_up - n_dn, N_up=n_up, N_dn=n_dn, basis=basis)
+    system = Hm.build(d)
+    assert system.hamiltonian.factorised
+    return d, system
+
+
+def some(system, k, seed=0):
+    n, nd, nu = system.hamiltonian.ints["n_orb"], system.meta["n_dn"], system.meta["n_up"]
+    r, x = np.random.default_rng(seed), np.zeros((k, 2 * n))
+    for row in x:
+        row[r.choice(n, nd, replace=False)] = 1
+        row[n + r.choice(n, nu, replace=False)] = 1
+    return x
+
+
+def exact(system, model, x):
+    ints, out = system.hamiltonian.ints, []
+    for row in x:
+        ys, ms = CL.connected(row, ints["h"], ints["Lp"], ints["e_nuc"])
+        lp = np.asarray(model.apply({}, jnp.asarray(np.concatenate([row[None], ys]))))
+        out.append(np.sum(ms * np.exp(lp[1:] - lp[0])))
+    return np.array(out)
+
+
+@pytest.mark.parametrize("n_up,n_dn,second,singles", [(3, 2, False, 1024), (3, 2, True, 40), (2, 2, True, 1024), (1, 0, False, 1024),
+                                                     (1, 0, False, 8), (1, 1, False, 20), (3, 0, True, 1024), (0, 2, False, 1024)])
+def test_the_average_over_the_draws_is_the_local_energy(monkeypatch, n_up, n_dn, second, singles):
+    d, system = small(monkeypatch, n_up, n_dn)
+    model, x = Rough(2 * system.n_sites), some(system, 3)
+    want = exact(system, model, x)
+    kernel, got = CS.LocalEnergy(system, model, seed=0, second=second, doubles=1024, singles=singles), []
+    for kernel.seed in range(40):
+        got.append(kernel({}, x))
+    got = np.array(got)
+    err = got.std(0, ddof=1) / np.sqrt(len(got))
+    assert np.all(np.abs(got.mean(0) - want) <= 4.5 * err + 1e-9), (got.mean(0) - want, err)
+    if n_up + n_dn > 1 or kernel.drawn_singles:
+        assert np.all(err > 0) and np.all(err < 0.1 * np.maximum(1, np.abs(want)))
+    else:
+        assert np.allclose(got, want, rtol=1e-10)
+
+
+@pytest.mark.parametrize("second", [False, True])
+def test_plain_loops_agree_and_errors_are_seen(monkeypatch, second):
+    d, system = small(monkeypatch, 3, 2)
+    model, x = Rough(2 * system.n_sites), some(system, 2, seed=4)
+    k = CS.LocalEnergy(system, model, seed=9, second=second, doubles=64, singles=30 if second else 1024)
+    assert bool(k.drawn_singles) == second
+    e = k({}, x)
+    assert CS.kernel_check(k, {}, x, 1e-9, ek=e)["pass"]
+    assert CS.kernel_check(k, {}, x[1:], 1e-9, ek=e[1:], at=[1])["pass"] and np.array_equal(k({}, x), e)        # the same call, the same draws
+    assert not CS.kernel_check(k, {}, x, 1e-9, ek=e + np.array([0, 1e-4]))["pass"]
+    with pytest.raises(ValueError, match="other configurations"):
+        CS.kernel_check(k, {}, x[1:], 1e-9, ek=e[1:], at=[0])
+    assert not CS.kernel_check(k, {}, x, 1e-9, ek=e * np.nan)["pass"]
+    assert not np.allclose(CS.LocalEnergy(system, model, seed=10, second=second, doubles=64)({}, x), e)
+    assert not np.allclose(CS.LocalEnergy(system, model, seed=9, second=not second, doubles=64)({}, x), e)
+
+
+def test_a_full_score_above_the_limit(monkeypatch):
+    """Beryllium in 6-311G, 13 functions, with the limit set below that: a CI vector of one configuration
+    with all its singles and doubles, whose energy is known.    It has an amplitude on hundreds of configurations, and both measurements agree with the energy."""
+    from qrec_verify import research as R, score as SC
+    d, system = small(monkeypatch, 2, 2, "Be")
+    model, energy = cisd(system)
+    for second in (False, True):
+        card = SC.evaluate(d, model, {"params": {}}, seed=5, second=second, min_samples=2 ** 14, system=system, log=lambda *_: None)
+        assert abs(card["energy_total"] - energy) < 4.5 * card["sigma_total"] < 0.01, (card["energy_total"], energy)
+        assert card["qualified"] and all(c["pass"] and c["n"] > 0 for c in card["kernel_checks"])
+        assert card["sampled_doubles"]["singles_drawn"] is False and "right on average" in card["local_energy"]
+        want = CS.standard(second)
+        assert all(card["sampled_doubles"][k] == v for k, v in want.items())
+
+
+def cisd(system):
+    """(module, energy) of the lowest state among one configuration, the one of lowest diagonal energy in the verifier's orbitals, and all
+    its single and double excitations. Diagonalised here with chem_large.connected."""
+    ints, n = system.hamiltonian.ints, system.n_sites
+    nd, nu = system.meta["n_dn"], system.meta["n_up"]
+    from itertools import combinations
+    strings = [np.array([[k in c for k in range(n)] for c in combinations(range(n), k)], np.int8) for k in (nd, nu)]
+    every = np.array([np.concatenate([a, b]) for a in strings[0] for b in strings[1]])
+    order = np.argsort([system.hamiltonian.diagonal(x) for x in every], kind="stable")
+    ref = every[order[0]]
+    space, _ = CL.connected(ref, ints["h"], ints["Lp"], ints["e_nuc"])
+    code = {x.tobytes(): k for k, x in enumerate(space)}
+    H = np.zeros((len(space),) * 2)
+    for k, x in enumerate(space):
+        for y, m in zip(*CL.connected(x, ints["h"], ints["Lp"], ints["e_nuc"])):
+            j = code.get(y.astype(np.int8).tobytes())
+            if j is not None:
+                H[j, k] = m
+    e, v = np.linalg.eigh(H)
+    bits = 1 << np.arange(2 * n, dtype=np.int64)
+    keys = space.astype(np.int64) @ bits
+    s = np.argsort(keys)
+    keys, vec = jnp.asarray(keys[s]), jnp.asarray(v[s, 0])
+
+    class Vector(nn.Module):
+        @nn.compact
+        def __call__(self, x):
+            c = (x > 0.5).astype(jnp.int64) @ jnp.asarray(bits)
+            k = jnp.minimum(jnp.searchsorted(keys, c), len(keys) - 1)
+            a = jnp.where(keys[k] == c, vec[k], 0.0)
+            return jnp.log(jnp.maximum(jnp.abs(a), 1e-30)) + 1j * jnp.pi * (a < 0)
+    return Vector(), float(e[0])
+
+
+def test_a_configuration_that_comes_back_gets_new_draws(monkeypatch):
+    """Fixed draws for each configuration would never average out over a chain that returns to it: then the error bar is wrong."""
+    d, system = small(monkeypatch, 2, 2, "Be")
+    model, x = Rough(2 * system.n_sites), some(system, 1)
+    want = exact(system, model, x)[0]
+    kernel = CS.LocalEnergy(system, model, seed=1, doubles=64)
+    e = np.concatenate([kernel({}, np.repeat(x, 500 + k, 0)) for k in range(4)])
+    assert len(np.unique(e)) == len(e) and abs(e.mean() - want) < 4.5 * e.std() / np.sqrt(len(e))

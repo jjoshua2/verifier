@@ -485,12 +485,14 @@ def generic_local_energy(system, model, variables, x, chunk: int | None = None, 
 
 
 def kernel_check(system, model, variables, kernel, x, rtol: float | None = None, ek=None, *, control=None,
-                 fast=True, batch=None) -> dict:
+                 fast=True, batch=None, at=None) -> dict:
     """The local energies ek (or kernel(variables, x)) against the generic estimator on x. Since v1.11 the scorer
-    passes ek: values taken out of the full batch it measured, at positions the verifier draws."""
+    passes ek: values taken out of the full batch it measured, at the positions `at` that the verifier draws."""
     rtol = KERNEL_CHECK["rtol"] if rtol is None else rtol
     if getattr(system.hamiltonian, "factorised", False):     # (v1.10) large-basis hydrogen: no NetKet operator
-        from . import chem_large
+        from . import chem_large, chem_sampled
+        if getattr(kernel, "sampled_doubles", False):
+            return chem_sampled.kernel_check(kernel, variables, x, rtol, ek=ek, at=at)
         return chem_large.kernel_check(system, model, variables, kernel, x, rtol, ek=ek)
     how = {"batch": batch} if batch is not None else {} if fast else {"fast": False}
     if control is not None:
@@ -871,7 +873,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
                 z_b.append(kernel.zero_mean.pop().reshape(nc, block))
         idx = rng.choice(len(flat), size=min(KERNEL_CHECK["n" if b == 0 else "n_block"], len(flat)), replace=False)
         ctrl = z_b[-1].reshape(-1)[idx] if own and getattr(kernel, "compact_work", None) is not None else None
-        c = kernel_check(system, model, vs.variables, kernel, flat[idx], ek=e.reshape(-1)[idx], control=ctrl,
+        c = kernel_check(system, model, vs.variables, kernel, flat[idx], ek=e.reshape(-1)[idx], control=ctrl, at=idx,
                          fast=fast, batch=batch)
         if b == 0 and ctrl is not None and fallback and not c["pass"]:
             # The shortcut differs from the ordinary estimator on this state: say so and measure without it.
@@ -1051,6 +1053,11 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     sampler = second_sampler(system, inst, spin_chains=spin_chains) if second else default_sampler(system, inst)
     desc = sampler_description(inst, second, spin_chains=spin_chains)
     own = False
+    if getattr(system.hamiltonian, "factorised", False) and kernel is None:      # (research) any state above chem.MAX_ORBITALS
+        from . import chem_sampled
+        kernel = chem_sampled.LocalEnergy(system, model, seed=seed, second=second)
+        log(f"[score] {kernel.rows} connected configurations of each sample, the double excitations drawn at random")
+    drawn = getattr(kernel, "sampled_doubles", False)
     if second:
         # (v1.12) the other local-energy code: the verifier's own estimator, the submitted kernel unused (it was
         # checked in the first measurement); factorised integrals have no connected elements, so their states keep
@@ -1081,9 +1088,11 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
     card["stop"] = "budget" if ser["stop"] == "target" and not tgt else ser["stop"]
     card["kernel_checks"] = ser["kernel_checks"]          # since v1.11 also without a kernel: NetKet's values
     card["repeat_check"] = ser["repeat_check"]
+    if drawn:
+        card["sampled_doubles"] = kernel.report()
     if not getattr(system.hamiltonian, "factorised", False):
         card["speedups"] = ser["speedups"]                # how the independent local energies were evaluated
-    card["local_energy"] = (le_desc if second else "submitted kernel, cross-checked" if kernel is not None
+    card["local_energy"] = (kernel.description if drawn else le_desc if second else "submitted kernel, cross-checked" if kernel is not None
                             else "netket generic, cross-checked")
     if spin_guide is not None:
         card["guided_burn"] = ser["guided_burn"]
