@@ -1,5 +1,6 @@
 {
- "source": "pyscf 2.15.0",
+ "source": "pyscf 2.15.0 (Apache-2.0)",
+ "source of ecepp": "J. R. Trail and R. J. Needs, J. Chem. Phys. 146, 204107 (2017), CC BY 4.0, repository.cam.ac.uk/items/09dddc1a-3c6d-4d65-944f-fea0fd110a95, as copied by github.com/QMCPACK/pseudopotentiallibrary at commit ff8f002e7079",
  "ccecp": {
   "Li": {
    "core": 2,
