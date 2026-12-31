@@ -90,6 +90,23 @@ def test_hubbard_chain():
     assert small(n, nf, U) == pytest.approx(np.linalg.eigvalsh(H)[0], abs=1e-8)
 
 
+def test_fermi_sea_near_open_edges():
+    """The density of an open chain is not uniform: the U term from Slater determinants written out, and 33.6 on the instance."""
+    chain = lambda n, nf, b="O": {"model": "Hubbard", "lattice": "chain", "n_sites": n, "boundary": b,  # noqa: E731
+                                  "params": {"Nf": nf, "U": 8.0}, "rows": [], "instance_id": "t"}
+    n, nf = 6, 2
+    orb = np.linalg.eigh(-np.eye(n, k=1) - np.eye(n, k=-1))[1][:, :nf]
+    occ = list(combinations(range(n), nf))
+    w = np.array([np.linalg.det(orb[list(c)]) ** 2 for c in occ])
+    u = 8.0 * sum(a * b * len(set(p) & set(q)) for a, p in zip(w, occ) for b, q in zip(w, occ))
+    assert SC.fermi_sea_reference(chain(n, nf))["U_term"] == pytest.approx(u, abs=1e-10) and abs(u - 8.0 * nf * nf / n) > 0.1
+    r = SC.fermi_sea_reference(I.load("Hubbard/chain_24_O_10_8"))
+    assert r["U_term"] == pytest.approx(33.6, abs=1e-10) and r["expected_total"] == pytest.approx(r["E_kin_FS"] + 33.6, abs=1e-10)
+    assert SC.fermi_sea_reference(chain(6, 3, "P"))["U_term"] == 8.0 * 9 / 6
+    square = dict(chain(9, 2), lattice="square")                               # two electrons in three orbitals, two of them degenerate
+    assert SC.fermi_sea_reference(square)["expected_total"] is None
+
+
 def _count(pos, periods, length):
     """Pairs at this distance on the torus or cylinder, by brute force over images."""
     total = 0
