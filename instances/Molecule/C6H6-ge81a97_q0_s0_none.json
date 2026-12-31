@@ -1,0 +1,231 @@
+{
+  "model": "Molecule",
+  "lattice": "molecule",
+  "n_sites": 12,
+  "boundary": "O",
+  "n_electrons": 42,
+  "params": {
+    "formula": "C6H6",
+    "name": "benzene",
+    "charge": 0,
+    "N_up": 21,
+    "N_dn": 21,
+    "basis": "none",
+    "geometry": [
+      {
+        "el": "C",
+        "r": [
+          0,
+          2.63664,
+          0
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          2.28339,
+          1.31832,
+          0
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          2.28339,
+          -1.31832,
+          0
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          0,
+          -2.63664,
+          0
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          -2.28339,
+          -1.31832,
+          0
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          -2.28339,
+          1.31832,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0,
+          4.69096,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          4.0625,
+          2.34549,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          4.0625,
+          -2.34549,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0,
+          -4.69096,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          -4.0625,
+          -2.34549,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          -4.0625,
+          2.34549,
+          0
+        ]
+      }
+    ],
+    "geometry_source": "arXiv:2211.13672 Table VIII (bohr, lines 873-884); the paper takes them from the G2/G3 database (ref. [11], Curtiss et al.)"
+  },
+  "instance_id": "Molecule/C6H6-ge81a97_q0_s0_none",
+  "rows": [
+    {
+      "energy": -232.2205,
+      "sigma": 0.0002,
+      "energy_variance": null,
+      "dof": 42,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "FermiNet",
+      "method_detail": "small network, half the electrons moved per MCMC block (Sec. IV D, Table VI)",
+      "method_as_published": "FermiNet [VMC, small network, half the electrons moved per MCMC block (Sec. IV D, Table VI)]",
+      "family": "other NQS",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "I. von Glehn, J. S. Spencer and D. Pfau, A Self-Attention Ansatz for Ab-initio Quantum Chemistry, The Eleventh International Conference on Learning Representations (ICLR 2023), arXiv:2211.13672",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-12",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-12",
+        "method": "source text of arXiv:2211.13672 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; single reading",
+        "reported_as": "-232.2205(2)",
+        "note": "arXiv:2211.13672v2 Table II, text line 438 | Hartree, total energy, all-electron, basis-free; closed-shell singlet, N_up = N_dn",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -232.2393,
+      "sigma": 0.0001,
+      "energy_variance": null,
+      "dof": 42,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "Psiformer",
+      "method_detail": "small network, LayerNorm, half the electrons moved per MCMC block (Sec. IV D, Table VI)",
+      "method_as_published": "Psiformer [VMC, small network, LayerNorm, half the electrons moved per MCMC block (Sec. IV D, Table VI)]",
+      "family": "transformer / ViT",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "I. von Glehn, J. S. Spencer and D. Pfau, A Self-Attention Ansatz for Ab-initio Quantum Chemistry, The Eleventh International Conference on Learning Representations (ICLR 2023), arXiv:2211.13672",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-12",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-12",
+        "method": "source text of arXiv:2211.13672 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; single reading",
+        "reported_as": "-232.2393(1)",
+        "note": "arXiv:2211.13672v2 Table II, text line 438 | Hartree, total energy, all-electron, basis-free; closed-shell singlet, N_up = N_dn",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -232.24,
+      "sigma": 0.0001,
+      "energy_variance": null,
+      "dof": 42,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "Psiformer",
+      "method_detail": "small network, no LayerNorm, half the electrons moved per MCMC block (Sec. IV D, Table VI)",
+      "method_as_published": "Psiformer [VMC, small network, no LayerNorm, half the electrons moved per MCMC block (Sec. IV D, Table VI)]",
+      "family": "transformer / ViT",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "I. von Glehn, J. S. Spencer and D. Pfau, A Self-Attention Ansatz for Ab-initio Quantum Chemistry, The Eleventh International Conference on Learning Representations (ICLR 2023), arXiv:2211.13672",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-12",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-12",
+        "method": "source text of arXiv:2211.13672 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; single reading",
+        "reported_as": "-232.2400(1)",
+        "note": "arXiv:2211.13672v2 Table II, text line 438 | Hartree, total energy, all-electron, basis-free; closed-shell singlet, N_up = N_dn",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -232.2389,
+      "sigma": 0.0001,
+      "energy_variance": null,
+      "dof": 42,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "LapNet",
+      "method_detail": "Forward Laplacian, KFAC",
+      "method_as_published": "LapNet [VMC, Forward Laplacian, KFAC]",
+      "family": "transformer / ViT",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "R. Li, H. Ye, D. Jiang, X. Wen, C. Wang, Z. Li, X. Li, D. He, J. Chen, W. Ren & L. Wang, A computational framework for neural network-based variational Monte Carlo with Forward Laplacian, Nat. Mach. Intell. 6, 209–219 (2024), arXiv:2307.08214, doi:10.1038/s42256-024-00794-x",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-12",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-12",
+        "method": "source text of arXiv:2307.08214 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; single reading",
+        "reported_as": "-232.2389(1)",
+        "note": "Nat. Mach. Intell. 6, 209, Supplementary Table 6, SI text line 231; same digits in the arXiv text | Hartree, all-electron total energy, basis-free; closed shell, N_up = N_dn. Geometry: Psiformer arXiv:2211.13672 Table VIII (bohr), text lines 873-884; SI Note 2 cites it for the configurations",
+        "secondary_of": null,
+        "journal_read": {
+          "checked_on": "2026-12-02",
+          "scope": "value",
+          "method": "Nat. Mach. Intell. 6, 209-219 (2024), doi:10.1038/s42256-024-00794-x: Supplementary Information, publisher PDF 42256_2024_794_MOESM1_ESM.pdf (static-content.springer.com, sha256 d6a688da4874626b...), pypdf layout mode; compared with arXiv:2307.08214v1 (only version) PDF, pypdf plain mode (layout mode returned empty pages); version: Nat. Mach. Intell. 6, 209 (2024) Supplementary Information + arXiv:2307.08214v1",
+          "location": "Supplementary Table 6, row benzene, column LapNet (Ha)",
+          "reported_as": "-232.2389(1) Ha (total energy)",
+          "conversion": "total energy in Hartree as printed; stored = -232.2389, sigma = 0.0001 (last-digit parenthetical 1 x 10^-4)",
+          "note": "Supplementary Table 6, row benzene, column LapNet (Ha): '-232.2389(1)' (my SI extraction line 231); arXiv v1 prints the same digits. SI Note 2: 'The configurations of molecules studied in the main text Fig.3a can be found in Refs.[2,3]' (FermiNet PRR 2, 033429; Psiformer ICLR 2023); the instance carries the geometry of the same source, shared with the FermiNet/Psiformer rows of Table 6. The authors' released configs (lapnet/configs/ferminet_system_configs.py, psiformer_system_configs.py, github.com/bytedance/LapNet, fetched 2026-12-02) have the same geometry (all pair distances equal to 1e-4 bohr). Closed shell. Kind: VMC energy of the trained LapNet, evaluated by MCMC without parameter updates, standard error by reblocking (arXiv v1 Sec. 4.1) -> variational, sigma = 1 standard error. Own computation (primary). No duplicate on the instance: no other row carries this number. The journal article body (nature.com HTML/PDF) is behind the subscription wall from this connection on 2026-12-02 (the .pdf URL redirected to the abstract page; the laptop was on an Init7 line, not the ETH network); the energies are only in the Supplementary Information, which the publisher serves openly, so the journal reading of every number is complete. Methods statements (C6, C7) are from arXiv v1 Section 4.1.",
+          "source_entry": "JP3-arxiv-2307-08214#25 (qmbl-verify 2026-12-02, journal versions)"
+        }
+      }
+    }
+  ]
+}

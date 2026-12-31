@@ -1,0 +1,178 @@
+{
+  "model": "Molecule",
+  "lattice": "molecule",
+  "n_sites": 15,
+  "boundary": "O",
+  "n_electrons": 52,
+  "params": {
+    "formula": "C6H8O",
+    "name": "Benzene-water complex",
+    "charge": 0,
+    "N_up": 26,
+    "N_dn": 26,
+    "basis": "none",
+    "geometry": [
+      {
+        "el": "C",
+        "r": [
+          1.44567869305611,
+          -1.08344819843769,
+          -2.28192543983459
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          0.87458859086037,
+          1.48833391368389,
+          -2.28260850906372
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          0.5897223174572,
+          2.77489134967327,
+          0
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          0.87458859086037,
+          1.48833391368389,
+          2.28260850906372
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          1.44567869305611,
+          -1.08344819843769,
+          2.28192543983459
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          1.7320465862751,
+          -2.3686020642519,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.66499493718148,
+          -2.08069017231465,
+          -4.05185413360596
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0.64590446352959,
+          2.48453828990459,
+          -4.05167722702026
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0.1441249370575,
+          4.76908847987652,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0.64590446352959,
+          2.48453828990459,
+          4.05167722702026
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.66499493718148,
+          -2.08069017231465,
+          4.05185413360596
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          2.17963860630989,
+          -4.36265161335469,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          -4.98604943156242,
+          -2.23466136753559,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          -3.62279869914055,
+          0.25409747958183,
+          0
+        ]
+      },
+      {
+        "el": "O",
+        "r": [
+          -5.29901768565178,
+          -0.44962992966175,
+          0
+        ]
+      }
+    ],
+    "geometry_source": "GMTKN55 S22 system '17' (www.thch.uni-bonn.de/tc.old/downloads/GMTKN/GMTKN55/S22.tar, coord in bohr); S22 set, Jurečka et al. 2006 (Ref. [6])",
+    "geometry_label": "s22n17"
+  },
+  "instance_id": "Molecule/C6H8O-s22n17_q0_s0_none",
+  "rows": [
+    {
+      "energy": -308.6756,
+      "sigma": 0.0001,
+      "energy_variance": null,
+      "dof": 52,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "LapNet",
+      "method_detail": "Forward Laplacian, KFAC",
+      "method_as_published": "LapNet [VMC, Forward Laplacian, KFAC]",
+      "family": "transformer / ViT",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "R. Li, H. Ye, D. Jiang, X. Wen, C. Wang, Z. Li, X. Li, D. He, J. Chen, W. Ren & L. Wang, A computational framework for neural network-based variational Monte Carlo with Forward Laplacian, Nat. Mach. Intell. 6, 209–219 (2024), arXiv:2307.08214, doi:10.1038/s42256-024-00794-x",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-12",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-12",
+        "method": "source text of arXiv:2307.08214 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; single reading",
+        "reported_as": "-308.6756(1)",
+        "note": "Nat. Mach. Intell. 6, 209, Supplementary Table 9 system 9 ('Equilibrium'), SI text line 303; same digits in the arXiv text | Hartree, all-electron total energy, basis-free; closed shell. S22 system 17 (CCSD(T)/CBS[9] 0.00522 Ha = S22 reference 3.275 kcal/mol).",
+        "secondary_of": null,
+        "journal_read": {
+          "checked_on": "2026-12-02",
+          "scope": "value",
+          "method": "Nat. Mach. Intell. 6, 209-219 (2024), doi:10.1038/s42256-024-00794-x: Supplementary Information, publisher PDF 42256_2024_794_MOESM1_ESM.pdf (static-content.springer.com, sha256 d6a688da4874626b...), pypdf layout mode; compared with arXiv:2307.08214v1 (only version) PDF, pypdf plain mode (layout mode returned empty pages); version: Nat. Mach. Intell. 6, 209 (2024) Supplementary Information + arXiv:2307.08214v1",
+          "location": "Supplementary Table 9, system 9 Benzene-water complex, column Equilibrium (Ha)",
+          "reported_as": "-308.6756(1) Ha (total energy)",
+          "conversion": "total energy in Hartree as printed; stored = -308.6756, sigma = 0.0001 (last-digit parenthetical 1 x 10^-4)",
+          "note": "Supplementary Table 9, system 9 Benzene-water complex, column Equilibrium (Ha): '-308.6756(1)' (my SI extraction line 303); arXiv v1 prints the same digits. Geometry equals the GMTKN55 S22 coord of the system (project's cached S22.tar); SI Note 2: 'The non-covalent systems ... are listed in Supplementary Table5 and the corresponding configurations can be found in Ref.[6]' (Jurecka et al. 2006, S22). S22 numbering of the 11 systems checked (2,3,4,5,8,9,13,16,17,20,22). The authors' released config lapnet/configs/s22.py (github.com/bytedance/LapNet, fetched 2026-12-02) has the same geometry (all pair distances within 0.001 A). Closed shell. Kind: VMC energy of the trained LapNet, evaluated by MCMC without parameter updates, standard error by reblocking (arXiv v1 Sec. 4.1) -> variational, sigma = 1 standard error. Own computation (primary). No duplicate on the instance: no other row carries this number. The journal article body (nature.com HTML/PDF) is behind the subscription wall from this connection on 2026-12-02 (the .pdf URL redirected to the abstract page; the laptop was on an Init7 line, not the ETH network); the energies are only in the Supplementary Information, which the publisher serves openly, so the journal reading of every number is complete. Methods statements (C6, C7) are from arXiv v1 Section 4.1.",
+          "source_entry": "JP3-arxiv-2307-08214#26 (qmbl-verify 2026-12-02, journal versions)"
+        }
+      }
+    }
+  ]
+}

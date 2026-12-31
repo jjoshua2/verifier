@@ -428,6 +428,11 @@ def main(argv=None):
         report = QD.info(inst) if a.cmd == "info" else QD.determinant_check(inst)
         print(SC.to_json(report))
         return 0 if a.cmd == "info" or report["pass"] else 1
+    if inst["model"] in I.ATOM_MODELS and a.cmd in ("info", "neel-check"):
+        from qrec_verify import atoms
+        report = atoms.info(inst) if a.cmd == "info" else atoms.uhf_check(inst)
+        print(SC.to_json(report))
+        return 0 if a.cmd == "info" or report["pass"] else 1
     if a.cmd == "info" and MOL.is_continuum_hydrogen(inst):     # (v1.10) hydrogen in continuous space
         mol = MOL.molecule_of(inst)
         t, q = I.target(inst), I.record(inst)
@@ -697,7 +702,8 @@ def main(argv=None):
     model, variables = st.model, st.variables
     if EX.continuous(inst):
         ev, unit = ((CT.evaluate, "E/electron") if inst["model"] in I.HEG_MODELS else
-                    (QD.evaluate, "E (total)") if inst["model"] == "QDot2D" else (MOL.evaluate, "E/atom"))
+                    (QD.evaluate, "E (total)") if inst["model"] == "QDot2D" else
+                    (R.AT.evaluate, "E (total)") if inst["model"] in I.ATOM_MODELS else (MOL.evaluate, "E/atom"))
         card = ev(inst, model, variables, seed=a.seed, max_hours=a.max_hours,
                   min_samples=a.min_samples, state_id=str(pathlib.Path(a.params or a.state)), second=a.second,
                   chunk=a.chunk_size or 64,    # (v1.14.2) --chunk-size bounds the local-energy batches here too

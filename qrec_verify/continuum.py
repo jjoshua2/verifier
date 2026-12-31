@@ -500,6 +500,7 @@ def continuity_gates(lp: Callable, x: np.ndarray, n: int, dim: int, path_vector:
 
 COMPRESSION = dict(per_chain=32, global_c=(0.98, 0.9, 0.7, 0.5), pair_c=(0.5, 0.1), n_pairs=8,
                    levels=(2.0, 5.0, 10.0), delta=1e-6, margin=20.0, chunk=1024)
+ANCHOR_C = (2.0, 0.5, 0.1, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-8)      # one electron away from a nucleus, and ever closer to it
 
 
 def _spread(blocks: list, per_chain: int = COMPRESSION["per_chain"]) -> np.ndarray:
@@ -528,7 +529,8 @@ def _compression_columns(n_chains, block, min_samples, per_chain=COMPRESSION["pe
 
 
 def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cell | None = None,
-                     centre: np.ndarray | None = None, seed: int = 0, what: str = "", **kw) -> dict:
+                     centre: np.ndarray | None = None, seed: int = 0, what: str = "", anchors: np.ndarray | None = None,
+                     **kw) -> dict:
     """The samples carry the weight of |psi|^2 (v1.13).
 
     A state can put almost all of |psi|^2 where the local sampler never goes, for instance on configurations
@@ -541,7 +543,8 @@ def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cel
     and level b the mean over chains of the fraction with B >= b may exceed e^-b only by the Hoeffding
     margin sqrt(log(tests / delta) / (2 n_chains)), and no single B may exceed log(evaluations) + margin.
     A correct sampler fails with probability below delta + e^-margin. cell: periodic (the map acts on
-    fractional coordinates, pairs by the nearest image); otherwise centre is the point squeezed towards."""
+    fractional coordinates, pairs by the nearest image); otherwise centre is the point squeezed towards. anchors (atoms.py):
+    points towards which, and away from which, single electrons are moved as well, the nuclei."""
     c = dict(COMPRESSION, **kw)
     rng = np.random.default_rng([int(seed), 0xC5])
     x = np.asarray(x, dtype=float)
@@ -554,7 +557,8 @@ def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cel
         f -= np.floor(f)
     pairs = [tuple(map(int, rng.choice(n, 2, replace=False)))
              for _ in range(c["n_pairs"] if n >= 2 else 0)]
-    n_maps = len(c["global_c"]) + len(pairs) * len(c["pair_c"])
+    towards = [] if anchors is None else [(int(rng.integers(n)), np.asarray(a, float)) for a in anchors for _ in range(2)]
+    n_maps = len(c["global_c"]) + len(pairs) * len(c["pair_c"]) + len(towards) * len(ANCHOR_C)
 
     def transforms():
         # Yield one transform at a time. The usual 20 full batches of
@@ -576,6 +580,11 @@ def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cel
                 y = r.copy()
                 y[:, i] = r[:, j] + cc * dr
                 yield f"electron {i} to {j} x {cc:g}", y, dim * math.log(cc)
+        for i, a in towards:
+            for cc in ANCHOR_C:
+                y = r.copy()
+                y[:, i] = a + cc * (r[:, i] - a)
+                yield f"electron {i} to the point {np.round(a, 3).tolist()} x {cc:g}", y, dim * math.log(cc)
 
     def logabs(z):
         z = z.reshape(len(z), -1)

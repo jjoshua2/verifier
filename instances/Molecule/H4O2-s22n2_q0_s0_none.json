@@ -1,0 +1,106 @@
+{
+  "model": "Molecule",
+  "lattice": "molecule",
+  "n_sites": 6,
+  "boundary": "O",
+  "n_electrons": 20,
+  "params": {
+    "formula": "H4O2",
+    "name": "Water dimer",
+    "charge": 0,
+    "N_up": 10,
+    "N_dn": 10,
+    "basis": "none",
+    "geometry": [
+      {
+        "el": "O",
+        "r": [
+          -3.12829134861628,
+          -0.23300394043326,
+          0
+        ]
+      },
+      {
+        "el": "O",
+        "r": [
+          2.3550000389417,
+          0.19405350461602,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          -1.330537656943,
+          0.06034211441874,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          -3.85253284374873,
+          1.42432982102036,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          2.97818090518316,
+          -0.72286074981094,
+          -1.43347299098969
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          2.97818090518316,
+          -0.72286074981094,
+          1.43347299098969
+        ]
+      }
+    ],
+    "geometry_source": "GMTKN55 S22 system '02' (www.thch.uni-bonn.de/tc.old/downloads/GMTKN/GMTKN55/S22.tar, coord in bohr); S22 set, Jurečka et al. 2006 (Ref. [6])",
+    "geometry_label": "s22n2"
+  },
+  "instance_id": "Molecule/H4O2-s22n2_q0_s0_none",
+  "rows": [
+    {
+      "energy": -152.88309,
+      "sigma": 0.00006,
+      "energy_variance": null,
+      "dof": 20,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "LapNet",
+      "method_detail": "Forward Laplacian, KFAC",
+      "method_as_published": "LapNet [VMC, Forward Laplacian, KFAC]",
+      "family": "transformer / ViT",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "R. Li, H. Ye, D. Jiang, X. Wen, C. Wang, Z. Li, X. Li, D. He, J. Chen, W. Ren & L. Wang, A computational framework for neural network-based variational Monte Carlo with Forward Laplacian, Nat. Mach. Intell. 6, 209–219 (2024), arXiv:2307.08214, doi:10.1038/s42256-024-00794-x",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-12",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-12",
+        "method": "source text of arXiv:2307.08214 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; single reading",
+        "reported_as": "-152.88309(6)",
+        "note": "Nat. Mach. Intell. 6, 209, Supplementary Table 9 system 1 ('Equilibrium'), SI text line 295; same digits in the arXiv text | Hartree, all-electron total energy, basis-free; closed shell. S22 system 2 (CCSD(T)/CBS[9] 0.00795 Ha = S22 reference 4.989 kcal/mol).",
+        "secondary_of": null,
+        "journal_read": {
+          "checked_on": "2026-12-02",
+          "scope": "value",
+          "method": "Nat. Mach. Intell. 6, 209-219 (2024), doi:10.1038/s42256-024-00794-x: Supplementary Information, publisher PDF 42256_2024_794_MOESM1_ESM.pdf (static-content.springer.com, sha256 d6a688da4874626b...), pypdf layout mode; compared with arXiv:2307.08214v1 (only version) PDF, pypdf plain mode (layout mode returned empty pages); version: Nat. Mach. Intell. 6, 209 (2024) Supplementary Information + arXiv:2307.08214v1",
+          "location": "Supplementary Table 9, system 1 Water dimer, column Equilibrium (Ha)",
+          "reported_as": "-152.88309(6) Ha (total energy)",
+          "conversion": "total energy in Hartree as printed; stored = -152.88309, sigma = 6e-05 (last-digit parenthetical 6 x 10^-5)",
+          "note": "Supplementary Table 9, system 1 Water dimer, column Equilibrium (Ha): '-152.88309(6)' (my SI extraction line 295); arXiv v1 prints the same digits. Geometry equals the GMTKN55 S22 coord of the system (project's cached S22.tar); SI Note 2: 'The non-covalent systems ... are listed in Supplementary Table5 and the corresponding configurations can be found in Ref.[6]' (Jurecka et al. 2006, S22). S22 numbering of the 11 systems checked (2,3,4,5,8,9,13,16,17,20,22). The authors' released config lapnet/configs/s22.py (github.com/bytedance/LapNet, fetched 2026-12-02) has the same geometry (all pair distances within 0.001 A). Closed shell. Kind: VMC energy of the trained LapNet, evaluated by MCMC without parameter updates, standard error by reblocking (arXiv v1 Sec. 4.1) -> variational, sigma = 1 standard error. Own computation (primary). No duplicate on the instance: no other row carries this number. The journal article body (nature.com HTML/PDF) is behind the subscription wall from this connection on 2026-12-02 (the .pdf URL redirected to the abstract page; the laptop was on an Init7 line, not the ETH network); the energies are only in the Supplementary Information, which the publisher serves openly, so the journal reading of every number is complete. Methods statements (C6, C7) are from arXiv v1 Section 4.1.",
+          "source_entry": "JP3-arxiv-2307-08214#45 (qmbl-verify 2026-12-02, journal versions)"
+        }
+      }
+    }
+  ]
+}
