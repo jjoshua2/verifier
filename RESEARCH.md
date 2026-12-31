@@ -399,6 +399,8 @@ energy error of every state. Dense scores also check symmetry and nonnegative se
 before symmetrization. The sampled operator and MPS code use the same checked tensor.
 The Cholesky tolerance controls atomic-basis residuals only. Above a coefficient norm of 40
 it tightens from 10⁻¹⁰ to 10⁻¹³. Cards report the actual tolerance and rank.
+Import checks the saved diagnostics against these limits and the orbital route.
+Missing or inconsistent diagnostics prevent a verified pair.
 
 ## Any state above 128 orbitals
 
@@ -449,8 +451,11 @@ since threads that wait for busy cores slow this step down many times.
 
 When the second cut fits the memory and operation limits, the energies must agree within
 `1e-9 * max(1, abs(E))`. A skipped cut produces a warning. The sampling check also warns if it
-cannot run, including above 80 orbitals or when too many configurations are connected. Both scores of a pair contract the same sum, so a pair checks the
-contraction and not a second method. There is no variance on these rows.
+cannot run, including above 80 orbitals or when too many configurations are connected.
+For research evidence each card needs a matching contraction at a distinct cut or a passing
+molecular sampling check with at least 32 samples. When neither is available the exact energy
+remains on the card as a screen. A second cut checks the contraction, while both cuts share
+the same integrals. There is no variance on these rows.
 
 ## Variance of matrix product states
 

@@ -44,7 +44,9 @@ def test_hydrogen_orbital_evidence(tmp_path):
     assert R.provenance(attached, args) == plan
     c = card(inst, dict(energy_per_site=-.1, sigma_per_site=.01, status="pass", seed=4,
                         qualified=True, state_hash="h", variant="first"))
+    from qrec_verify import chem
     c["orbitals"] = {"sha256": R.file_digest(path), "n": 10}
+    c["integral_checks"] = chem.integrals(inst)["integral_checks"]
     R.stamp(inst, c, plan)
     for i, g in enumerate(c["kernel_checks"]):
         g.update(n=R.SC.KERNEL_CHECK["n" if not i else "n_block"], rtol=R.SC.KERNEL_CHECK["rtol"],

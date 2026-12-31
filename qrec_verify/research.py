@@ -204,7 +204,7 @@ def needs_cross_check(inst):
     return inst["model"] == "Impurity" or inst["model"] in I.BOSON_MODELS
 
 
-def sampling_cross_check(card):
+def sampling_cross_check(card, *, gaussian=False):
     """An exact expectation alone is useful as a screen, not a completed pair."""
     from .mps import SAMPLING_Z
     s = card.get("sampling")
@@ -212,7 +212,7 @@ def sampling_cross_check(card):
         return False
     checks = [g.get("status") for g in card["gates"] if isinstance(g, dict) and g.get("name") == "sampling"]
     if (checks != ["pass"] or type(s.get("seed")) is not int or s["seed"] != card.get("seed")
-            or type(s.get("n_samples")) is not int or s["n_samples"] < 512
+            or type(s.get("n_samples")) is not int or s["n_samples"] < (1 if gaussian else 512)
             or type(card.get("n_samples")) is not int or s["n_samples"] != card["n_samples"]
             or not finite_number(card.get("energy_total"))
             or not all(finite_number(s.get(k)) for k in
@@ -224,6 +224,9 @@ def sampling_cross_check(card):
     delta = s["mean_total"] - e
     real_ok = (abs(delta) < 1e-9 * max(1., abs(e)) and s["z"] == 0 if se == 0 else
                abs(s["z"]) <= SAMPLING_Z and math.isclose(delta / se, s["z"], abs_tol=1e-12))
+    if gaussian and se <= 1e-10 * max(1., abs(e)):
+        # mps_chem.sampling_check treats spread below this threshold as roundoff.
+        real_ok = abs(delta) < 1e-8 and s["z"] == 0
     return real_ok and abs(s["imag_mean"]) <= max(1e-10 * max(1., abs(e)), SAMPLING_Z * s["imag_stderr"])
 
 
@@ -245,8 +248,100 @@ def mpo_gauge(inst, card):
                  and g.get("name") == "gauge"] == ["pass"])
 
 
+def gaussian_integrals(inst, card):
+    """Validate saved diagnostics against the actual orbital route without rebuilding integrals."""
+    from . import chem, chem_large
+    d = card.get("integral_checks")
+    if not isinstance(d, dict) or not all(finite_number(d.get(k)) for k in (
+            "overlap_min", "overlap_max", "coefficient_norm", "orthogonality_error",
+            "max_coulomb_error", "max_exchange_error", "tolerance")):
+        return False
+    norm = d["coefficient_norm"]
+    if not (0 < norm <= chem.FRAME_NORM and d["overlap_min"] <= d["overlap_max"] and d["overlap_max"] > 0
+            and 0 <= d["orthogonality_error"] <= chem.FRAME_TOL and d["tolerance"] == chem.INTEGRAL_TOL
+            and 0 <= d["max_coulomb_error"] <= chem.INTEGRAL_TOL
+            and 0 <= d["max_exchange_error"] <= chem.INTEGRAL_TOL):
+        return False
+    frame = card.get("orbitals")
+    mps = card.get("kind") == "mps"
+    basis = chem.n_orbitals(inst)
+    n = basis
+    own = chem.FRAME_KEY in inst
+    if mps or "orbitals" in card:
+        if not isinstance(frame, dict) or type(frame.get("n")) is not int or not 0 < frame["n"] <= min(basis, chem.MAX_ORBITALS):
+            return False
+        n = frame["n"]
+        own = not mps or frame.get("kind") == "the file's own"
+        if mps and (type(frame.get("basis_functions")) is not int or frame["basis_functions"] != basis
+                    or (not own and (frame.get("kind") != "Loewdin" or n != basis))):
+            return False
+    p = chem.params(inst)
+    if n < max(p["n_dn"], p["n_up"]):
+        return False
+    # A supplied subspace can avoid unstable directions of the full overlap matrix.
+    if not own and (d["overlap_min"] <= 0 or not math.isclose(norm, d["overlap_min"] ** -0.5, rel_tol=1e-6)):
+        return False
+    columns = d.get("columns")
+    if not (isinstance(columns, list) and min(3, n) <= len(columns) <= min(4, n)
+            and all(type(i) is int and 0 <= i < n for i in columns) and columns == sorted(set(columns))):
+        return False
+    if n <= chem.MAX_ORBITALS:
+        return ("cd_rank" not in d and "cd_tol" not in d
+                and finite_number(d.get("min_self")) and d["min_self"] >= -1e-10
+                and finite_number(d.get("max_asymmetry")) and 0 <= d["max_asymmetry"] <= chem.INTEGRAL_TOL)
+    return ("min_self" not in d and "max_asymmetry" not in d
+            and type(d.get("cd_rank")) is int and 0 < d["cd_rank"] <= n * (n + 1) // 2
+            and finite_number(d.get("cd_tol")) and 0 < d["cd_tol"] <= chem_large.cd_tolerance(norm))
+
+
+def gaussian_mps_cross_check(inst, card):
+    """Require a different contraction cut or a checked sample from the molecular operator."""
+    from . import chem, chem_large, mps_chem
+    gates, e = card.get("gates"), card.get("energy_total")
+    if not isinstance(gates, list) or not finite_number(e):
+        return False
+    n = card["orbitals"]["n"]  # validated in gaussian_integrals
+
+    def status(name):
+        return [g.get("status") for g in gates if isinstance(g, dict) and g.get("name") == name]
+
+    cut_ok = False
+    if status("second cut") == ["pass"]:
+        second = card.get("second_cut")
+        if not (isinstance(second, dict) and type(second.get("cut")) is int and second["cut"] == n // 3
+                and type(card.get("cut")) is int and card["cut"] == n // 2
+                and finite_number(second.get("energy_total"))
+                and abs(second["energy_total"] - e) <= 1e-9 * max(1., abs(e))):
+            return False
+        cut_ok = second["cut"] != card["cut"]
+    elif status("second cut") != ["warn"] or "second_cut" in card:
+        return False
+    if status("sampling") == ["warn"]:
+        return cut_ok and "sampling" not in card
+    if not sampling_cross_check(card, gaussian=True):
+        return False
+    p = chem.params(inst)
+    conn = chem_large.n_connected(n, p["n_dn"], p["n_up"])
+    limit = int(mps_chem.MAX_CHECK_AMPLITUDES // conn)
+    s = card["sampling"]
+    return (n <= mps_chem.MAX_CHECK_ORBITALS and limit >= mps_chem.MIN_CHECK_SAMPLES
+            and type(s.get("connected_per_sample")) is int and s["connected_per_sample"] == conn
+            and s["n_samples"] <= limit and (cut_ok or s["n_samples"] >= mps_chem.MIN_CHECK_SAMPLES))
+
+
+def gaussian_problem(inst, card):
+    if inst["model"] in I.MOLECULE_MODELS:
+        from . import chem
+        if chem.is_chem(inst):
+            if not gaussian_integrals(inst, card):
+                return "missing or invalid Gaussian integral evidence"
+            if card.get("kind") == "mps" and not gaussian_mps_cross_check(inst, card):
+                return "missing or inconsistent Gaussian MPS cross-check"
+    return None
+
+
 def full_budget(inst, card, *, upstream=False):
-    if spin_screen(card):
+    if spin_screen(card) or (not upstream and gaussian_problem(inst, card)):
         return False
     if card.get("kind") == "mps":
         if (not upstream and not mpo_gauge(inst, card)) or (needs_cross_check(inst) and not sampling_cross_check(card)):
@@ -961,6 +1056,8 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
     require(type(c.get("seed")) is int and 0 <= c["seed"] < 2**32, "missing or invalid seed")
     require(c.get("qualified") is True and c.get("status") in ("pass", "warn"), "unqualified score")
     kernels = kernels and accelerated(c)
+    problem = gaussian_problem(inst, c)
+    require(problem is None, problem)
     require(c.get("full_budget") is True and full_budget(inst, c)
             and c.get("evidence") == ("accelerated" if kernels else "research"),
             "full budget not established")
