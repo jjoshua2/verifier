@@ -100,6 +100,14 @@ def test_a_projector_that_is_not_a_number_fails(bad):
     assert not r["pass"] and r["value"] == math.inf
 
 
+def test_a_comparison_that_overflows_fails():
+    """Both values can be finite and their difference and size not, and inf / inf is no number."""
+    big = 1.7e308 + 1.7e308j
+    for a, b in ((big, -big), (-big, big), (np.nan, 1.0), (1.0, np.nan), (np.inf, np.inf), (1.0, complex(0, np.inf))):
+        assert E.mismatch(a, b) == math.inf
+    assert E.mismatch(2.0 + 0j, 2.0) == 0.0 and E.mismatch(-3.0, -4.0) == 0.25 and E.mismatch(0.5, 0.0) == 0.5
+
+
 @pytest.mark.parametrize("second", [False, True])
 def test_rules_and_turns(second):
     from scipy.special import sph_harm_y

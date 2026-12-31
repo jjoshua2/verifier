@@ -163,6 +163,8 @@ def test_a_state_whose_phase_changed_is_refused(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("name,change", [
     ("prev", lambda a: a[:, :-1]), ("prev", lambda a: a[:-1]), ("prev", lambda a: a + 1.0), ("positions", lambda a: a[:-1]),
+    ("positions", lambda a: a[:, :1]), ("positions", lambda a: np.concatenate([a, a[:, :1]], 1)), ("positions", lambda a: None),
+    ("comp", lambda a: [np.zeros((256, 4, 6))] * 2),
     ("positions", lambda a: np.where(np.arange(a.size).reshape(a.shape) == 0, np.nan, a)), ("e_b", lambda a: [np.full_like(b, np.nan) for b in a]),
     ("l_b", lambda a: a[:-1])])
 def test_saved_arrays_that_do_not_fit_are_refused(tmp_path, monkeypatch, name, change):
@@ -176,6 +178,18 @@ def test_saved_arrays_that_do_not_fit_are_refused(tmp_path, monkeypatch, name, c
     with pytest.raises(CannotContinue):
         once(tmp_path, monkeypatch, "atom", False, stopping(path, 0))
     assert resume.beside(path).read_bytes() == before
+
+
+def test_the_slices_of_hydrogen_are_checked(tmp_path, monkeypatch):
+    """Hydrogen keeps slices of every block in place of single configurations: another number of them, or a missing block, is refused."""
+    for change in (lambda a: [b[:, :1] for b in a], lambda a: a[:-1], lambda a: [b[:, :, :-1] for b in a]):
+        path, real = tmp_path / "s.json", Checkpoint.save
+        with monkeypatch.context() as m, pytest.raises(Stop):
+            m.setattr(Checkpoint, "save", lambda self, vs, s, arrays, r: real(self, vs, s, dict(arrays, comp=change(arrays["comp"])), r))
+            once(tmp_path, monkeypatch, "hydrogen", False, stopping(path, 8))
+        with pytest.raises(CannotContinue):
+            once(tmp_path, monkeypatch, "hydrogen", False, stopping(path, 0))
+        resume.clear(path)
 
 
 def test_saves_take_a_small_share_of_the_time(tmp_path, monkeypatch):
