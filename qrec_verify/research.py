@@ -210,6 +210,8 @@ def standard_chains(inst, variant):
 
 
 def stamp(inst, card, meta):
+    if I.provisional(inst):
+        card["provisional"] = I.provisional(inst)
     if spin_screen(card, meta):
         card.update(spin_screen=True, qualified=False, __METRIC__=None,
                     beats_qmbl_bar=False, beats_project_bar=False)
