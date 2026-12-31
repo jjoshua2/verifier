@@ -33,6 +33,7 @@ from . import instance as I
 FORMAT = 2
 MODELS = I.SPIN_MODELS | I.BOSON_MODELS | {"Hubbard", "tJ"}       # sampled by score.collect_adaptive and tested to continue exactly
 AMPLITUDE_TOL = 1e-8          # as score.REPEAT_CHECK
+ENERGY_TOL = 1e-6           # the same for local energies, whose rounding grows near a node
 SAVE_SHARE = 20               # Walkers: a save waits until the run has gone on 20 times as long as the last one took
 CANNOT_CONTINUE = 4           # exit code of a score that refused a checkpoint, before any new sample
 
@@ -260,8 +261,9 @@ class Position(NamedTuple):
 class Walkers:
     """The checkpoint of molecule.collect: positions, log|psi| and the random key take the place of NetKet's sampler state."""
 
-    def __init__(self, checkpoint: Checkpoint, log_value, n_chains: int, block: int, n_burn: int, quarters: int):
+    def __init__(self, checkpoint: Checkpoint, log_value, n_chains: int, block: int, n_burn: int, quarters: int, energies=None):
         self.checkpoint, self.shape, self.n_burn, self.quarters = checkpoint, (n_chains, block), n_burn, quarters
+        self.energies = energies              # positions -> local energies, to ask the last ones again
         self.log_value = lambda x: np.asarray(log_value(x))
         self.sampler = SimpleNamespace(machine_pow=1.0)
         self.sampler_state, self.due, self.told = None, 0.0, False
@@ -281,6 +283,29 @@ class Walkers:
                 or any(len(arr[k]) != b or any(a.shape != self.shape for a in arr[k]) for k in ("e_b", "tl_b", "tg_b", "l_b"))
                 or len(arr["m_b"]) != b * self.quarters or any(a.shape != (n,) for a in arr["m_b"])):
             raise CannotContinue("inconsistent burn or production history")
+        x = np.asarray(self.sampler_state.σ)
+        where, kept = [arr["prev"]], arr.get("positions")
+        if kept is not None:
+            where.append(kept)
+        else:
+            where += arr["comp"]
+        if (arr["prev"].shape != x.shape or (kept is None and len(arr["comp"]) != b)
+                or any(a.ndim < 2 or a.shape[0] != n or a.shape[-1] != x.shape[-1] for a in where)
+                or not all(np.isfinite(a).all() for a in (x, *where, *(a for k in ("e_b", "tl_b", "tg_b", "l_b", "m_b") for a in arr[k])))):
+            raise CannotContinue("saved positions or energies with another shape, or not finite")
+        if b and self.energies is not None:
+            self._same_energies(x, arr)
+
+    def _same_energies(self, x, arr):
+        """The last recorded local energies again. log|psi| alone would not see a state whose phase has changed since the stop."""
+        k = min(len(x), 16)
+        if not np.array_equal(x, arr["prev"]):
+            raise CannotContinue("the chains do not stand at the last sample")
+        now, old = np.asarray(self.energies(x[:k])), arr["e_b"][-1][:k, -1]
+        size = np.maximum(1.0, np.maximum(np.abs(old), np.abs(arr["tl_b"][-1][:k, -1])))
+        d = np.abs(now - old) / size
+        if not np.all(d <= ENERGY_TOL):
+            raise CannotContinue(f"the state gives other local energies than before the stop, largest relative difference {np.nanmax(d):.2e}")
 
     def save(self, x, la, key, scalars: dict, arrays: dict, log, tag: str) -> None:
         start = time.perf_counter()
