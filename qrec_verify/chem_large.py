@@ -42,6 +42,7 @@ import math
 import numpy as np
 
 CD_TOL = 1e-10               # largest remaining diagonal (mu nu|mu nu) of the residual, hartree
+KERNEL_GB = 1.0              # work space of one batch of the determinant kernel, which takes at least one configuration
 MAX_GB = 64.0                # peak memory of the Cholesky vectors (AO and Loewdin copies, packed)
 
 
@@ -266,7 +267,11 @@ def det_local_energy_fn(ints: dict, phi_dn, phi_up, n_dn: int, n_up: int):
         tr = sum(trs)
         return e_nuc + e1 + 0.5 * (jnp.sum(tr ** 2) - exch)
 
-    return jax.vmap(one)
+    batch = max(1, int(KERNEL_GB * 1e9 / (3 * 8 * Lp.shape[0] * max(1, n_dn + n_up) * n)))        # Lp's rows, Y and work space
+
+    def many(x):
+        return jax.vmap(one)(x) if x.shape[0] <= batch else jax.lax.map(one, x, batch_size=batch)
+    return many
 
 
 def connected(x: np.ndarray, h: np.ndarray, Lp: np.ndarray, e_nuc: float = 0.0):
