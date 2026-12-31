@@ -339,7 +339,7 @@ def main(argv=None):
                            help="diagnostic only: change chain count for --second on a spin lattice")
             p.add_argument("--plain", action="store_true",
                            help="ordinary code only: turn off everything that happens by itself (compiled gas kernels and "
-                                "workers, saved progress, automatic row batching, faster spin estimator, spin report, stop of a run that can't "
+                                "workers, saved lattice progress, automatic row batching, faster spin estimator, spin report, stop of a run that can't "
                                 "finish in time)")
             p.add_argument("--heg-workers", type=int,
                            help="concurrent HEG local-energy chunks on CPU (default: chosen from the cores and free memory)")
@@ -669,14 +669,15 @@ def main(argv=None):
         ap.error("--no-heg-crowding is only for HEG2D and HEG3D")
     if a.heg_burnin_refresh and inst["model"] not in I.HEG_MODELS:
         ap.error("--heg-burnin-refresh is only supported for HEG2D and HEG3D")
-    from qrec_verify import resume
+    from qrec_verify import heg_resume, resume
     R.automatic(inst, a)
     own_report = not (a.plain or a.abort_report or a.early_abort or a.spin_starts or a.spin_warm_start or a.spin_trace)
     if own_report and a.out and SC.is_spin(inst):
         a.abort_report = a.out + ".diagnostics.json"
     own_state = a.early_abort or a.spin_starts or a.spin_warm_start
-    a.checkpoint = bool(a.out and not a.plain and resume.keeps(inst) and not own_state)
-    if resume.keeps(inst) and not a.checkpoint:
+    keeps = resume.keeps(inst)
+    a.checkpoint = bool(a.out and (not a.plain or inst["model"] in heg_resume.MODELS) and keeps and not own_state)
+    if keeps and not a.checkpoint:
         print("[score] progress is not saved: " + ("--plain" if a.plain else "no --out" if not a.out else
               "spin screens cannot be continued"), flush=True)
     from qrec_verify import progress
@@ -695,6 +696,8 @@ def main(argv=None):
         checkpoint = resume.Checkpoint(a.out, dict(
             meta, runtime=resume.runtime(), seed=a.seed, second=a.second, trace=a.spin_trace,
             report_path=str(pathlib.Path(report_path).resolve()) if report_path else None,
+            # The residual probe needs data from every completed block, including those before a stop.
+            **({"heg_residuals": a.heg_residuals} if inst["model"] in I.HEG_MODELS else {}),
             **{k: getattr(a, k) for k in ("chunk_size", "host_chunk", "min_samples", "sigma_target", "max_hours")}))
         files = [pathlib.Path(str(checkpoint.path) + suffix) for suffix in ("", ".tmp", ".lock")]
         checkpoint_paths = {p.resolve() for p in files}

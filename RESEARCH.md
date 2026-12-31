@@ -56,7 +56,7 @@ These change the sampling, the starts, the budget or the kind of evidence, so th
   sizes can send a chain another way.
 - `--spin-trace`: keeps sampled configurations on disk. A restart verifies and preserves the earlier witnesses.
 
-## Continue a stopped lattice run
+## Continue a stopped lattice or electron-gas run
 
 On Hubbard, t-J and spin states, `pair` and `score --out FILE` save their progress after every
 burn-in chunk and each block followed by another one. If the job was killed, **give the same command again**.
@@ -95,11 +95,25 @@ differ. The scorecard lists each restart in `resumed_at`.
   An existing trace must match the report and the replay. The diagnostics alone cannot restore
   a run. Earlier revisions and warm-start screens cannot supply a checkpoint for this code.
 - **Electrons in open space** save after every 100 moves of the burn-in and every block, but never spend more than about 5 % of the time on it.
-- **Without progress** are HEG, solids, hydrogen in a basis set, impurity models and MPS runs, spin
+- **Without progress** are solids, hydrogen in a basis set, impurity models and MPS runs, spin
   screens (early abort or custom starts), `--upstream`, and scores without `--out`. If a save
   fails, the log says so and the measurement proceeds from memory. Keep progress files private.
   Their checksum catches accidental damage. It cannot authenticate someone else's measurement.
-- **`--plain`** on `pair` or `score` turns this off.
+- **`--plain`** on `pair` or `score` turns this off for lattice runs.
+- **Electron-gas runs** (HEG2D, HEG3D) keep the same file, `<out>.progress.npz`, and the same command continues them.
+  They are saved at most once an hour of wall time, and also at the end of burn-in and after the last block, so a
+  stop in the closing checks does not repeat the sampling. The file holds the random key, the walker positions and
+  their log|psi|, the step and burn-in count, the uniform-redraw counts, every completed block, the compression
+  positions, the repeat check and its generator, and the accumulated compiled-kernel checks and band probe. Both
+  samplers, the ordinary code, the compiled kernels and the worker pool continue exactly. After a kernel fails its checks the
+  ordinary run retains the reason and the time already spent. Continuing it does not try the rejected kernel
+  again. If a saved kernel cannot be used, the verifier refuses to overwrite its progress. An electron-gas
+  run with `--plain` also saves and continues. `--upstream` pairs keep no progress.
+  Production mobility uses the final burn-in positions as its starting point. Before recording a restart,
+  the verifier checks the saved counters, stop history and active diagnostics. After at least one block,
+  it recomputes the final local energy and both kinetic estimates for up to 16 chains, limited to one
+  energy chunk. This can catch a changed phase with unchanged amplitude. It adds no samples.
+  Rejected files stay intact. Keep interrupted jobs on their original verifier revision.
 
 A host state (`python:`, `c:`, `julia:`) also receives integer configurations without a detour
 through floating point. The numbers are the same. On 400,000 rows of 512 occupations the

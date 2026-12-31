@@ -39,10 +39,10 @@ CANNOT_CONTINUE = 4           # exit code of a score that refused a checkpoint, 
 
 
 def keeps(inst: dict) -> bool:
-    """Is the progress of a sampled score of this instance saved? In open space: atoms, molecules, hydrogen, quantum dots."""
+    """Is the progress of a sampled score of this instance saved? In continuous space: electron gas, atoms, molecules, hydrogen, quantum dots."""
     from . import external as EX
     if EX.continuous(inst):
-        return inst["model"] not in I.HEG_MODELS | I.SOLID_MODELS
+        return inst["model"] not in I.SOLID_MODELS
     return inst["model"] in MODELS
 
 
@@ -210,7 +210,7 @@ class Checkpoint:
             os.fsync(f.fileno())
         os.replace(tmp, self.path)
 
-    def load(self, vs, rngs: dict, validate=None):
+    def load(self, vs, rngs: dict, validate=None, *, validate_history=None):
         """Restore and check all sampler state before recording a restart or making another draw."""
         if not self.path.exists():
             return None
@@ -219,6 +219,8 @@ class Checkpoint:
             s, arrays = self._restore(vs, rngs, head, data)
             if validate is not None:
                 validate(s, arrays)
+            if validate_history is not None:
+                validate_history(head["resumed_at"], s)
             self.resumed_at = [*head["resumed_at"], dict(burn=s["done"], blocks=s["b"])]
         except CannotContinue:
             raise

@@ -126,7 +126,7 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     p.add_argument("--max-hours", type=float, default=4, help="per score, as in remeasure.sh")
     p.add_argument("--plain", action="store_true",
                    help="ordinary code only: turn off everything that happens by itself (compiled gas kernels and workers, "
-                        "saved progress, automatic row batching, spin optimizations and reports, "
+                        "saved lattice progress, automatic row batching, spin optimizations and reports, "
                         "automatic stops and MPS variance compression). A "
                         "pair with a compiled kernel is accelerated, never verified or claim ready")
     p.add_argument("--dir", required=True, type=Path,
@@ -146,7 +146,9 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     if upstream and a.heg_burnin_refresh:
         p.error("uniform redraw is a research option")
     inst = json.loads(Path(a.instance_file).read_text())
-    a.checkpoint = not (a.plain or upstream or a.mps or not resume.keeps(inst))
+    from qrec_verify import heg_resume
+    a.checkpoint = not ((a.plain and inst["model"] not in heg_resume.MODELS) or upstream or a.mps
+                        or not resume.keeps(inst))
     old_plan = stopped_pair(p, a) if a.checkpoint else None
     seeds = a.seeds or (old_plan or {}).get("seeds") or random.SystemRandom().sample(range(2**32), 2)
     if seeds[0] == seeds[1] or not all(0 <= s < 2**32 for s in seeds):
