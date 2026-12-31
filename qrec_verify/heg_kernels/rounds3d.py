@@ -39,6 +39,9 @@ def grid(w):
     return g[np.lexsort((*g.T, (g ** 2).sum(1)))]
 
 
+WAVES, ROUNDS = 32, 8           # the largest wave number and the most rounds the tables are made for
+
+
 def waves(w, n, L):
     """The filled waves of one spin (integers, one of each pair) if the orbitals are 1, cos and sin of plane waves, and the
     sign of the order 1, cos, sin, cos, sin ... against 1, all cos, all sin"""
@@ -47,7 +50,7 @@ def waves(w, n, L):
     g = w[:, 0, :3] * L / (2 * np.pi)
     k = np.round(g).astype(int)
     a, b = k[1::2], k[2::2]
-    if abs(g - k).max() > 1e-9 or k[0].any() or not np.array_equal(a, b) or w[0, 0, 3] != 0 or (w[1::2, 0, 3] != 0).any() \
+    if abs(g).max() > WAVES or abs(g - k).max() > 1e-9 or k[0].any() or not np.array_equal(a, b) or w[0, 0, 3] != 0 or (w[1::2, 0, 3] != 0).any() \
             or abs(w[2::2, 0, 3] + np.pi / 2).max(initial=0) > 1e-12 or len({tuple(v) for v in [*a, *-a]}) != n - 1:
         return None
     h = len(a)
@@ -75,6 +78,8 @@ def refuse(inst, p):
         return "Gamma point only"
     if not {"top", "u0", "e0", "c", "b", "wave", "first", "C0"} <= set(p) or p["u0"].ndim != 2 or p["top"].ndim != 2 or p["c"].ndim != 1:
         return "other names of numbers"
+    if not 0 < len(p["top"]) <= ROUNDS or not 0 < p["u0"].shape[1] <= 64:
+        return "other shapes of numbers"
     if {"lattice", "pull"} & set(p):
         return "liquids only"
     want = shapes(p)

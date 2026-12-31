@@ -167,7 +167,7 @@ def test_one_spin_has_nothing_to_settle():
     assert c["heg_spin_order"]["verdict"] == HS.ONE_SPIN and c["physics_gates"][-1]["status"] == "pass"
 
 
-@pytest.mark.parametrize("verdict", [HS.SETTLED, HS.BORDERLINE, HS.UNDECIDED, HS.NOT_RUN])
+@pytest.mark.parametrize("verdict", [HS.SETTLED, HS.BORDERLINE, HS.UNDECIDED])
 def test_pair_audit(verdict):
     inst, cards = accelerated_cards()
     for c in cards:
@@ -177,7 +177,7 @@ def test_pair_audit(verdict):
         c["physics_gates"] += [HC.gate(c["heg_crowding"]), HS.gate(c["heg_spin_order"])]
     a, b = cards
     assert combine(inst, a, b)["accelerated_pair"], combine(inst, a, b)["problems"]
-    for wrong in (HS.UNSETTLED, HS.ONE_SPIN, None):
+    for wrong in (HS.UNSETTLED, HS.ONE_SPIN, HS.NOT_RUN, None):
         assert R.audit_card(inst, dict(b, heg_spin_order=dict(verdict=wrong)), "B", kernels=True)
     assert R.audit_card(inst, {k: v for k, v in b.items() if k != "heg_spin_order"}, "B", kernels=True)
     assert R.audit_card(inst, dict(b, physics_gates=b["physics_gates"][:-1]), "B", kernels=True)
@@ -225,12 +225,73 @@ def test_one_spin_has_nothing_to_exchange():
 
 
 def test_audit_of_the_exchanges():
-    inst, (a, _) = accelerated_cards()
-    used = dict(warm_up=dict(tried=2000, accepted=400.5), all=dict(tried=10192, accepted=2100.0), per_sample=HS.SWAPS)
-    good = dict(a, spin_swaps=used, research=dict(a["research"], heg_spin_swaps=True))
-    assert R.audit_card(inst, good, "A", kernels=True) == R.audit_card(inst, a, "A", kernels=True)
-    text = "spin exchanges outside the plan"
-    for bad in (dict(a, spin_swaps=used), dict(good, spin_swaps=None), dict(good, spin_swaps=dict(used, per_sample=1)),
-                dict(good, spin_swaps=dict(used, warm_up=dict(tried=0, accepted=0))),
-                dict(good, research=dict(a["research"], heg_spin_swaps=False))):
-        assert any(text in str(p) for p in R.audit_card(inst, bad, "A", kernels=True)), bad["spin_swaps"]
+    inst, cards = accelerated_cards()
+    n, burn, steps = inst["n_sites"], 7300, 512
+    for a, moves in zip(cards, ("all", "one")):
+        first = HS.warm_up(burn, n, moves)
+        used = dict(warm_up=dict(tried=first, accepted=first / 5), all=dict(tried=first + HS.SWAPS * steps, accepted=2100.0),
+                    per_sample=HS.SWAPS, protocol=HS.PROTOCOL)
+        good = dict(a, spin_swaps=used, research=dict(a["research"], heg_spin_swaps=True), moves=moves, n_burn=burn, n_steps=steps,
+                    n_chains=128, n_samples=128 * steps)
+        assert R.audit_card(inst, good, "A", kernels=True) == R.audit_card(inst, a, "A", kernels=True)
+        none = {k: v for k, v in good.items() if k != "spin_swaps"}
+        off = dict(good["research"], heg_spin_swaps=False)
+        assert R.audit_card(inst, dict(none, research=off), "A", kernels=True) == R.audit_card(inst, a, "A", kernels=True)
+        for bad in (none, dict(good, research=off), dict(good, research=a["research"]), dict(good, spin_swaps=None), dict(good, n_steps=511),
+                    dict(good, n_burn=burn - 2 * n), dict(good, moves="both"), *(dict(good, spin_swaps=dict(used, **change)) for change in (
+                        dict(per_sample=1), dict(protocol="another"), dict(all=used["warm_up"]), dict(all=None), dict(warm_up=dict(tried=0, accepted=0)),
+                        dict(all=dict(tried=first + HS.SWAPS * steps - 1, accepted=2100.0)), dict(all=dict(used["all"], accepted=float("nan"))),
+                        dict(warm_up=dict(tried=1, accepted=0), all=dict(tried=1, accepted=0))))):
+            assert any("spin exchanges outside the plan" in str(p) for p in R.audit_card(inst, bad, "A", kernels=True)), bad.get("spin_swaps")
+
+
+def test_a_pair_says_that_it_swapped_whatever_code_ran():
+    inst, cards = accelerated_cards()
+    assert "protocol" not in combine(inst, *cards)
+    a, b = (dict(c, spin_swaps=dict(protocol=HS.PROTOCOL)) for c in cards)
+    for c in (a, b):
+        c["speedups"] = dict(heg_kernel=dict(used=False, why_not="differs"), heg_workers=1)
+        c.pop("heg_kernel", None)
+    out = combine(inst, a, b)
+    assert out["protocol"] == [HS.PROTOCOL] * 2 and out["evidence"] == "research only" and not out["verified"]
+    assert combine(inst, a, cards[1])["protocol"] == [HS.PROTOCOL, None] and combine(inst, a, cards[1])["problems"]
+
+
+def test_exchanges_do_not_hide_frozen_electrons(monkeypatch):
+    inst = instance("HEG2D", 5, 5, 5)
+    cell = CT.cell_from_instance(inst)
+    monkeypatch.setattr(CT, "_displacement", lambda key, shape, *a: jnp.zeros(shape))
+    r = CT.collect(CT.slater_model(cell), {}, cell, seed=3, n_chains=32, n_burn=100, thin=2, block=8, min_samples=512, max_seconds=600,
+                   spin_swaps=True, **QUIET)
+    assert r["spin_swaps"]["all"]["accepted"] > 1 and np.ptp(r["logabs"], axis=1).max() > 0 and r["acc"].max() == 0
+
+
+def test_the_same_change_in_every_chain_is_no_silence():
+    before = np.random.default_rng(1).normal(size=(128, 3))
+    for shift, verdict in ((0.0, HS.SETTLED), (2.0, HS.UNSETTLED), (-1.0, HS.UNSETTLED)):
+        after = np.round(before * [0, 1, 1]) + [shift, 0, 0]
+        r = HS.judge(np.round(before * [0, 1, 1]), after, exchanged=100, needed=4)
+        assert r["verdict"] == verdict and np.sign(r["neighbours"]["t"]) == np.sign(shift) and np.isfinite(r["worst_t"])
+    with pytest.raises(ValueError, match="not finite"):
+        HS.judge(before, before * [1, np.nan, 1], exchanged=100, needed=4)
+
+
+def test_no_step_depends_on_the_chain_it_moves():
+    state = Sites(0.15)
+    x = state.settled(3, chains=8)[:, 0]
+    a = HS.Copies(state.cell, state, x, 4).step
+    y = x.copy()
+    y[1] = state.settled(9, chains=8)[1, 0]
+    b = HS.Copies(state.cell, state, y, 4).step
+    assert a.shape == (8, 1) and np.array_equal(a[:4], b[:4]) and not np.array_equal(a[4:], b[4:])
+
+
+def test_a_check_that_did_not_run_fails_the_score(monkeypatch):
+    inst = instance("HEG2D", 5, 5, 5)
+
+    def broken(*a, **k):
+        raise RuntimeError("no memory")
+    monkeypatch.setattr(HS, "compare", broken)
+    card = CT.evaluate(inst, CT.slater_model(CT.cell_from_instance(inst)), {}, **SHORT)
+    assert card["heg_spin_order"]["verdict"] == HS.NOT_RUN and "no memory" in card["heg_spin_order"]["reason"]
+    assert card["status"] == "fail" and not card["qualified"] and run_pair.failed_checks(card) == ["spin_order"]

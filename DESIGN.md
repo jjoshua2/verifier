@@ -307,7 +307,7 @@ the energy belongs to spins that still remember the start. Six entries of one st
 
 `qrec_verify/heg_spins.py` runs after the measurement, on both samplers. One copy of the last sample of each of the 128
 chains goes on with exchanges of a random up and a random down electron, accepted with the ratio of |psi|^2, and one move
-of all electrons after each. The proposal is symmetric and the step is found on other copies that are thrown away, so
+of all electrons after each. The proposal is symmetric and the step is found on copies of the other half of the chains, so
 |psi|^2 stays as it is, and with it every average, if the samples followed it. Each chain gives one difference between the
 second half of its copy and its recorded samples, for three quantities: opposite minus same spin pairs within 2 rs, the
 structure factor of the spin density at the shortest waves, log|psi|. The chains are independent, so the mean difference
@@ -320,7 +320,7 @@ over its standard error follows Student's t with 127 degrees of freedom.
 | borderline | 3.3 to 5 after three times as many exchanges | warning |
 | not settled | \|t\| of 5 or more. By chance less than once in 50,000 runs, counting three quantities and three looks | gate fails, the score is not qualified, the pair fails |
 | not decided | fewer accepted exchanges per chain than half of the rarer spin | warning |
-| not run | an error in the check itself | warning |
+| not run | an error in the check itself. Nothing else in a score looks at the spins | gate fails |
 
 Length: 4 exchanges tried per electron and chain, at least 400, up to three times that while the result is borderline or
 too few were accepted. With a compiled kernel log|psi| comes from it, the state is asked again on 16 final copies, and the
@@ -375,7 +375,8 @@ still runs at the end.
 
 Tests (`tests/test_heg_spins.py`): from random spins exchanges reach the exact averages of a model with 12,870 spin
 arrangements, and exact samples stay exact. A score of the plane-wave determinant has the energy of the formula in both measurements.
-Compiled and ordinary code take the same exchanges. The audit wants the record, and only where the plan has it.
+Compiled and ordinary code take the same exchanges. The tries of a card have to be exactly those that its warm-up and
+samples need, and only where the plan has them. With electrons that never move, exchanges don't raise the mobility.
 
 ## Research fork (2026-12-29): crowded starts at the end of every electron-gas score
 

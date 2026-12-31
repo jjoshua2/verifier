@@ -13,7 +13,7 @@ import subprocess
 from .resume import MODELS as CHECKPOINT_MODELS
 from . import continuum as CT, instance as I, molecule as MOL, quantum_dot as QD, score as SC
 
-VERSION = "research 2.10.0 (based on QMBL v1.14.3)"
+VERSION = "research 2.11.0 (based on QMBL v1.14.3)"
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -440,6 +440,24 @@ def valid_stops(inst, card):
     return True
 
 
+def spin_swaps_add_up(inst, c):
+    """The exchanges of a finished score follow from its warm-up and its samples. All of them have to be there."""
+    from .heg_spins import PROTOCOL, SWAPS, warm_up
+    used = c["spin_swaps"]
+    counts = [c.get(k) for k in ("n_burn", "n_steps", "n_chains", "n_samples")]
+    if not isinstance(used, dict) or any(type(v) is not int or v < 1 for v in counts) or c.get("moves") not in ("all", "one"):
+        return False
+    burn, steps, chains, samples = counts
+    first, every = used.get("warm_up"), used.get("all")
+    for w in (first, every):
+        if not (isinstance(w, dict) and type(w.get("tried")) is int and type(w.get("accepted")) in (int, float)
+                and 0 <= w["accepted"] <= w["tried"]):
+            return False
+    return bool(used.get("protocol") == PROTOCOL and used.get("per_sample") == SWAPS and steps * chains == samples
+                and first["tried"] == warm_up(burn, int(inst["n_sites"]), c["moves"]) > 0
+                and every["tried"] == first["tried"] + SWAPS * steps and first["accepted"] <= every["accepted"])
+
+
 def accelerated(card):
     """Did a compiled kernel take part? Such a card is never standard evidence."""
     used = card.get("speedups")
@@ -554,20 +572,15 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
         verdict = result.get("verdict") if isinstance(result, dict) else None
         polarized = 0 in (inst["params"].get("N_up"), inst["params"].get("N_dn"))
         require(inst["model"] in I.HEG_MODELS and meta["heg_spin_order"] is True
-                and verdict in ((HS.ONE_SPIN,) if polarized else (HS.SETTLED, HS.BORDERLINE, HS.UNDECIDED, HS.NOT_RUN))
+                and verdict in ((HS.ONE_SPIN,) if polarized else (HS.SETTLED, HS.BORDERLINE, HS.UNDECIDED))
                 and len(reports) == 1 and reports[0].get("verdict") == verdict and reports[0].get("pass") is True
                 and reports[0].get("status") == ("pass" if verdict in (HS.SETTLED, HS.ONE_SPIN) else "warn"),
                 "missing or inconsistent spin-order evidence")
     if "heg_spin_swaps" in meta or "spin_swaps" in c:
-        from .heg_spins import SWAPS
         both = inst["model"] in I.HEG_MODELS and 0 not in (inst["params"].get("N_up"), inst["params"].get("N_dn"))
-        used = c.get("spin_swaps")
-        parts = [used.get(k) for k in ("warm_up", "all")] if isinstance(used, dict) else []
-        ok = (type(meta.get("heg_spin_swaps")) is bool and (used is not None) == (both and meta["heg_spin_swaps"])
-              and (used is None or len(parts) == 2 and all(
-                  isinstance(w, dict) and type(w.get("tried")) is int and isinstance(w.get("accepted"), (int, float))
-                  and 0 <= w["accepted"] <= w["tried"] for w in parts)
-                  and 0 < parts[0]["tried"] <= parts[1]["tried"] and used.get("per_sample") == SWAPS))
+        planned = meta.get("heg_spin_swaps")
+        ok = type(planned) is bool and ("spin_swaps" in c) == (both and planned) and (
+            "spin_swaps" not in c or spin_swaps_add_up(inst, c))
         require(ok, "spin exchanges outside the plan or without a record")
     problem = speedup_problem(inst, c)
     require(problem is None, problem)
