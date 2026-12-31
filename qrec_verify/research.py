@@ -10,7 +10,7 @@ from pathlib import Path
 import platform
 import subprocess
 
-from .resume import MODELS as CHECKPOINT_MODELS
+from . import external as EX, resume
 from . import atoms as AT, continuum as CT, instance as I, molecule as MOL, quantum_dot as QD, score as SC, solids as SO
 
 VERSION = "research 2.10.0 (based on QMBL v1.14.3)"
@@ -459,14 +459,14 @@ def valid_hybrid(inst, card, meta):
 def valid_stops(inst, card):
     """Reject impossible or reversed restart histories. A second kill can repeat the same boundary."""
     stops = card.get("resumed_at")
-    if card.get("kind") == "mps" or inst["model"] not in CHECKPOINT_MODELS or not isinstance(stops, list):
+    if card.get("kind") == "mps" or not resume.keeps(inst) or not isinstance(stops, list):
         return False
     if not stops:
         return True
     total, steps = card.get("n_burn"), card.get("n_steps")
     if type(total) is not int or type(steps) is not int:
         return False
-    block = SC.settings(inst)["block"]
+    block = MOL.MOLECULE["block"] if EX.continuous(inst) else SC.settings(inst)["block"]
     prev = (0, 0)
     for row in stops:
         if not isinstance(row, dict):

@@ -335,3 +335,26 @@ def test_influential_draw_is_located_without_trimming():
     assert d.mean == x.mean() and d.values["largest_draw_total"] == 300.
     assert (d.values["largest_draw_chain"], d.values["largest_draw_step"]) == (9, 17)
     assert .8 < d.values["largest_draw_variance_share"] < .9
+
+
+def test_only_an_exact_state_in_space_is_free_of_its_error_bar():
+    """Every local energy of an exact eigenstate is the same, and two scores differ by the error of finite differences while the error
+    bar goes to zero. A state with any spread is held to its error bar, and so is every lattice."""
+    space = R.I.load("Atom/Li_q0_s1_none_ecepp")
+
+    def differs(inst, gap, spread=1e-9, energy=-0.2, sigma=1e-12):
+        a, b = (dict(seed=i, variant=v, state_hash="fixture", status="pass", qualified=True, energy_per_site=energy + i * gap,
+                     energy_total=energy + i * gap, sigma_per_site=sigma, sigma_total=sigma, variance_total=spread ** 2)
+                for i, v in enumerate(("first", "second")))
+        r = OV.combine(inst, a, b)
+        return any("differ by" in p for p in r["problems"]), r
+    refused, r = differs(space, 2e-9)
+    assert not refused and r["agreement_sigmas"] > 10 and r["constant_local_energy_tolerance"] == 1e-8
+    assert r["sigma_per_site"] == pytest.approx(2e-9) and r["energy_per_site"] == pytest.approx(-0.2 + 1e-9, abs=1e-15)   # not 7e-13
+    assert differs(space, 2e-7)[0]                                       # too far apart
+    assert differs(space, 5e-9, spread=1e-6)[0]                          # 3,500 error bars, and the local energy does vary
+    assert differs(space, 5e-9, energy=-1.0, spread=1e-4)[0]
+    assert differs(space, 2e-6, energy=-5000.0)[0] and not differs(space, 5e-7, energy=-5000.0)[0]      # never more than 1e-6 hartree
+    assert differs(HUB, 2e-9)[0]
+    a = dict(energy_total=-1.0, variance_total=None)
+    assert OV.constant_tolerance(space, a, a) == 0.0 and OV.constant_tolerance(space, {}, {}) == 0.0
