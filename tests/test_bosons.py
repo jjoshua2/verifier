@@ -24,7 +24,8 @@ ALL = sorted(p for m in B.MODELS for p in (I.INSTANCES / m).glob("*.json"))
 CASES = [("Holstein/chain_3_P_f1_w1_g1.2", 10), ("Holstein/chain_4_P_f2_w1_g0.8", 7), ("Holstein/chain_4_A_f2_w1_g0.8", 7),
          ("Holstein/chain_4_O_f3_w2_g1", 7), ("Holstein/chain_3_P_e2_w2_g1", 8), ("HubbardHolstein/chain_4_A_e4_U3_w2_g1", 4),
          ("HubbardHolstein/chain_3_O_e3_U4_w1_g0.5", 8), ("BoseHubbard/chain_5_P_b5_U3", None),
-         ("BoseHubbard/square_9_P_b4_U8.5", None), ("BoseHubbard/chain_4_O_b6_U1", None)]
+         ("BoseHubbard/square_9_P_b4_U8.5", None), ("BoseHubbard/chain_4_O_b6_U1", None),
+         ("BoseHubbard/chain_4_A_b3_U2", None)]
 
 
 def table(monkeypatch, tmp_path, rows, psi, inst):
@@ -80,6 +81,21 @@ def test_exact_states_and_others(monkeypatch, tmp_path, spec, total, second):
     card = score(inst, table(monkeypatch, tmp_path, rows, phi, inst), second, 32768)
     assert e > e0 + 1e-3 and abs(card["energy_total"] - e) < 4.5 * card["sigma_total"] < 0.2
     assert all(c["pass"] for c in card["kernel_checks"])
+
+
+def test_bosons_on_an_antiperiodic_ring():
+    """One boson on four sites: levels +-sqrt(2) twice, against -2, 0, 0, 2 on the periodic ring. Both ways over the edge, and the root of a
+    filled site."""
+    for b, levels in (("A", [-2 ** 0.5] * 2 + [2 ** 0.5] * 2), ("P", [-2, 0, 0, 2])):
+        assert np.allclose(np.linalg.eigvalsh(ED.matrix(B.small_instance(f"BoseHubbard/chain_4_{b}_b1_U0"))[1].toarray()), levels)
+    inst = B.small_instance("BoseHubbard/chain_4_A_b3_U0")
+    H = Hm.build(inst).hamiltonian
+    for x, y in (([2, 0, 0, 1], [1, 0, 0, 2]), ([1, 0, 0, 2], [2, 0, 0, 1])):
+        xp, mels = (np.asarray(v)[0] for v in H.get_conn_padded(np.array([x], np.int8)))
+        assert dict(zip(map(tuple, xp.tolist()), mels))[tuple(y)] == pytest.approx(2.0)
+        assert [v for z, v in B.connections(inst, x) if z == y] == [pytest.approx(2.0)]
+    for b in "APO":
+        assert B.known_state(B.small_instance(f"BoseHubbard/chain_5_{b}_b7_U3"))["pass"]
 
 
 @pytest.mark.parametrize("path", ALL, ids=lambda p: p.stem)
@@ -179,3 +195,18 @@ def test_probe_and_known_state_commands(tmp_path, capfd):
     assert op_verify.main(["probe", "--instance-file", str(path), "--state", TABLE, "--params", str(tmp_path / "state.npz"),
                            "--seed", "3"]) == 0
     assert '"pass": true' in capfd.readouterr().out
+
+
+def test_the_audit_asks_for_the_limit_on_a_site():
+    """A score is one of the state cut to MAX_OCC bosons on a site, and the card has to say so."""
+    from qrec_verify import research as R
+    inst = B.small_instance("Holstein/chain_4_P_f1_w1_g1")
+    c = dict(n_steps=2 * B.SETTINGS["block"], physics_gates=[dict(name="floor")], repeat_check={"pass": True, "n": 8}, max_occupation=B.MAX_OCC,
+             kernel_checks=[{"pass": True, "when": f"block {k}"} for k in range(2)])
+    c["physics_gates"][0]["pass"] = True
+    c["gates"] = [dict(name=k, status="pass") for k in ("chains", "acceptance", "modes")]
+    assert R.gate_evidence(inst, c) is None
+    for bad in (None, 64, "127", True):
+        assert "limit on the bosons" in R.gate_evidence(inst, dict(c, max_occupation=bad))
+    del c["max_occupation"]
+    assert "limit on the bosons" in R.gate_evidence(inst, c)

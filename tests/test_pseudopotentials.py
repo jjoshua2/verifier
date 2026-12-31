@@ -258,3 +258,15 @@ def test_no_margin_where_the_listed_energy_has_another_hamiltonian(v):
     card = A.evaluate(inst, *A.exponential_model(A.molecule_of(inst), 1.0), seed=3, min_samples=2 ** 12, max_hours=0.5, **quiet)
     against = {"record", "margin_per_site", "z_vs_record", "beats_qmbl_bar", "beats_project_bar"} & set(card)
     assert card["energy_total"] is not None and ("listed_energies" in card) == (v == "ecepp") == (not against)
+
+
+@pytest.mark.parametrize("key,claims", [("Atom/Be_q0_s0_none_ecepp", False), ("Atom/Be_q0_s0_none_eceppnocpp", True), ("Atom/Be_q0_s0_none", True)])
+def test_no_claim_against_another_hamiltonian(key, claims):
+    """score.claim_rule goes by the instance, whether or not the card carries the note."""
+    from qrec_verify import score as SC
+    inst = I.load(key)
+    e = I.target(inst)["energy"] - 0.01
+    card = dict(qualified=True, energy_total=e, energy_per_site=e, sigma_total=1e-3, sigma_per_site=1e-3)
+    for c in (card, dict(card, listed_energies="not comparable")):
+        out = SC.claim_rule(inst, c)
+        assert out["claim"] == claims and out["n_qualified"] == 1 and ("cannot be compared" in out.get("why_not", "")) != claims

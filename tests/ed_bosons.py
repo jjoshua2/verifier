@@ -59,12 +59,12 @@ def matrix(inst, total=None):
         rows = compositions(n, nb, exact=True)
         k = key(rows, nb + 1)
         H = sparse.diags(0.5 * p["U"] * (rows * (rows - 1)).sum(axis=1).astype(float)).tocsr()
-        for i, j, _ in bonds:
+        for i, j, s in bonds:
             ok = np.flatnonzero(rows[:, i] > 0)
             new = rows[ok].copy()
             new[:, i] -= 1
             new[:, j] += 1
-            M = sparse.csr_matrix((-np.sqrt(rows[ok, i] * new[:, j]), (np.searchsorted(k, key(new, nb + 1)), ok)),
+            M = sparse.csr_matrix((-s * np.sqrt(rows[ok, i] * new[:, j]), (np.searchsorted(k, key(new, nb + 1)), ok)),
                                   shape=H.shape)
             H = H + M + M.T
         return rows, H
