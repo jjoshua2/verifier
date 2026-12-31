@@ -387,6 +387,13 @@ no other region exists.
 - **Which nuclei.** The row's `variant` text is matched as a whole and the cores must add up to `core_electrons`. Any other
   wording is refused.
 
+## Research fork (2026-12-31): own orbitals in a large basis (`chem.own_integrals`)
+
+- For m orbitals the result has m^4 / 8 numbers and the half-transformed integrals m^2 n^2 / 4. The new route never holds the latter. It
+  is compared with pyscf's transformation to 1e-10 and takes over from 600 functions on, so results below stay as they were.
+- The saved file is named by a hash of the nuclei, the basis functions, the orbitals and the code, and carries a checksum. It is a cache of
+  the verifier's own machine: whoever can write there can also change the verifier.
+
 ## Research fork (2026-12-30): atoms and molecules in a Gaussian basis
 
 - **Open shells.** NetKet's `from_pyscf_molecule` puts pyscf's (N_up, N_dn) into a space whose order is (down, up). With unequal
