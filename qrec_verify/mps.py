@@ -1014,7 +1014,7 @@ def _finish(card: dict, gates: list, E, div, t0, inst) -> dict:
     card["method"] = "exact MPS contraction"
     card["wall_s"] = time.perf_counter() - t0
     card["n_samples"] = card.get("sampling", {}).get("n_samples")
-    rec = I.target(inst)
+    rec = None if I.provisional(inst) else I.target(inst)
     if rec is not None and E is not None:
         card["record"] = {"energy_total": rec["energy"], "energy_per_site": rec["energy"] / div,
                           "method": rec.get("method"), "bound_type": rec.get("bound_type")}
