@@ -141,6 +141,7 @@ Every lattice state sees `x` as above: `int8` of shape `(n_conf, n_dof)`. What a
 | Atom, Molecule (basis none, all electrons or ccECP, BFD, Stuttgart; research fork) | open space | the instance's geometry, spin-up electrons first | 3N | x, y, z of each electron in bohr (`qrec_verify/atoms.py`, `ecp.py`) |
 | Solid (hydrogen, basis none; research fork) | the instance's periodic cell, Gamma point | the instance's geometry, spin-up electrons first | 3N | x, y, z of each electron in bohr (`qrec_verify/solids.py`) |
 | Hchain, Hsheet (Gaussian basis) | open chain, square sheet | Loewdin orbitals in pyscf's AO order (below) | 2 n_orb | occupations as Hubbard |
+| Atom, Molecule (Gaussian basis; research fork) | open space | Loewdin orbitals in pyscf's AO order of the instance's nuclei | 2 n_orb | occupations as Hubbard; N_up and N_dn may differ |
 | Impurity | VarBench's models | per block: the impurity orbitals, then the bath orbitals (`qrec_verify/impurity.py`) | 2 n_orb | occupations as Hubbard; with spin-orbit coupling only the total N is fixed (v1.10) |
 
 Units (QMBL's, DATA.md): spin models in Pauli totals (S.S per site = E / 4N; TFIsing E / N), t-J in units of t
