@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 INSTANCES = ROOT / "instances"
 SPIN_MODELS = {"Heisenberg", "J1J2", "TFIsing", "ShastrySutherland"}
 HEG_MODELS = {"HEG2D", "HEG3D"}
+ATOM_MODELS = {"Atom", "Molecule"}                                # qrec_verify/atoms.py, basis none only
 BOSON_MODELS = {"Holstein", "HubbardHolstein", "BoseHubbard"}      # qrec_verify/bosons.py
 
 # units.mjs: deterministic markers decide whether a row without a `sampled` field was sampled.
@@ -51,7 +52,7 @@ def per_site_divisor(inst: dict) -> float | None:
         return float(inst["n_sites"])
     if inst["model"] in ("Hubbard", "tV") or inst["model"] in HEG_MODELS:
         return float(inst["n_sites"])   # the electron gas: hartree per electron
-    if inst["model"] == "QDot2D":                  # (v1.15) RULES.md 16.2, units.mjs: the total energy, divisor 1
+    if inst["model"] == "QDot2D" or inst["model"] in ATOM_MODELS:      # RULES.md 16.2 and 13.2: the total energy
         return 1.0
     return None
 
@@ -196,6 +197,8 @@ def expected_dof(inst: dict) -> int | None:
         return int(inst["params"]["Nf"])
     if inst["model"] in ("Hchain", "Hsheet", "QDot2D"):      # RULES.md 13.2, 16.2: dof is N
         return int(inst["n_sites"])
+    if inst["model"] in ATOM_MODELS:               # RULES.md 13.2: electrons
+        return int(inst["params"]["N_up"]) + int(inst["params"]["N_dn"])
     if inst["model"] in BOSON_MODELS:              # RULES.md 5: electrons, or bosons for Bose-Hubbard
         from . import bosons
         return bosons.n_particles(inst)

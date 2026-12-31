@@ -68,6 +68,10 @@ def _inputs(inst, seed):
         from . import quantum_dot as QD
         dot = QD.dot_of(inst)
         return QD.start_positions(rng, dot, N, QD.rms_radius(dot) / np.sqrt(2)), dot
+    if inst["model"] in I.ATOM_MODELS:
+        from . import atoms
+        mol = atoms.molecule_of(inst)
+        return atoms.start_positions(rng, mol, N), mol
     if MOL.is_continuum_hydrogen(inst):
         mol = MOL.molecule_of(inst)
         return MOL.start_positions(rng, mol, N, MOL.MOLECULE["start_width"]), mol
@@ -126,6 +130,9 @@ def _sampled(inst, st, seed, out):
                               MOL.antisymmetry_gate(lp, system.n_up, system.n, 2, x,
                                                     np.asarray(lp(x)), np.random.default_rng(seed))])
         out["scope"] = "trap, Coulomb, repeat and exchange only"
+    elif inst["model"] in I.ATOM_MODELS:
+        from . import atoms
+        out["checks"].extend([atoms.coulomb_gate(system, x), *MOL.state_gates(lp, system, x, seed=seed)])
     elif MOL.is_continuum_hydrogen(inst):
         out["checks"].extend(MOL.state_gates(lp, system, x, seed=seed))
     elif system is None:

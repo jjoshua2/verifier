@@ -538,11 +538,13 @@ def _displacement(key, shape, n: int, dim: int, moves: str):
 def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn: int, thin: int, block: int,
             min_samples: int, max_seconds: float, chunk: int = 64, method: str = "fwdlap",
             cfg: dict | None = None, log: Callable = print, moves: str = "all", local_energy: Callable | None = None,
-            start: Callable | None = None, tag: str = "hydrogen", bounded: bool = False) -> dict:
+            start: Callable | None = None, tag: str = "hydrogen", bounded: bool = False,
+            propose: Callable | None = None) -> dict:
     """Chains from the verifier's starts; e_loc, t_lap, t_grad, logabs (n_chains, n_steps), the fraction of
     recorded samples that moved per chain and quarter block, the step and the gate samples.
     Another system with an open boundary (v1.15: quantum_dot.py) gives mol (n, dim), its local_energy (as
-    local_energy_fn), its start (as start_positions) and the first step (cfg first_step)."""
+    local_energy_fn), its start (as start_positions) and the first step (cfg first_step). propose (atoms.py): another
+    proposal, (key, x, step) -> (y, log q(x | y) - log q(y | x)), in place of the Gaussian step of `moves`."""
     import jax
     import jax.numpy as jnp
     from .continuum import logpsi_fn, _spread, _compression_columns, _energy_batches
@@ -559,9 +561,14 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
         def body(c, kk):
             x, la = c
             k1, k2 = jax.random.split(kk)
-            y = x + step * _displacement(k1, x.shape, n, dim, moves)
-            lb = logabs(y)
-            acc = jnp.log(jax.random.uniform(k2, la.shape)) < 2 * (lb - la)
+            if propose is None:
+                y = x + step * _displacement(k1, x.shape, n, dim, moves)
+                lb = logabs(y)
+                acc = jnp.log(jax.random.uniform(k2, la.shape)) < 2 * (lb - la)
+            else:
+                y, ratio = propose(k1, x, step)
+                lb = logabs(y)
+                acc = jnp.log(jax.random.uniform(k2, la.shape)) < 2 * (lb - la) + ratio
             return (jnp.where(acc[:, None], y, x), jnp.where(acc, lb, la)), acc
         (x, la), a = jax.lax.scan(body, (x, la), jax.random.split(key, k))
         return x, la, a.mean(0)
