@@ -105,8 +105,10 @@ differ. The scorecard lists each restart in `resumed_at`.
   stop in the closing checks does not repeat the sampling. The file holds the random key, the walker positions and
   their log|psi|, the step and burn-in count, the uniform-redraw counts, every completed block, the compression
   positions, the repeat check and its generator, and the accumulated compiled-kernel checks and band probe. Both
-  samplers, the ordinary code, the compiled kernels and the worker pool continue exactly. A file saved on the other
-  route (compiled kernel or ordinary code) is left alone and the run starts again. An electron-gas run with `--plain` also saves and continues. `--upstream` pairs keep no progress.
+  samplers, the ordinary code, the compiled kernels and the worker pool continue exactly. After a kernel fails its checks the
+  ordinary run retains the reason and the time already spent. Continuing it does not try the rejected kernel
+  again. If a saved kernel cannot be used, the verifier refuses to overwrite its progress. An electron-gas
+  run with `--plain` also saves and continues. `--upstream` pairs keep no progress.
 
 A host state (`python:`, `c:`, `julia:`) also receives integer configurations without a detour
 through floating point. The numbers are the same. On 400,000 rows of 512 occupations the

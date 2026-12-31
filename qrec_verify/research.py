@@ -478,9 +478,9 @@ def valid_stops(inst, card):
             return False
         burn, blocks = row.get("burn"), row.get("blocks")
         # an electron-gas score is also saved after its last block, before the closing checks
-        beyond = blocks * block > steps if gas else blocks * block >= steps
         if (type(burn) is not int or type(blocks) is not int or not 0 < burn <= total
-                or blocks < 0 or beyond or (blocks and burn != total)
+                or blocks < 0 or blocks * block > steps or (not gas and blocks * block == steps)
+                or (blocks and burn != total)
                 or (burn, blocks) < prev):
             return False
         prev = (burn, blocks)

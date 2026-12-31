@@ -38,12 +38,14 @@ class GasCheckpoint:
     """The checkpoint of continuum.collect."""
 
     def __init__(self, checkpoint: Checkpoint, logabs, route: str, n_chains: int, block: int, quarters: int,
-                 n_cols: int, width: int):
+                 n_cols: int, width: int, min_samples: int, burn_moves):
         self.checkpoint, self.route = checkpoint, route
         self.log_value = logabs
         self.sampler = SimpleNamespace(machine_pow=1.0)
         self.sampler_state = None
         self.shape = dict(n_chains=n_chains, block=block, quarters=quarters, n_cols=n_cols, width=width)
+        self.max_blocks = (min_samples + n_chains * block - 1) // (n_chains * block)
+        self.burn_moves = burn_moves
         self.last_save = None
         self.told = False
         self.saves, self.save_seconds = 0, 0.0
@@ -52,12 +54,8 @@ class GasCheckpoint:
         pass
 
     def load(self, x, la, key):
-        """The saved run, or None. A file saved on the other route (compiled kernel or ordinary code) is left alone
-        and the run starts again: the two routes are different measurements of the same state."""
+        """Load only the original route. Never silently overwrite progress with a fresh run."""
         if not self.checkpoint.path.exists():
-            return None
-        head, _ = self.checkpoint._read()
-        if head.get("scalars", {}).get("route") != self.route:
             return None
         self.sampler_state = Position(np.asarray(x), np.asarray(la), key)
         repeat = np.random.default_rng(0)
@@ -70,11 +68,15 @@ class GasCheckpoint:
         return (x, la, key), old, arr, repeat
 
     def _validate(self, old, arr):
+        from .score import REPEAT_CHECK
+        if old.get("route") != self.route:
+            raise CannotContinue("cannot resume this electron-gas evaluation on a different route")
         s = self.shape
         b, done, nc = old.get("b"), old.get("done"), s["n_chains"]
-        ok = (type(b) is int and type(done) is int and b >= 0 and done >= 0 and (not b or old.get("burned") is True)
+        ok = (type(b) is int and type(done) is int and 0 <= b <= self.max_blocks and done >= 0 and done % 50 == 0
+              and old.get("completed") == b * nc * s["block"] and (not b or old.get("burned") is True)
               and all(np.isfinite(old.get(k, np.nan)) for k in ("wall", "step")) and old["wall"] >= 0 and old["step"] > 0
-              and type(old.get("burned")) is bool)
+              and type(old.get("burned")) is bool and (not old["burned"] or done >= self.burn_moves(old["step"])))
         if ok:
             ok = all(len(arr.get(k, [])) == b and all(np.asarray(a).shape == (nc, s["block"]) for a in arr[k])
                      for k in ("e_b", "tl_b", "tg_b", "l_b"))
@@ -82,6 +84,14 @@ class GasCheckpoint:
             comp = np.asarray(arr.get("comp"))
             ok = ok and comp.ndim == 3 and comp.shape[0] == nc and comp.shape[1] == s["n_cols"] and comp.shape[2] == s["width"]
             ok = ok and np.shape(arr.get("prev")) == (nc, s["width"])
+            count = min(nc * s["block"], REPEAT_CHECK["n_block"])
+            kept = min(b * count, REPEAT_CHECK["keep"])
+            expected = sum(count + min(i * count, REPEAT_CHECK["keep"]) for i in range(b))
+            ok = (ok and np.shape(arr.get("rep_x")) == (kept, s["width"]) and np.shape(arr.get("rep_l")) == (kept,)
+                  and old.get("rep_n") == expected and 0 <= old["rep_worst"] <= REPEAT_CHECK["tol"]
+                  and (not b or np.array_equal(arr["prev"], self.sampler_state.σ))
+                  and all(np.isfinite(arr[k]).all() for k in ("rep_x", "rep_l", "prev", "comp", "e_b", "tl_b",
+                                                                "tg_b", "l_b", "m_b")))
         if not ok:
             raise CannotContinue("inconsistent burn or production history")
 
