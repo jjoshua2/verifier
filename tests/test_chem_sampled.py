@@ -114,6 +114,7 @@ def test_a_full_score_above_the_limit(monkeypatch):
         assert "occupation" in card["sampler"] and ("near" in card["sampler"]) == second
         want = CS.standard(second, 4)
         assert all(card["sampled_doubles"][k] == v for k, v in want.items())
+        assert CS.evidence_problem(d, card, {}) is None
 
 
 def cisd(system):
@@ -196,3 +197,22 @@ def test_one_electron_has_no_pairs_to_draw(monkeypatch):
     report = CS.LocalEnergy(system, Rough(2 * system.n_sites), seed=1).report()
     assert report["doubles"] == 0 and all(report[k] == v for k, v in CS.standard(False, 1).items())
     assert CS.standard(False, 2)["doubles"] == CS.DOUBLES
+
+
+def test_the_audit_asks_for_the_draws_and_their_checks(monkeypatch):
+    d, system = small(monkeypatch, 2, 2, "Be")
+    check = dict({"pass": True}, n=2, max_rel=1e-15, rtol=1e-7, estimator=CS.CHECKED, when="block 0")
+    good = dict(variant="first", sampled_doubles=CS.standard(False, 4), kernel_checks=[check, dict(check, when="block 1")])
+    assert CS.evidence_problem(d, good, {"framework": "jax"}) is None
+    for bad in (dict(sampled_doubles=None), dict(sampled_doubles=dict(good["sampled_doubles"], doubles=16)), dict(variant="second"), dict(kernel_checks=[]),
+                *(dict(kernel_checks=[check, {k: v for k, v in dict(check, **x).items() if v is not None}]) for x in
+                  (dict(n=0), dict(n=None), dict(estimator=None), dict(max_rel=1e-3), dict(max_rel=float("nan")), dict(max_rel=None)))):
+        assert CS.evidence_problem(d, dict(good, **bad), {"framework": "jax"}), bad
+    blank = dict(good, kernel_checks=[{"pass": True, "when": "block 0"}])
+    del blank["sampled_doubles"]
+    assert CS.evidence_problem(d, blank, {"framework": "jax"})
+    assert CS.evidence_problem(d, blank, {"framework": "det"}) is None                      # a determinant's energy is a sum, not a draw
+    assert CS.evidence_problem(d, good, {"framework": "det"})
+    assert CS.evidence_problem(dict(instance_id="x", model="Heisenberg", params={}), good, {"framework": "jax"})      # another model
+    monkeypatch.setattr("qrec_verify.chem.MAX_ORBITALS", 128)
+    assert CS.evidence_problem(d, blank, {"framework": "jax"}) is None and CS.evidence_problem(d, good, {"framework": "jax"})

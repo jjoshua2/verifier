@@ -3,6 +3,8 @@
     python tests/ci.py GROUP        a group below, or "rest": every test file that no group names, so a new file is never left out
     python tests/ci.py --list       the groups and their files
 
+"scripts" starts the files whose checks pytest does not all see as scripts.
+
 Long files are cut into parts. One process per CPU works through the parts, each on one thread.
 """
 from concurrent.futures import ThreadPoolExecutor
@@ -25,21 +27,29 @@ GROUPS = {                                                       # about 10 to 2
     "spins": ["spin_resume", "bosons", "last_lattices"],
     "continuum": ["continuum", "quantum_dot", "rowbatch"],
 }
+# pytest does not see all of these: the rest of their checks runs only when the file is started by itself
+SCRIPTS = {"mps_blocks": [], "mps": ["--netket"], "physics": ["--netket"], "adapters": ["--cli"]}
+SAME = {"stats", "score", "impurity_oracle"}                     # started by themselves, these repeat their pytest tests and nothing else
 CUT = {f for files in GROUPS.values() for f in files}            # these are cut into parts
 ENV = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", XLA_FLAGS="--xla_cpu_multi_thread_eigen=false", JAX_PLATFORMS="cpu")
 
 
 def files_of(group: str) -> list[Path]:
     files = {p.stem.removeprefix("test_"): p for p in sorted(TESTS.glob("test_*.py"))}
+    if group == "scripts":
+        return [files[name] for name in SCRIPTS]
     if group == "rest":
-        return [p for name, p in files.items() if name not in CUT]
+        new = [name for name, p in files.items() if "__main__" in p.read_text() and name not in {*SCRIPTS, *SAME}]
+        if new:
+            sys.exit(f"tests/ci.py: do these run checks that pytest does not see? Name them in SCRIPTS or in SAME: {', '.join(new)}")
+        return [p for name, p in files.items() if name not in CUT and name != "adapters"]                  # adapters has no pytest test
     return [files[name] for name in GROUPS[group] if name in files]           # a file may be new on another branch
 
 
-def parts(path: Path, cpus: int) -> list[list[str]]:
+def parts(path: Path, cpus: int, script: bool = False) -> list[list[str]]:
     """The commands that run a file."""
-    if path.stem == "test_adapters":                             # a script of its own, which skips toolchains that are not there
-        return [[sys.executable, str(path)]]
+    if script:
+        return [[sys.executable, str(path), *SCRIPTS[path.stem.removeprefix("test_")]]]
     run = [sys.executable, "-m", "pytest", "-q", "-rs"]
     if path.stem.removeprefix("test_") not in CUT:
         return [[*run, str(path)]]
@@ -54,7 +64,7 @@ def main(group: str) -> int:
     cpus = os.cpu_count() or 1
     with ThreadPoolExecutor(cpus) as pool:
         files = files_of(group)
-        jobs = [(p.name, c) for p, cs in zip(files, pool.map(lambda p: parts(p, cpus), files)) for c in cs]
+        jobs = [(p.name, c) for p, cs in zip(files, pool.map(lambda p: parts(p, cpus, group == "scripts"), files)) for c in cs]
 
         def one(job):
             t = time.time()
@@ -72,9 +82,9 @@ def main(group: str) -> int:
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--list"]:
-        for name in (*GROUPS, "rest"):
+        for name in (*GROUPS, "scripts", "rest"):
             print(name, *(p.name for p in files_of(name)))
-    elif len(sys.argv) == 2 and sys.argv[1] in (*GROUPS, "rest"):
+    elif len(sys.argv) == 2 and sys.argv[1] in (*GROUPS, "scripts", "rest"):
         sys.exit(main(sys.argv[1]))
     else:
         sys.exit(__doc__)
