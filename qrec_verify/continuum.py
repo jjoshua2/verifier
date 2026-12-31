@@ -551,7 +551,8 @@ def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cel
     margin sqrt(log(tests / delta) / (2 n_chains)), and no single B may exceed log(evaluations) + margin.
     A correct sampler fails with probability below delta + e^-margin. cell: periodic (the map acts on
     fractional coordinates, pairs by the nearest image); otherwise centre is the point squeezed towards. anchors (atoms.py):
-    points towards which, and away from which, single electrons are moved as well, the nuclei."""
+    points towards which, and away from which, single electrons are moved as well, the nuclei. With more than eight of them every
+    one is used, each on its own share of the samples, for the same number of evaluations of psi."""
     c = dict(COMPRESSION, **kw)
     rng = np.random.default_rng([int(seed), 0xC5])
     x = np.asarray(x, dtype=float)
@@ -565,7 +566,10 @@ def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cel
     pairs = [tuple(map(int, rng.choice(n, 2, replace=False)))
              for _ in range(c["n_pairs"] if n >= 2 else 0)]
     towards = [] if anchors is None else [(int(rng.integers(n)), np.asarray(a, float)) for a in anchors for _ in range(2)]
-    n_maps = len(c["global_c"]) + len(pairs) * len(c["pair_c"]) + len(towards) * len(ANCHOR_C)
+    anchor_c = ANCHOR_C if cell is None else [c for c in ANCHOR_C if c < 1]
+    n_maps = len(c["global_c"]) + len(pairs) * len(c["pair_c"]) + len(towards) * len(anchor_c)
+    share = max(1, math.ceil(len(towards) / 16))
+    index = np.arange(len(flat)).reshape(n_chains, k)
 
     def transforms():
         # Yield one transform at a time. The usual 20 full batches of
@@ -575,7 +579,7 @@ def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cel
                 y = (0.5 + cc * (f - 0.5)) @ cell.A
             else:
                 y = centre + cc * (r - centre)
-            yield f"all electrons x {cc:g}", y, n * dim * math.log(cc)
+            yield f"all electrons x {cc:g}", y, n * dim * math.log(cc), index
         for i, j in pairs:
             if cell is not None:
                 d = f[:, i] - f[:, j]
@@ -586,16 +590,18 @@ def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cel
             for cc in c["pair_c"]:
                 y = r.copy()
                 y[:, i] = r[:, j] + cc * dr
-                yield f"electron {i} to {j} x {cc:g}", y, dim * math.log(cc)
-        for i, a in towards:
-            dr = r[:, i] - a
+                yield f"electron {i} to {j} x {cc:g}", y, dim * math.log(cc), index
+        for t, (i, a) in enumerate(towards):
+            rows = index[:, t % min(share, k)::share]
+            z = r[rows.reshape(-1)]
+            dr = z[:, i] - a
             if cell is not None:                    # nearest image, and only maps that stay one to one on the cell
                 fa = dr @ Ainv
                 dr = (fa - np.round(fa)) @ cell.A
-            for cc in ANCHOR_C if cell is None else [c for c in ANCHOR_C if c < 1]:
-                y = r.copy()
+            for cc in anchor_c:
+                y = z.copy()
                 y[:, i] = a + cc * dr
-                yield f"electron {i} to the point {np.round(a, 3).tolist()} x {cc:g}", y, dim * math.log(cc)
+                yield f"electron {i} to the point {np.round(a, 3).tolist()} x {cc:g}", y, dim * math.log(cc), rows
 
     def logabs(z):
         z = z.reshape(len(z), -1)
@@ -606,12 +612,13 @@ def compression_gate(lp: Callable, x: np.ndarray, n: int, dim: int, *, cell: Cel
     slack = math.sqrt(math.log(tests / c["delta"]) / (2 * n_chains))
     cap = math.log(n_maps * len(flat)) + c["margin"]
     worst_b, worst_map, fails = -np.inf, "", []
-    for name, y, logj in transforms():
+    for name, y, logj, rows in transforms():
         ly = logabs(y)
         if np.any(np.isnan(ly)) or np.any(ly == np.inf):
             fails.append(f"{name}: log psi not finite")
             continue
-        B = np.where(np.isfinite(base), 2 * (ly - base) + logj, np.inf).reshape(n_chains, k)
+        start = base[rows.reshape(-1)]
+        B = np.where(np.isfinite(start), 2 * (ly - start) + logj, np.inf).reshape(rows.shape)
         top = float(np.max(B))
         if top > worst_b:
             worst_b, worst_map = top, name
