@@ -332,6 +332,10 @@ kinds of move stays unseen, and "settled" is no proof. In a crystal of alternati
 which gives "not decided" and not a pass. The check draws its own random numbers after the last sample: energy, error bar
 and the other gates are the same bit for bit.
 
+The audit of a pair works the verdict out again from the numbers on the card, and does the same for the kernel's comparisons. That
+finds a card that is truncated, mixed or from other code. It can't find one that somebody made up with care: whoever wants to
+be sure of a measurement repeats it.
+
 Tests (`tests/test_heg_spins.py`): chains started from a wrong spin order fail, chains started right pass, a model with
 frozen spins is not decided, a kernel that drifts is caught and the state takes over.
 
