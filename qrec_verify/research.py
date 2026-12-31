@@ -589,7 +589,8 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
                 "missing or inconsistent crowded-start evidence")
     if "sampled_doubles" in c:
         from . import chem_sampled
-        drawn, want = c["sampled_doubles"], chem_sampled.standard(c.get("variant") == "second")
+        drawn, want = c["sampled_doubles"], chem_sampled.standard(
+            c.get("variant") == "second", int(inst["params"]["N_up"]) + int(inst["params"]["N_dn"]))
         require(inst["model"] in I.MOLECULE_MODELS and c.get("kind") != "mps" and isinstance(drawn, dict)
                 and all(drawn.get(k) == v for k, v in want.items()), "nonstandard draws of double excitations")
     problem = speedup_problem(inst, c)

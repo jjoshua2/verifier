@@ -88,7 +88,10 @@ def test_plain_loops_agree_and_errors_are_seen(monkeypatch, second):
     assert bool(k.drawn_singles) == second
     e = k({}, x)
     assert CS.kernel_check(k, {}, x, 1e-9, ek=e)["pass"]
-    assert CS.kernel_check(k, {}, x[1:], 1e-9, ek=e[1:], at=[1])["pass"] and np.array_equal(k({}, x), e)        # the same call, the same draws
+    assert CS.kernel_check(k, {}, x[1:], 1e-9, ek=e[1:], at=[1])["pass"]
+    assert not np.any(k({}, x) == e)                                          # the same block again: new draws
+    k.calls = 0
+    assert np.array_equal(k({}, x), e)                                        # the same call of the same score: the same ones
     assert not CS.kernel_check(k, {}, x, 1e-9, ek=e + np.array([0, 1e-4]))["pass"]
     with pytest.raises(ValueError, match="other configurations"):
         CS.kernel_check(k, {}, x[1:], 1e-9, ek=e[1:], at=[0])
@@ -109,7 +112,7 @@ def test_a_full_score_above_the_limit(monkeypatch):
         assert card["qualified"] and all(c["pass"] and c["n"] > 0 for c in card["kernel_checks"])
         assert card["sampled_doubles"]["singles_drawn"] is False and "right on average" in card["local_energy"]
         assert "occupation" in card["sampler"] and ("near" in card["sampler"]) == second
-        want = CS.standard(second)
+        want = CS.standard(second, 4)
         assert all(card["sampled_doubles"][k] == v for k, v in want.items())
 
 
@@ -153,7 +156,7 @@ def test_a_configuration_that_comes_back_gets_new_draws(monkeypatch):
     model, x = Rough(2 * system.n_sites), some(system, 1)
     want = exact(system, model, x)[0]
     kernel = CS.LocalEnergy(system, model, seed=1, doubles=64)
-    e = np.concatenate([kernel({}, np.repeat(x, 500 + k, 0)) for k in range(4)])
+    e = np.concatenate([kernel({}, np.repeat(x, 500, 0)) for k in range(4)])          # four blocks that are the same row by row
     assert len(np.unique(e)) == len(e) and abs(e.mean() - want) < 4.5 * e.std() / np.sqrt(len(e))
 
 
@@ -186,3 +189,10 @@ def test_the_guided_sampler_visits_the_state(monkeypatch, second):
         x = np.asarray(vs.samples).reshape(512, 128, -1)
         err = x.mean(1).std(0) / np.sqrt(512)
         assert np.all(np.abs(x.mean((0, 1)) - want) < 4.5 * err + 1e-12)
+
+
+def test_one_electron_has_no_pairs_to_draw(monkeypatch):
+    d, system = small(monkeypatch, 1, 0)
+    report = CS.LocalEnergy(system, Rough(2 * system.n_sites), seed=1).report()
+    assert report["doubles"] == 0 and all(report[k] == v for k, v in CS.standard(False, 1).items())
+    assert CS.standard(False, 2)["doubles"] == CS.DOUBLES
