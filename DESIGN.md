@@ -354,6 +354,41 @@ So these five warnings are real as well: the short runs had not settled, and it 
 standard errors. The check judges the samples and not the size of the damage. A right energy can therefore fail. The remedy
 is a longer warm-up and never a wider limit.
 
+## Research fork (2026-12-31): spin exchanges in the electron-gas samplers
+
+The first full score of a state of the rounds form (HEG3D fcc 130, 65 of each spin, rs 50, seed 1091231846) failed: Geweke z
++3.67, though the energy agrees with two earlier ones and every gate on the state passes. Chains from random starts show why.
+Opposite minus same spin neighbours within 2 rs, 128 chains, mean +- 1.8 without and +- 0.8 with an exchange after every move:
+
+| moves | 1,400 | 2,600 | 5,000 | 7,400 | 11,000 | 15,800 | settled |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| moves only | 13 | 17 | 23 | 25 | 31 | 33 | 37 |
+| with exchanges | 36 | 37 | 37 | 37 | 37 | 37 | 37 |
+
+An exchange of a random up and a random down electron has a symmetric proposal, so accepting it with the ratio of |psi|^2
+leaves |psi|^2 invariant, like the moves, and any sequence of the two does. The warm-up takes one for each move of all
+electrons (one for N moves of one electron), the measurement 16 between two samples. Random numbers for them come from a
+stream of their own. They cost an evaluation of log|psi| each: twice the warm-up and an eighth more between two samples of 130
+electrons, a fifth more in all for the first measurement of that entry.
+
+From settled starts, 128 chains, 160 samples each:
+
+| exchanges between samples | correlation time of the energy, in samples | of the neighbours | energy, microhartree per electron |
+|---:|---:|---:|---:|
+| 0 | 3.34 +- 0.42 | 38 +- 5 | -14478.05 +- 0.29 |
+| 16 | 1.52 +- 0.19 | 8 +- 1 | -14478.46 +- 0.19 |
+
+With exchanges the pair that had failed passed (seeds 1880363008 and 2188701707): Geweke, spin order and all physics gates
+pass in both runs. Warnings are left for R-hat (1.012 and 1.013), a few chains at a higher log|psi|, and in the first run the tails.
+
+Both samplers exchange, so an order that neither moves nor exchanges reach stays unseen by both. The `spin_order` check
+still runs at the end.
+
+Tests (`tests/test_heg_spins.py`): from random spins exchanges reach the exact averages of a model with 12,870 spin
+arrangements, and exact samples stay exact. A score of the plane-wave determinant has the energy of the formula in both measurements.
+Compiled and ordinary code take the same exchanges. The tries of a card have to be exactly those that its warm-up and
+samples need, and only where the plan has them. With electrons that never move, exchanges don't raise the mobility.
+
 ## Research fork (2026-12-29): crowded starts at the end of every electron-gas score
 
 A term that grows with the square of the local density, such as a three-electron factor without a limit, can give a tight

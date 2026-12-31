@@ -5,7 +5,7 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
-## Research-stable 2.10.0
+## Research-stable 2.11.0
 
 Use this revision for new runs. Resume existing jobs with the exact runtime, inputs and command that started them.
 This release includes delayed determinant updates during guided spin burn-in and corrects the startup
@@ -189,6 +189,21 @@ temporary directory at every start (4 to 8 seconds).
 `rounds3d` holds two programs. One evaluates log|psi| and the moves. The other, the engine the states were trained
 with, takes the energies. Neither uses `-ffast-math`, which made an earlier build of that engine wrong on GCC 14.
 
+What that means for a full pair, from Open Problems #583 (3D, 130 electrons, rs 50) on 4 cores with AVX-512:
+
+| | first run | second run |
+|---|---|---|
+| warm-up | 15 min | 3.2 h (338,000 moves of one electron) |
+| 65,536 samples and their energies | 1.4 h | 1.6 h |
+| closing checks, mostly on the packaged state | 2.1 h | 3.2 h |
+
+That is 12 hours for the pair, with other work on the same machine. The ordinary code needs 34 seconds for one energy of this
+state, so 25 days for the energies of one run (14 days with the shared Laplacian). Closing checks are now most of the time.
+
+The pair passed: -14478.10 +- 0.12 and -14478.22 +- 0.12 microhartree per electron, together -14478.16 +- 0.09. It ran on
+commit 8c6095d. Later commits changed the audit and the spin check. The sampler and the energies are the same bit for bit in
+a small test.
+
 ### Local-energy workers
 
 On the CPU several chunks of local energies are worked out at a time: one per core, no
@@ -254,6 +269,20 @@ of the run's moves. Read `heg_spin_order` in the scorecard and `spin_order` in t
 
 Energies, error bars and random streams are the same with and without it. `--plain` doesn't skip it, because it is a
 gate and not a shortcut. [DESIGN.md](DESIGN.md) has the rules, limits and tests.
+
+## Gases with both spins now swap spins between the moves
+
+The moves carry electrons and settle the spins only slowly. At 130 electrons and rs 50 (Open Problems #583) that takes more
+than 15,000 moves from a random start, and the warm-up has 7,200. A full score of that sound state failed the thermalisation gate
+for this reason. `score` and `pair` therefore exchange a random up and a random down electron, accepted with the ratio of
+|psi|^2: once for each move of all electrons in the warm-up, and 16 times between two samples. The spins of #583 are settled
+after 1,400 moves, and the energy forgets twice as fast, so its error bar is about 1.5 times smaller from the same samples.
+
+**This is another protocol, not a speed-up.** The sampling differs, so energies and error bars of a gas with both spins
+differ from those of 2.10.0 and of upstream, within the statistics. Gates, limits and budgets are the same. It applies with
+and without a compiled kernel. `--plain` gives the sampling of upstream. The card holds `spin_swaps` with the protocol's
+name and all tries, a pair repeats the name as `protocol`, and the audit counts the tries against the warm-up and the
+samples. A score with exchanges and one without never make a pair. The mobility gate counts the moves only.
 
 ## The independent local-energy check
 

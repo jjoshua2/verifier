@@ -22,6 +22,15 @@ def evidence(inst, c, name, verdict):
     c["physics_gates"] = [g for g in c["physics_gates"] if g["name"] != gate["name"]] + [gate]
 
 
+def exchanges(c, n):
+    """The spin exchanges of a run without --plain, for n electrons"""
+    from qrec_verify import heg_spins as HS
+    first = HS.warm_up(c["n_burn"], n, c["moves"])
+    c["spin_swaps"] = dict(warm_up=dict(tried=first, accepted=first // 4), per_sample=HS.SWAPS, protocol=HS.PROTOCOL,
+                           all=dict(tried=first + HS.SWAPS * c["n_steps"], accepted=first // 4 + 2.5 * c["n_steps"]))
+    c["research"]["heg_spin_swaps"] = True
+
+
 def card(inst, fields, *, mps=False):
     meta = dict(instance_sha256=R.fingerprint(inst), verifier_sha256=R.source_digest(),
                 state_file_sha256="test-code", checkpoint_sha256="h", dependencies={"test": "1"})
@@ -51,7 +60,7 @@ def card(inst, fields, *, mps=False):
                 one = 0 in (inst["params"].get("N_up"), inst["params"].get("N_dn"))
                 evidence(inst, c, "heg_crowding", HC.CLEAR)
                 evidence(inst, c, "heg_spin_order", HS.ONE_SPIN if one else HS.SETTLED)
-                meta.update(heg_crowding=True, heg_spin_order=True)
+                meta.update(heg_crowding=True, heg_spin_order=True, heg_spin_swaps=False)       # as with --plain
                 c["values"] = dict(e_rhat=1.0, logabs_rhat=1.0, ess_bulk=3e4, ess_tail=3e4, sigma_ratio_max_min=1.0, geweke_z=0.0, halves_z=0.0,
                                    mser_cut_fraction=0.0, mser_cut_z=0.0, alpha=4.0, mode_weight=0.0, high_chain_delta_logabs=0.0,
                                    acceptance_mean=0.5, acceptance_last_over_first=1.0, chains_frozen_last_quarter=0)

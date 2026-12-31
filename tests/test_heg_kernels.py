@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from qrec_verify import continuum as C, external as EX, heg_kernels as HK, molecule as M, research as R, score as SC
-from research_cards import card
+from research_cards import card, exchanges
 
 DATA = Path(__file__).parent / "data" / "heg_kernels"
 needs_kernel = pytest.mark.skipif(HK.available() is not None, reason=str(HK.available()))
@@ -213,13 +213,14 @@ def test_same_chains_as_the_ordinary_run(form, method, moves, tmp_path):
     cell = C.cell_from_instance(inst)
     n = cell.n if moves == "one" else 1
     opts = dict(seed=11, n_chains=16, n_burn=200 * n, thin=5 * n, block=8, method=method, moves=moves, min_samples=256,
-                chunk=64, max_seconds=600, log=lambda *_: None)
+                chunk=64, max_seconds=600, log=lambda *_: None, spin_swaps=True)
     a = C.collect(st.model, st.variables, cell, **opts)
     b = C.collect(st.model, st.variables, cell, **opts, kernel=HK.select(inst, st.variables))
     assert not a.get("incomplete") and not b.get("incomplete")
     assert (a["n_burn"], a["thin"], a["e_loc"].shape) == (b["n_burn"], b["thin"], b["e_loc"].shape)
     assert a["step"] == b["step"]
     assert np.array_equal(a["acc"], b["acc"])
+    assert a["spin_swaps"] == b["spin_swaps"] and 0 < a["spin_swaps"]["all"]["accepted"]
     np.testing.assert_allclose(b["logabs"], a["logabs"], atol=1e-9)
     # the ordinary second measurement takes finite differences of psi
     np.testing.assert_allclose(b["e_loc"], a["e_loc"], rtol=1e-7 if method == "revrev" else 1e-3, atol=1e-7)
@@ -451,6 +452,7 @@ def accelerated_cards():
         c["physics_gates"].append({"name": "heg_kernel", "pass": True})
         c.update(heg_workers=1, speedups={"heg_kernel": {"used": True, "why_not": None}, "heg_workers": 1})
         R.stamp(inst, c, dict(c["research"], speedups="auto", heg_workers="auto"))
+        exchanges(c, inst["n_sites"])
         out.append(c)
     return inst, out
 
@@ -553,6 +555,7 @@ def test_two_real_scores_make_a_pair(form, samples, tmp_path, monkeypatch):
     for c in cards:
         assert c["evidence"] == "accelerated" and R.kernel_problem(inst, c) is None, c["heg_kernel"]
         assert c["heg_kernel"]["check"]["rows"]["scored_log_abs"] == c["n_samples"] == samples
+        assert c["spin_swaps"]["all"]["accepted"] > 0 and R.spin_swaps_add_up(inst, c)
         for name, n in (("scored_log_abs", samples - 1), ("recorded_potential", 255), ("recorded_t_lap", 255), ("energy", 0)):
             wrong = copy.deepcopy(c)
             wrong["heg_kernel"]["check"]["rows"][name] = n
@@ -560,6 +563,7 @@ def test_two_real_scores_make_a_pair(form, samples, tmp_path, monkeypatch):
     r = op_verify.combine(inst, a, b)
     assert not [p for p in r["problems"] if any(w in p for w in ("kernel", "packaged", "speed-up", "exchange", "spin-order"))], r["problems"]
     assert r["accelerated_pair"] or samples < 9999, r["problems"]
+    assert r["protocol"] == [a["spin_swaps"]["protocol"]] * 2
 
 
 def test_potential_energies_of_a_large_cell_fit():
