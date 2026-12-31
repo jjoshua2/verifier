@@ -407,7 +407,7 @@ def grades(values: dict, n_chains: int, th: Thresholds = Thresholds()) -> dict:
     if "mode_weight" in v:
         heavy = v["mode_weight"] > th.mode_weight
         out["modes"] = "fail" if heavy and v["high_chain_delta_logabs"] >= th.mode_delta_fail else "warn" if heavy else "pass"
-    rhats = [np.nan if v[k] is None else float(v[k]) for k in ("e_rhat", "logabs_rhat") if k in v]        # JSON has no nan
+    rhats = [float(v[k]) for k in ("e_rhat", "logabs_rhat") if k in v]
     if rhats:
         r = max(rhats)                                      # in diagnose's order: a constant log psi has none and doesn't count
         out["rhat"] = _grade(r, r <= th.rhat_pass, r <= th.rhat_warn)
