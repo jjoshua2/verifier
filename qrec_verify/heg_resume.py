@@ -93,9 +93,11 @@ class GasCheckpoint:
             length = self.shape["block"]
             if (type(count) is not int or not 0 <= count <= b * length or count % length
                     or (reason is None and count != b * length)
-                    or (reason is not None and not isinstance(reason, str))):
+                    or (reason is not None and (not isinstance(reason, str) or not reason))):
                 raise CannotContinue("invalid gas probe history")
-            if count:
+            # Earlier writers could disable a probe on its first feature
+            # evaluation after allocating totals but before counting draws.
+            if count or (reason is not None and b and "band_total" in arr):
                 total = arr["band_total"]
                 if (type(origin) not in (int, float) or not np.isfinite(origin)
                         or np.shape(total) != (nc, 1 + 3 * len(self.probe.names)) or not np.isfinite(total).all()):
@@ -132,7 +134,7 @@ class GasCheckpoint:
             raise CannotContinue("invalid gas counters")
         if not all(type(old[k]) in (float, int) and np.isfinite(old[k]) for k in ("step", "wall", "rep_worst")):
             raise CannotContinue("invalid gas metrics")
-        ok = (type(b) is int and type(done) is int and 0 <= b <= self.max_blocks and done >= 0 and done % 50 == 0
+        ok = (type(b) is int and type(done) is int and 0 <= b <= self.max_blocks and done > 0 and done % 50 == 0
               and old.get("completed") == b * nc * s["block"] and (not b or old.get("burned") is True)
               and all(np.isfinite(old.get(k, np.nan)) for k in ("wall", "step")) and old["wall"] >= 0 and old["step"] > 0
               and type(old.get("burned")) is bool and (not old["burned"] or done >= self.burn_moves(old["step"])))

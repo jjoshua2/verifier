@@ -133,6 +133,10 @@ class BandProbe:
         except Exception as exc:
             # Never emit a partial summary as if all positions were processed.
             self.reason = type(exc).__name__
+            # A failure can occur after allocation or during an in-place
+            # sum. A disabled probe will never consume these values again.
+            self.total = self.energy_origin = None
+            self.count = 0
 
     def _update(self, x, e):
         if (x.ndim != 3 or x.shape[-1] != self.cell.n*self.cell.dim or e.shape != x.shape[:2]

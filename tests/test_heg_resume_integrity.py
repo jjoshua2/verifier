@@ -13,7 +13,7 @@ from test_heg_restart_route import snapshot
     ("refresh_attempted", None), ("refresh_attempted", -1), ("refresh_attempted", float("nan")),
     ("refresh_attempted", 1), ("refresh_accepted", True), ("refresh_accepted", 1),
     ("refresh_accepted", -1), ("completed", 4.0), ("rep_n", 4.0),
-    ("a.m_b.0", np.array([1.2, 0.])), ("a.e_b.0", np.ones((2, 2))),
+    ("done", 0), ("a.m_b.0", np.array([1.2, 0.])), ("a.e_b.0", np.ones((2, 2))),
     ("a.tl_b.0", np.ones((2, 2))), ("a.tg_b.0", np.ones((2, 2))),
     ("resumed_at", "oops"), ("resumed_at", [{"burn": 150, "blocks": 0}]),
     ("resumed_at", [{"burn": 50, "blocks": 1}]),
@@ -98,6 +98,61 @@ def test_optional_accumulators_before_receipt(tmp_path, bad):
     if bad is None:
         keep.load(*args)
         assert ck.resumed_at == [dict(burn=100, blocks=1)]
+        return
+    before = ck.path.read_bytes()
+    with pytest.raises(resume.CannotContinue):
+        keep.load(*args)
+    assert ck.path.read_bytes() == before and not ck.resumed_at
+
+
+def test_early_disabled_probe_restarts(tmp_path, monkeypatch):
+    from qrec_verify.heg_bands import BandProbe
+
+    class Wave:
+        def apply(self, phase, x):
+            return 1j * phase * x[:, 0]
+
+    def broken(rows):
+        raise ValueError("feature failure")
+
+    cell = C.cell_from_instance(instance("HEG2D", 2, 1, 10))
+    out = tmp_path / "score.json"
+
+    def run(probe):
+        return C.collect(Wave(), 0., cell, seed=15, n_chains=4, n_burn=50, thin=0,
+                         block=32, min_samples=128, max_seconds=300, chunk=4, method="revrev",
+                         checkpoint=resume.Checkpoint(out, {"seed": 15}), band_probe=probe,
+                         log=lambda *args: None)
+
+    first = BandProbe(cell)
+    monkeypatch.setattr(first, "features", broken)
+    direct = run(first)
+    assert first.report() == {"unavailable": "ValueError"}
+    assert first.total is first.energy_origin is None and first.count == 0
+    restarted = BandProbe(cell)
+    again = run(restarted)
+    assert restarted.report() == first.report()
+    for key in ("acc", "e_loc", "t_lap", "t_grad", "gate_samples"):
+        np.testing.assert_array_equal(again[key], direct[key])
+
+
+@pytest.mark.parametrize("bad", [None, "nan", "shape", "missing_origin", "active", "empty"])
+def test_initialized_disabled_probe(tmp_path, bad):
+    # A previous writer could initialize the origin and totals, fail inside
+    # features and disable the diagnostic before counting a single draw.
+    keep, args = snapshot(tmp_path)
+    keep.probe = SimpleNamespace(names=["band"])
+    ck = keep.checkpoint
+    head, data = ck._read()
+    reason = {"active": None, "empty": ""}.get(bad, "ValueError")
+    head["scalars"].update(band_reason=reason, band_count=0,
+                           band_origin=None if bad == "missing_origin" else 1.)
+    data["a.band_total"] = np.zeros((2, 3 if bad == "shape" else 4))
+    if bad == "nan":
+        data["a.band_total"][0, 0] = np.nan
+    ck._write(head, data)
+    if bad is None:
+        assert keep.load(*args)[1]["band_reason"] == "ValueError"
         return
     before = ck.path.read_bytes()
     with pytest.raises(resume.CannotContinue):
