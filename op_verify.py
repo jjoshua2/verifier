@@ -730,7 +730,7 @@ def main(argv=None):
                            spin_watch=watch, spin_compact=a.spin_compact, spin_guide=a.spin_guide,
                            spin_hybrid=a.spin_hybrid, spin_host_dedup=a.spin_host_dedup, checkpoint=checkpoint,
                            forecast=not a.plain, fallback=not a.plain, fast=not a.plain,
-                           spin_sweeps=1 if a.plain else None)
+                           spin_sweeps=1 if a.plain and a.second and SC.is_spin(inst) else None)
     except resume.CannotContinue as exc:
         return refuse(exc)
     finally:
