@@ -214,14 +214,18 @@ def preflight(inst: dict):
     return mol, chem.loewdin(mol.intor("int1e_ovlp"), scoring=True)
 
 
+def cd_tolerance(norm: float, tol: float = CD_TOL) -> float:
+    """Scoring and import use the same limit on the AO residual."""
+    return min(tol, 1e-13) if norm > 40 else tol
+
+
 def _factorised(inst: dict, log, tol: float) -> dict:
     from . import chem
     mol, X = preflight(inst)
     n = int(mol.nao)
     # AO residuals can be amplified by four coefficient factors. Use
     # tighter pivots on sensitive bases and still check the transformed L.
-    if np.linalg.norm(X, 2) > 40:
-        tol = min(tol, 1e-13)
+    tol = cd_tolerance(np.linalg.norm(X, 2), tol)
     h = X.T @ (mol.intor("int1e_kin") + mol.intor("int1e_nuc")) @ X
     h = 0.5 * (h + h.T)
     Lao = cholesky_ao(mol, tol=tol, log=log)
