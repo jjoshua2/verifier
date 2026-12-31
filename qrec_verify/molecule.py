@@ -601,7 +601,8 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
     if checkpoint is not None:
         from .resume import Walkers
         keep = Walkers(checkpoint, lp, n_chains, block, n_burn, quarters=math.ceil(block / max(block // 4, 1)),
-                       energies=lambda y: eloc(jnp.asarray(y))[0], last=math.ceil(min_samples / (n_chains * block)) - 1,
+                       energies=lambda y: np.concatenate([np.asarray(eloc(jnp.asarray(y[i:i + chunk]))[0]) for i in range(0, len(y), chunk)]),
+                       last=math.ceil(min_samples / (n_chains * block)) - 1,
                        kept=(lambda b: int(np.searchsorted(cols, b * block))) if bounded else None)
         saved = keep.load(x, la, key)
         if saved is not None:
