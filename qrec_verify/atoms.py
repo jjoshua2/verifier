@@ -320,8 +320,9 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                        detail="log|psi| falls as one electron moves 20, 40, 80 bohr beyond the molecule (8 samples)"),
         {"name": "floor", "value": card["energy_total"] - low,
          "pass": bool(card["energy_total"] >= low - 3 * card["sigma_total"] - 1e-8 * abs(low)),
-         "detail": f"energy minus the lower bound {low:.10g} (independent electrons around the united nucleus"
-                   + (", levels from a grid with a margin)" if pseudo else ")")}]
+         "detail": f"energy minus {low:.10g}, " + ("a numerical estimate of a lower bound, not a proven one: independent electrons, their "
+                                                    "levels from a grid with a margin" if pseudo else
+                                                    "a lower bound: independent electrons around the united nucleus")}]
     if pseudo:
         from . import ecp
         gates.append(ecp.gate(mol, lp, gx))
@@ -462,7 +463,8 @@ def info(inst: dict) -> dict:
     return {"instance_id": inst["instance_id"], "model": inst["model"], "charges": mol.charges.tolist(),
             "nuclei_bohr": mol.atoms.tolist(), "n_electrons": mol.n, "n_up": mol.n_up, "n_dn": mol.n_dn,
             "nuclear_repulsion": MOL.nuclear_repulsion(mol), "per_site_divisor": I.per_site_divisor(inst),
-            "units": "hartree, total energy with the nuclear repulsion", **rows, "lower_bound": floor(mol),
+            "units": "hartree, total energy with the nuclear repulsion", **rows,
+            "estimated_lower_bound" if getattr(mol, "potentials", ()) else "lower_bound": floor(mol),
             "budget_samples": budget_of(mol), "sampler": dict(ATOMS, n_chains=MOL.CHAINS),
             "known_state": "neel-check scores the UHF determinant (6-31G) against pyscf's UHF energy",
             **({"note": "The source of the listed energy shows core polarization without the part that couples electrons. The whole term is "
