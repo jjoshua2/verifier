@@ -278,6 +278,9 @@ def crowded_evidence(c):
     return (verdict in (HC.CLEAR, HC.BORDERLINE, HC.NOT_RUN) and "detail" in result and len(lines) == 1 and lines[0] == HC.gate(result))
 
 
+SPREAD_GATES = {"rhat", "ess", "sigma_agreement", "thermalisation", "tails"}       # of every energy that isn't constant
+
+
 def gate_evidence(inst, c):
     """A truncated card cannot establish a full run just by keeping its verdict."""
     mps = c.get("kind") == "mps"
@@ -292,6 +295,11 @@ def gate_evidence(inst, c):
         return "incomplete sampler or contraction gates"
     if mps:
         return None
+    if gas:                                             # those of stats.diagnose, whatever the energies are
+        names = {g["name"] for g in gates}
+        constant = "eigenstate" in names and c.get("sigma_total") == 0 and c.get("variance_total") == 0
+        if not constant and not SPREAD_GATES <= names:
+            return "missing gates on the statistics of the energy"
     dot = inst["model"] == "QDot2D"
     atoms = I.in_space(inst)
     solid = inst["model"] in I.SOLID_MODELS
@@ -550,11 +558,11 @@ def kernel_problem(inst, c):
     """The comparison with the packaged state must be on the card, complete and passed."""
     k = c.get("heg_kernel")
     check = k.get("check") if isinstance(k, dict) else None
-    if (inst["model"] not in I.HEG_MODELS or (c.get("research") or {}).get("speedups") != "auto"
+    if (inst["model"] not in I.HEG_MODELS or not isinstance(c.get("research"), dict) or c["research"].get("speedups") != "auto"
             or not isinstance(check, dict) or not all(isinstance(k.get(x), str) and k[x] for x in ("name", "form", "sources_sha256"))):
         return "missing or malformed kernel record"
     rows, worst, share, spared = (check.get(k) for k in ("rows", "worst", "share_of_limit", "spared"))
-    from .heg_kernels import COMPARED, LOOSE, SPARE, START_RTOL, TOL
+    from .heg_kernels import CHECK_ROWS, COMPARED, LOOSE, SPARE, START_RTOL, TOL
     from .molecule import KINETIC_PATHS_SAMPLES
     names, n = set(COMPARED), c.get("n_samples")
     if (check.get("pass") is not True or not isinstance(rows, dict) or not isinstance(worst, dict)
@@ -571,6 +579,19 @@ def kernel_problem(inst, c):
             or max(worst["log_abs"], worst["phase"]) > TOL["logpsi"]
             or worst["scored_log_abs"] > (LOOSE if "scored_log_abs" in spared else TOL["logpsi"])):
         return "comparison with the packaged state outside its limits"
+    fixed = [k for k in ("log_abs", "phase", "scored_log_abs") if k not in spared]
+    if any(abs(share[k] - worst[k] / TOL["logpsi"]) > 1e-9 for k in fixed) or any(
+            share[k] > worst[k] / TOL["atol"] * (1 + 1e-9) for k in names):        # no limit is below atol
+        return "largest differences and their share of the limits don't fit together"
+    # log psi: all chains at the start and the rows of the repeat check. Energies: two at the start and eight in the first block,
+    # each replaced by a hundred if one of them failed
+    chains, steps = c.get("n_chains"), c.get("n_steps")
+    if type(chains) is not int or type(steps) is not int or chains < 1 or steps < 1 or steps % CT.HEG["block"]:
+        return "missing chains or steps"
+    energies = {a + b for a in (CHECK_ROWS["start"], SPARE) for b in (CHECK_ROWS["first"], SPARE)}
+    if (rows["log_abs"] != rows["phase"] or rows["log_abs"] != chains + SC.repeat_rows(steps // CT.HEG["block"])
+            or rows["energy"] not in energies or not rows["energy"] == rows["t_lap"] == rows["t_grad"]):
+        return "another number of comparisons than a finished run makes"
     gates = c.get("physics_gates")
     if not isinstance(gates, list) or not any(isinstance(g, dict) and g.get("name") == "heg_kernel" and g.get("pass") is True
                                               for g in gates):
@@ -631,7 +652,8 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
         require(gas and meta.get("heg_spin_order") is True
                 and verdict in ((HS.ONE_SPIN,) if polarized else (HS.SETTLED, HS.BORDERLINE, HS.UNDECIDED))
                 and len(reports) == 1 and reports[0].get("verdict") == verdict and reports[0].get("pass") is True
-                and reports[0].get("status") == ("pass" if verdict in (HS.SETTLED, HS.ONE_SPIN) else "warn"),
+                and reports[0].get("status") == ("pass" if verdict in (HS.SETTLED, HS.ONE_SPIN) else "warn")
+                and HS.record_problem(result, inst["n_sites"], inst["params"].get("N_up", 0), c.get("n_chains")) is None,
                 "missing or inconsistent spin-order evidence")
     if gas or "heg_spin_swaps" in meta or "spin_swaps" in c:
         both = gas and 0 not in (inst["params"].get("N_up"), inst["params"].get("N_dn"))

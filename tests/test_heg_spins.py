@@ -173,11 +173,20 @@ def test_one_spin_has_nothing_to_settle():
 def test_pair_audit(verdict):
     inst, cards = accelerated_cards()
     for c in cards:
-        evidence(c, "heg_spin_order", verdict)
+        evidence(inst, c, "heg_spin_order", verdict)
     a, b = cards
     assert combine(inst, a, b)["accelerated_pair"], combine(inst, a, b)["problems"]
+    record = b["heg_spin_order"]
+    problem = lambda r: any("spin-order evidence" in p for p in R.audit_card(inst, dict(b, heg_spin_order=r), "B", kernels=True))    # noqa: E731
+    assert not problem(record)
     for wrong in (HS.UNSETTLED, HS.ONE_SPIN, HS.NOT_RUN, None):
-        assert R.audit_card(inst, dict(b, heg_spin_order=dict(verdict=wrong)), "B", kernels=True)
+        assert problem(dict(record, verdict=wrong)) and problem(dict(verdict=wrong))
+    for change in (dict(worst_t=1000.0), dict(worst_t=None), dict(exchanged=record["tried"] + 1.0), dict(needed=0), dict(chains=64),
+                   dict(tried=1), dict(tried=record["tried"] * 2 if verdict != HS.SETTLED else 7), dict(log_psi={}), dict(neighbours=None),
+                   dict(log_psi=dict(record["log_psi"], t=1000.0)), dict(log_psi=dict(record["log_psi"], after=11.0)),
+                   dict(log_psi=dict(record["log_psi"], t=1000.0, after=510.0), worst_t=1000.0)):
+        assert problem(dict(record, **change)), change
+    assert problem(dict(verdict=verdict)) and problem(dict(record, exchanged=0.0 if verdict != HS.UNDECIDED else 60.0))
     assert R.audit_card(inst, {k: v for k, v in b.items() if k != "heg_spin_order"}, "B", kernels=True)
     assert R.audit_card(inst, dict(b, physics_gates=b["physics_gates"][:-1]), "B", kernels=True)
     # Without the check, its gate and its place in the plan the card is no older one but an incomplete one

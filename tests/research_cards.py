@@ -2,10 +2,22 @@
 from qrec_verify import research as R
 
 
-def evidence(c, name, verdict):
+def spin_record(inst, verdict, chains=128):
+    """Numbers of the spin check that lead to this verdict"""
+    from qrec_verify import heg_spins as HS
+    n, up = inst["n_sites"], inst["params"]["N_up"]
+    first, look = HS.cycles_of(n)
+    t = {HS.BORDERLINE: -4.0, HS.UNSETTLED: 9.0}.get(verdict, 1.5)
+    q = dict(recorded=10.0, after=10.0 + 0.5 * t, standard_error=0.5, t=t)
+    return dict(verdict=verdict, detail="test", chains=chains, needed=min(up, n - up) / 2, exchanged=0.0 if verdict == HS.UNDECIDED else 60.0,
+                tried=(first + HS.LOOKS * look) * (HS.PARTS if verdict in (HS.BORDERLINE, HS.UNDECIDED) else 1), worst_t=abs(t),
+                neighbours=q, long_waves=dict(q, after=10.0, t=0.0), log_psi=dict(q, after=10.0, t=0.0))
+
+
+def evidence(inst, c, name, verdict):
     """Another verdict of heg_crowding or heg_spin_order, with its gate"""
     from qrec_verify import heg_crowding as HC, heg_spins as HS
-    c[name] = dict(verdict=verdict, detail="test")
+    c[name] = dict(verdict=verdict, detail="test") if name == "heg_crowding" else spin_record(inst, verdict, c["n_chains"])
     gate = (HC if name == "heg_crowding" else HS).gate(c[name])
     c["physics_gates"] = [g for g in c["physics_gates"] if g["name"] != gate["name"]] + [gate]
 
@@ -36,7 +48,7 @@ def card(inst, fields, *, mps=False):
         c.update(n_burn=R.burn_floor(inst, c["variant"]), n_chains=chains, n_steps=R.budget(inst)//chains)
         if R.SC.is_spin(inst) and c["variant"] == "second":
             c.setdefault("sweeps_per_sample", R.SC.SECOND_SWEEPS)
-    names = ("format", "size", "real", "sector", "stated energy", "sampling") if mps else ("chains", "acceptance", "modes")
+    names = ("format", "size", "real", "sector", "stated energy", "sampling") if mps else ("chains", "acceptance", "modes", *sorted(R.SPREAD_GATES))
     c["gates"] = [dict(name=name, status="pass") for name in names]
     if not mps:
         if inst["model"] in R.I.HEG_MODELS or R.MOL.is_continuum_hydrogen(inst):
@@ -46,8 +58,8 @@ def card(inst, fields, *, mps=False):
             if inst["model"] in R.I.HEG_MODELS:
                 from qrec_verify import heg_crowding as HC, heg_spins as HS
                 one = 0 in (inst["params"].get("N_up"), inst["params"].get("N_dn"))
-                evidence(c, "heg_crowding", HC.CLEAR)
-                evidence(c, "heg_spin_order", HS.ONE_SPIN if one else HS.SETTLED)
+                evidence(inst, c, "heg_crowding", HC.CLEAR)
+                evidence(inst, c, "heg_spin_order", HS.ONE_SPIN if one else HS.SETTLED)
                 meta.update(heg_crowding=True, heg_spin_order=True, heg_spin_swaps=False)       # as with --plain
             c.update(moves="one" if c["variant"] == "second" else "all", step_bohr=100.)
         else:
