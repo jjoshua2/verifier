@@ -195,9 +195,9 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
                                for r in inst["rows"] if r.get("bound_type") in ("projected", "extrapolated")
                                and not r.get("defect") and out["energy_total"] < r["energy"]]
     assumed = I.provisional(inst)
-    if assumed:                             # verified for the Hamiltonian as built: no claim and no record on the row
-        out.update(provisional=assumed, new_record=False, first_state_candidate=False)
-    ex = I.exact_record(inst)
+    if assumed:                             # verified for the Hamiltonian as built: no comparison with a listed value and so no claim
+        out.update(provisional=assumed, target=None, gap=None, new_record=False, below_estimates=[], first_state_candidate=False)
+    ex = None if assumed else I.exact_record(inst)
     if ex is not None:
         out["exact_check"] = I.exact_check(ex, out["energy_total"], out["sigma_total"])
         if out["exact_check"]["below"]:

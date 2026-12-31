@@ -413,8 +413,9 @@ These rows are scored like the other spin and Hubbard rows, sampled or as a matr
 | `J1J2/triangular-XC6x24_144_PO_0.12` | row y, then position x along the open axis: y 24 + x at (x + (y mod 2) / 2, y sqrt 3 / 2) |
 
 **One assumption.** QMBL's file gives the width, the length and the direction of the cylinder and not the shape of its open ends. This
-verifier cuts every row after 24 sites, which leaves zigzag ends, the usual XC cylinder. Other ends would shift the energy. So every score and pair of this row carries
-`provisional` with the reason, and a pair can be verified there but never `claim_ready` or a record.
+verifier cuts every row after 24 sites, which leaves zigzag ends, the usual XC cylinder. Other ends would shift the energy. So every
+score and pair of this row carries `provisional` with the reason, and nothing on it is compared with the listed energies. A pair can pass
+and be verified there, which says that its two energies agree for the cylinder as built. It is never `claim_ready` or a record.
 
 `op_verify.py neel-check` scores a known configuration of the spin rows at their full size, and `fermi-sea` gives the free electrons'
 energy of the Hubbard row. The tests compare the bond counts of the kagome torus and the cylinder. No full pair has been run on them.

@@ -111,6 +111,8 @@ def scorecard(inst: dict, series: dict, *, sigma_target_per_site: float | None =
               state_id: str = "", sampler_desc: str = "") -> dict:
     """Diagnose the series and compare with the instance's record and references."""
     div = I.per_site_divisor(inst)
+    if I.provisional(inst):
+        inst = dict(inst, rows=[])               # the geometry is an assumption: no margin, no record and no reference on the card
     diag = S.diagnose(series["e_loc"], series.get("logabs"), series.get("acc"),
                       per_site_divisor=div, sigma_target_per_site=sigma_target_per_site,
                       zero_mean=series.get("zero_mean"))
