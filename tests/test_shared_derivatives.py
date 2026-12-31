@@ -219,7 +219,8 @@ def test_the_plan_asks_only_for_what_runs(tmp_path, monkeypatch):
         meta = R.provenance(inst, args)
         assert meta.get("shared_derivatives") is want
         info = dict(shared_derivatives=dict(used=True, directions=32, largest_difference=0.0)) if want else {}
-        assert R.shared_derivatives_problem(inst, dict(research=meta, isolation=info)) is None
+        gates = [dict(name="kinetic_paths", detail="forward over reverse, 32 directions at a time vs x")] if want else []
+        assert R.shared_derivatives_problem(inst, dict(research=meta, isolation=info, physics_gates=gates)) is None
     args.plain = False
     assert "shared_derivatives" not in R.provenance(INST, args)
 
@@ -229,14 +230,30 @@ def test_audit():
     ok = dict(used=True, directions=32, largest_difference=1e-12)
     card = lambda plan, used, framework="jax": dict(      # noqa: E731
         research=dict(framework=framework, **({} if plan is None else dict(shared_derivatives=plan))),
-        isolation={} if used is None else dict(shared_derivatives=used))
+        isolation={} if used is None else dict(shared_derivatives=used), **named(used))
+    route = "forward over reverse, 32 directions at a time"
+    named = lambda used, energy=route, paths=route: {} if not used or not used.get("used") else dict(        # noqa: E731
+        local_energy=f"kinetic by revrev ({energy})", physics_gates=[dict(name="kinetic_paths", detail=f"{paths} vs finite differences")])
     problem = lambda *a, inst=inst: R.shared_derivatives_problem(inst, card(*a))      # noqa: E731
     assert problem(True, ok) is problem(False, None) is problem(None, None) is problem(True, dict(used=False, why_not="x")) is None
-    for plan, used in ((None, ok), (False, ok), (True, None), (True, dict(ok, directions=33)), (True, dict(ok, directions=True)),
+    for plan, used in ((None, ok), (False, ok), (True, None), (True, dict(ok, directions=33)), (True, dict(ok, directions=16)), (True, dict(ok, directions=True)),
                        (True, dict(ok, largest_difference=1e-3)), (True, dict(ok, largest_difference=float("nan"))), (True, dict(used=False)),
                        (True, dict(used=False, why_not=None)), (True, {}), (1, ok)):
         assert problem(plan, used), (plan, used)
     assert problem(True, ok, "torch") and problem(True, ok, inst=INST)
+    big, k = dict(INST, n_sites=181), ISO.directions_for(543)           # few at a time where the memory asks for it
+    assert k == 16 and problem(True, ok, inst=big)
+    assert R.shared_derivatives_problem(big, dict(card(True, dict(ok, directions=k)), local_energy="compiled", physics_gates=[
+        dict(name="kinetic_paths", detail=route.replace("32", str(k)))])) is None
+    # the routes the card names against the record
+    old, few = "reverse-over-reverse Hessian trace", route.replace("32", "4")
+    audit = lambda c, **names: R.shared_derivatives_problem(inst, dict(c, **named(ok, **names)))              # noqa: E731
+    assert audit(card(True, ok)) is audit(card(True, ok), energy="compiled kernel") is audit(card(False, None), energy=old, paths=old) is None
+    for names in (dict(energy=few), dict(paths=few), dict(energy=few, paths=few), dict(paths=old), dict(energy=old, paths=old)):
+        assert audit(card(True, ok), **names), names
+    for c in (card(None, None), card(False, None), card(True, dict(used=False, why_not="x"))):
+        assert audit(c) and audit(c, energy=old) and audit(c, paths=old)
+    assert R.shared_derivatives_problem(inst, dict(card(True, ok), physics_gates=None))
 
 
 def test_a_score_uses_it_and_says_so(tmp_path, monkeypatch):
@@ -250,5 +267,7 @@ def test_a_score_uses_it_and_says_so(tmp_path, monkeypatch):
         assert abs(fast[key] - plain[key]) < 1e-9 * max(1, abs(plain[key]))
     assert [(g["name"], g["pass"]) for g in fast["physics_gates"]] == [(g["name"], g["pass"]) for g in plain["physics_gates"]]
     assert "forward over reverse, 32 directions" in fast["local_energy"] and "reverse-over-reverse" in plain["local_energy"]
+    assert all(R.shared_derivatives_problem(dict(INST, n_sites=60), dict(c, research=dict(framework="jax", shared_derivatives=on),
+               isolation=st.info if on else {})) is None for c, on in ((fast, True), (plain, False)))
     assert "forward over reverse" in next(g["detail"] for g in fast["physics_gates"] if g["name"] == "kinetic_paths")
     json.dumps(st.info)

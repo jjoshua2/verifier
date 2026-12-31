@@ -8,6 +8,7 @@ import math
 from numbers import Real
 from pathlib import Path
 import platform
+import re
 import subprocess
 
 from . import external as EX, resume
@@ -141,10 +142,16 @@ def shared_derivatives_apply(inst, kind):
 
 def shared_derivatives_problem(inst, c):
     """The card has to say whether the second export served, where and only where the plan asked for one"""
-    from . import isolate as ISO
+    from . import external as EX, isolate as ISO
     meta = c.get("research") if isinstance(c.get("research"), dict) else {}
     info = c.get("isolation") if isinstance(c.get("isolation"), dict) else {}
     plan, used = meta.get("shared_derivatives"), info.get("shared_derivatives")
+    # the routes the card names, in the energies' and in the check of their Laplacian against another way
+    gates = c.get("physics_gates") if isinstance(c.get("physics_gates"), list) else []
+    checked = " ".join(str(g.get("detail")) for g in gates if isinstance(g, dict) and g.get("name") == "kinetic_paths")
+    paths = [set(re.findall(r"forward over reverse, (\d+) directions", str(text))) for text in (c.get("local_energy"), checked)]
+    if (paths[0] or paths[1]) and not (isinstance(used, dict) and used.get("used") is True):
+        return "names second derivatives that its record says it didn't use"
     if plan is None and used is None:
         return None
     if type(plan) is not bool or not shared_derivatives_apply(inst, meta.get("framework")) or plan != isinstance(used, dict):
@@ -153,7 +160,9 @@ def shared_derivatives_problem(inst, c):
         return None if used is None else "second derivatives outside the plan"
     if used.get("used") is True:
         k, off = used.get("directions"), used.get("largest_difference")
-        good = type(k) is int and 1 <= k <= ISO.DIRECTIONS and type(off) in (int, float) and 0 <= off <= 1e-9
+        good = type(k) is int and k == ISO.directions_for(EX.n_dof(inst)) and type(off) in (int, float) and 0 <= off <= 1e-9
+        if good and (paths[1] != {str(k)} or not paths[0] <= paths[1]):         # a compiled kernel's energies name no such route
+            return "second derivatives other than those its checks name"
     else:
         good = used.get("used") is False and isinstance(used.get("why_not"), str) and bool(used["why_not"])
     return None if good else "invalid record of the second derivatives"

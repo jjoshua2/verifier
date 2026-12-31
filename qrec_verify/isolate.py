@@ -48,6 +48,11 @@ NS_DESC = ("child process in its own user, mount, network and PID namespaces (un
            "files read-only to it")
 
 
+def directions_for(d: int) -> int:
+    """How many directions at a time for d coordinates"""
+    return min(DIRECTIONS, max(4, DIRECTIONS_SIZE // d ** 2))
+
+
 def in_child() -> bool:
     return os.environ.get("QMBL_IN_CHILD") == "1"
 
@@ -498,7 +503,7 @@ def load_exported(kind: str, rest: str, params: str | None, inst: dict, *, kerne
     plat = export_platform()
     cont = EX.continuous(inst)
     init = {"instance": inst, "kernel": kernel, "platform": plat, "continuous": cont,
-            "directions": min(DIRECTIONS, max(4, DIRECTIONS_SIZE // EX.n_dof(inst) ** 2))
+            "directions": directions_for(EX.n_dof(inst))
             if cont and SHARED_DERIVATIVES and EX.n_dof(inst) >= SHARED_FROM else 0}
     env = {"JAX_PLATFORMS": "cpu", "XLA_PYTHON_CLIENT_PREALLOCATE": "false"}   # the child only traces
     child = Child("export", f"{kind}:{rest}", params, init, read_only, env)
