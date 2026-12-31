@@ -467,12 +467,12 @@ def test_accelerated_pair_has_its_own_verdict():
 
 
 @needs_kernel
-@pytest.mark.parametrize("form,samples", [("pair2d-pair-motion", 16384), ("rounds3d-three-rounds", 1024)])
+@pytest.mark.parametrize("form,samples", [("pair2d-pair-motion", 16384), ("rounds3d-three-rounds", 4096)])
 def test_two_real_scores_make_a_pair(form, samples, tmp_path, monkeypatch):
     """Both measurements, their cards and the audit as a user runs them, with fewer samples. The second state has random numbers
     in it and hides weight in clusters, so its pair can't pass, but not because of the kernel"""
     import op_verify
-    monkeypatch.setattr(C, "HEG", dict(C.HEG, n_chains=samples // 128 if samples > 9999 else 32, n_burn=500, min_samples=samples))
+    monkeypatch.setattr(C, "HEG", dict(C.HEG, n_chains=128, n_burn=500, min_samples=samples))
     monkeypatch.setattr(HK, "FEWEST", 1)
     inst, st = state(form, tmp_path)
     (tmp_path / "instance.json").write_text(json.dumps(inst))
