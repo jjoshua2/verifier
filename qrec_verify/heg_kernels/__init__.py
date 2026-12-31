@@ -265,6 +265,10 @@ def make_draws(n_chains, n, dim, moves, *, sparse=True):
     return draws
 
 
+# What a finished run has compared: during the run, on every scored sample, and on the samples of kinetic_paths at the end
+COMPARED = ("log_abs", "phase", "energy", "t_lap", "t_grad", "scored_log_abs", "recorded_t_lap", "recorded_potential")
+
+
 class Check:
     """The comparison of a kernel with the packaged state. Every row that was compared counts, the worst one is kept."""
 

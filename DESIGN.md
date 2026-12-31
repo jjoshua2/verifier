@@ -307,8 +307,9 @@ the energy belongs to spins that still remember the start. Six entries of one st
 
 `qrec_verify/heg_spins.py` runs after the measurement, on both samplers. One copy of the last sample of each of the 128
 chains goes on with exchanges of a random up and a random down electron, accepted with the ratio of |psi|^2, and one move
-of all electrons after each. The proposal is symmetric and the step is found on copies of the other half of the chains, so
-|psi|^2 stays as it is, and with it every average, if the samples followed it. Each chain gives one difference between the
+of all electrons after each. The proposal is symmetric and the step is the measurement's own, fixed at the end of its warm-up
+(over sqrt(N) if that moved one electron at a time), so |psi|^2 stays as it is, and with it every average, if the samples
+followed it. A step tuned on the samples themselves would tie the chains together. Each chain gives one difference between the
 second half of its copy and its recorded samples, for three quantities: opposite minus same spin pairs within 2 rs, the
 structure factor of the spin density at the shortest waves, log|psi|. The chains are independent, so the mean difference
 over its standard error follows Student's t with 127 degrees of freedom.
@@ -334,7 +335,8 @@ and the other gates are the same bit for bit.
 Tests (`tests/test_heg_spins.py`): chains started from a wrong spin order fail, chains started right pass, a model with
 frozen spins is not decided, a kernel that drifts is caught and the state takes over.
 
-It was also run on the last positions of all 54 published fcc fluids of the rounds form with both spins. Their settled spin
+It was also run on the last positions of all 54 published fcc fluids of the rounds form with both spins (with a step tuned
+on copies of the chains, because those runs' own steps were not kept). Their settled spin
 order is known from chains started from two opposite orders (Open Problems, 2026-12-30):
 
 | states | verdict |
@@ -345,7 +347,8 @@ order is known from chains started from two opposite orders (Open Problems, 2026
 | #547, #569, #570, #574, right energies | "not settled", 5.2 to 6.6. Neighbours 25, -2, -1, -19, then 14, -14, -10, -30 +- 3 (two-start chains: 13 to 15, -15, -12, -30) |
 
 So these five warnings are real as well: the short runs had not settled, and it moved their energies by less than three
-standard errors. The check judges the samples and not the size of the damage.
+standard errors. The check judges the samples and not the size of the damage. A right energy can therefore fail. The remedy
+is a longer warm-up and never a wider limit.
 
 ## Research fork (2026-12-31): spin exchanges in the electron-gas samplers
 

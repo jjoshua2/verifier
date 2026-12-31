@@ -14,6 +14,7 @@ from qrec_verify import continuum as CT, heg_crowding as HC, heg_spins as HS, re
 from test_heg_kernels import accelerated_cards, instance  # noqa: E402
 
 QUIET = dict(log=lambda s: None)
+FIXED = dict(QUIET, step=0.2)    # bohr, about half of the moves of Sites accepted
 SIDE = 4                                            # the electrons sit on 4 x 4 sites of the square cell
 NEXT = np.array([[(a + 1) % SIDE * SIDE + b, a * SIDE + (b + 1) % SIDE] for a in range(SIDE) for b in range(SIDE)])
 
@@ -90,9 +91,9 @@ def test_spin_order_counts_neighbours_and_long_waves():
 def test_settled_spins_pass_and_others_fail(coupling):
     """No moves of electrons can change the spins of these samples. Random spins are settled without a coupling, and only then."""
     state = Sites(coupling)
-    good = HS.compare(state.cell, state, state.settled(3), seed=4, **QUIET)
+    good = HS.compare(state.cell, state, state.settled(3), seed=4, **FIXED)
     assert good["verdict"] == HS.SETTLED, good
-    bad = HS.compare(state.cell, state, state.samples(random_spins, 3), seed=4, **QUIET)
+    bad = HS.compare(state.cell, state, state.samples(random_spins, 3), seed=4, **FIXED)
     assert bad["verdict"] == (HS.UNSETTLED if coupling else HS.SETTLED), bad
     assert HS.gate(bad)["pass"] == (not coupling) and good["exchanged"] > 20
     if coupling:
@@ -107,7 +108,7 @@ def test_no_false_alarm_on_settled_samples(monkeypatch):
     monkeypatch.setattr(HS, "FEWEST", 80)
     monkeypatch.setattr(HS, "TRIES", 5)
     state = Sites(0.15)
-    runs = [HS.compare(state.cell, state, state.settled(100 + s), seed=s, **QUIET) for s in range(50)]
+    runs = [HS.compare(state.cell, state, state.settled(100 + s), seed=s, **FIXED) for s in range(50)]
     assert all(r["verdict"] == HS.SETTLED for r in runs), [r["worst_t"] for r in runs]
     t = np.array([[r[k]["t"] for k in ("neighbours", "log_psi")] for r in runs])
     assert 0.6 < t.std() < 1.4 and abs(t.mean()) < 0.5
@@ -117,7 +118,7 @@ def test_refused_exchanges_decide_nothing():
     """Spins held on the two halves of a chessboard: exchanges are refused, the check says so and doesn't pass."""
     state = Sites(0.0, pinned=20.0)
     chess = np.argsort((np.arange(16) // SIDE + np.arange(16) % SIDE) % 2, kind="stable")
-    r = HS.compare(state.cell, state, state.samples(lambda rng: chess, 1), seed=1, **QUIET)
+    r = HS.compare(state.cell, state, state.samples(lambda rng: chess, 1), seed=1, **FIXED)
     assert r["verdict"] == HS.UNDECIDED and r["tried"] == HS.PARTS * HS.FEWEST and "are needed" in r["detail"]
     assert HS.gate(r)["status"] == "warn" and HS.gate(r)["pass"]
 
@@ -127,19 +128,19 @@ def test_the_compiled_code_is_compared_at_the_end():
     x = state.settled(3, chains=16)
     off = lambda y: state(y) + 1e-3
     with pytest.raises(ValueError, match="differs from the state"):
-        HS.compare(state.cell, off, x, seed=1, reference=state, **QUIET)
-    r = HS.compare(state.cell, state, x, seed=1, reference=state, energy=lambda y: np.full(16, 3.2), energies=np.full(16, 1.6), **QUIET)
+        HS.compare(state.cell, off, x, seed=1, reference=state, **FIXED)
+    r = HS.compare(state.cell, state, x, seed=1, reference=state, energy=lambda y: np.full(16, 3.2), energies=np.full(16, 1.6), **FIXED)
     assert r["kernel_max_diff"] == 0 and r["energy_change_per_electron"] == dict(mean=pytest.approx(0.1), standard_error=pytest.approx(0), hartree=True)
 
 
 def test_a_failing_kernel_leaves_the_check_to_the_state(monkeypatch):
     calls = []
 
-    def check(cell, ser, *, seed, log, fast=None, energy=None):
+    def check(cell, ser, *, seed, moves, log, fast=None, energy=None):
         calls.append(fast is not None)
         return HS.unavailable("differs", log) if fast else dict(verdict=HS.UNSETTLED, detail="moved")
     monkeypatch.setattr(HS, "after_score", check)
-    r = CT._spin_order(SimpleNamespace(n=12, n_up=6), {}, 7, print, SimpleNamespace(logpsi=None, energy=None))
+    r = CT._spin_order(SimpleNamespace(n=12, n_up=6), {}, 7, "all", print, SimpleNamespace(logpsi=None, energy=None))
     assert calls == [True, False] and r["kernel_fallback"] == "differs" and not HS.gate(r)["pass"]
 
 
@@ -276,14 +277,20 @@ def test_the_same_change_in_every_chain_is_no_silence():
         HS.judge(before, before * [1, np.nan, 1], exchanged=100, needed=4)
 
 
-def test_no_step_depends_on_the_chain_it_moves():
+def test_the_step_was_fixed_before_the_samples(monkeypatch):
+    """The one of the measurement, tuned in its warm-up. For moves of one electron it is sqrt(n) longer"""
+    inst, seen = instance("HEG2D", 5, 5, 5), {}
+    compare = HS.compare
+    monkeypatch.setattr(HS, "compare", lambda *a, step, **k: seen.setdefault("r", compare(*a, step=step, **k)))
+    for second in (False, True):
+        seen.clear()
+        card = CT.evaluate(inst, CT.slater_model(CT.cell_from_instance(inst)), {}, second=second, **SHORT)
+        assert seen["r"]["step_bohr"] == pytest.approx(card["step_bohr"] / (10 ** 0.5 if second else 1))
+        assert 0.3 < seen["r"]["moves_accepted"] < 0.7 and card["heg_spin_order"]["verdict"] == HS.SETTLED
     state = Sites(0.15)
-    x = state.settled(3, chains=8)[:, 0]
-    a = HS.Copies(state.cell, state, x, 4).step
-    y = x.copy()
-    y[1] = state.settled(9, chains=8)[1, 0]
-    b = HS.Copies(state.cell, state, y, 4).step
-    assert a.shape == (8, 1) and np.array_equal(a[:4], b[:4]) and not np.array_equal(a[4:], b[4:])
+    for bad in (0.0, -1.0, float("nan"), float("inf")):
+        with pytest.raises(ValueError, match="a step of"):
+            compare(state.cell, state, state.settled(3, chains=8), seed=1, step=bad, log=print)
 
 
 def test_a_check_that_did_not_run_fails_the_score(monkeypatch):

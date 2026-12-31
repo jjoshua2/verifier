@@ -437,14 +437,14 @@ def test_twists_and_complex_numbers_are_refused():
 
 def accelerated_cards():
     inst = instance("HEG2D", 5, 5, 10)
-    names = ("log_abs", "phase", "energy", "t_lap", "t_grad", "recorded_t_lap")
     record = dict(name="pair2d", form="f", sources_sha256="s", verifier_commit="c",
-                  check={"pass": True, "rows": {k: 5 for k in names}, "worst": {k: 0.0 for k in names}})
+                  check={"pass": True, "rows": {k: 5 for k in HK.COMPARED}, "worst": {k: 0.0 for k in HK.COMPARED}})
     out = []
     for i, variant in enumerate(("first", "second")):
         c = card(inst, dict(energy_per_site=-0.1, sigma_per_site=.01, status="warn", seed=i, qualified=True, state_hash="x",
                             variant=variant))
         c["heg_kernel"] = copy.deepcopy(record)
+        c["heg_kernel"]["check"]["rows"].update(scored_log_abs=c["n_samples"], recorded_t_lap=256, recorded_potential=256)
         c["physics_gates"].append({"name": "heg_kernel", "pass": True})
         c.update(heg_workers=1, speedups={"heg_kernel": {"used": True, "why_not": None}, "heg_workers": 1})
         R.stamp(inst, c, dict(c["research"], speedups="auto", heg_workers="auto"))
@@ -464,6 +464,47 @@ def test_accelerated_pair_has_its_own_verdict():
                                variant="second"))
     mixed = combine(inst, a, standard)                      # another plan (--plain)
     assert not mixed["verified"] and not mixed["accelerated_pair"]
+
+
+@needs_kernel
+@pytest.mark.parametrize("form", ["pair2d-pair-motion", "rounds3d-three-rounds"])
+def test_two_real_scores_make_a_pair(form, tmp_path, monkeypatch):
+    """Both measurements, their cards and the audit as a user runs them, with fewer samples"""
+    import op_verify
+    monkeypatch.setattr(C, "HEG", dict(C.HEG, n_chains=32, n_burn=200, min_samples=1024))
+    inst, st = state(form, tmp_path)
+    (tmp_path / "instance.json").write_text(json.dumps(inst))
+    np.savez(tmp_path / "params.npz", **st.variables)
+    source, cards = DATA / (form.split("-")[0] + "_state.py"), []
+    for i, second in enumerate(([], ["--second"])):
+        out = tmp_path / f"{i}.json"
+        op_verify.main(["score", "--instance-file", str(tmp_path / "instance.json"), "--state", f"jax:{source}:build", "--params",
+                        str(tmp_path / "params.npz"), "--seed", str(5 + i), "--out", str(out), *second])
+        cards.append(json.loads(out.read_text()))
+    a, b = cards
+    for c in cards:
+        assert c["evidence"] == "accelerated" and R.kernel_problem(inst, c) is None, c["heg_kernel"]
+        assert c["heg_kernel"]["check"]["rows"]["scored_log_abs"] == c["n_samples"] == 1024
+        for name, n in (("scored_log_abs", 1023), ("recorded_potential", 255), ("recorded_t_lap", 255), ("energy", 0)):
+            wrong = copy.deepcopy(c)
+            wrong["heg_kernel"]["check"]["rows"][name] = n
+            assert R.kernel_problem(inst, wrong), name
+    r = op_verify.combine(inst, a, b)
+    print(r["problems"], [[g for g in c["physics_gates"] if g["status"] != "pass"] if "status" in c["physics_gates"][0] else None for c in cards])
+    assert r["accelerated_pair"], r["problems"]
+
+
+def test_potential_energies_of_a_large_cell_fit():
+    """One configuration at a time. All 256 at once would take 29 GB for the distances alone"""
+    import jax
+    import jax.numpy as jnp
+    jax.config.update("jax_enable_x64", True)
+    cell = C.make_cell(3, "fcc", 137, 137, 50.0)
+    ewald, x = C.Ewald.build(cell.A), jnp.zeros((256, cell.n * 3))
+    f = jax.jit(lambda y: jax.lax.map(ewald.energy_fn(cell.n), y)).lower(x).compile()
+    assert f.memory_analysis().temp_size_in_bytes < 1e9
+    y = (np.random.default_rng(1).uniform(size=(3, 274, 3)) @ cell.A).reshape(3, -1)
+    np.testing.assert_allclose(C.potential_energies(ewald, 274, y), [ewald.energy_fn(274)(jnp.asarray(z)) for z in y], rtol=1e-12)
 
 
 def fallen_back(c):

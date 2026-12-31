@@ -112,17 +112,21 @@ class Swaps:
 
 
 class Copies:
-    """One Metropolis chain from each row of x, exchanges and moves in turn. logabs: x -> log|psi|"""
+    """One Metropolis chain from each row of x, exchanges and moves in turn. logabs: x -> log|psi|. step: of the moves of all
+    electrons, the same for all chains and fixed before x was sampled. A step found on x itself, or on other chains, would tie
+    the changes of the chains to their starts or to each other, and judge() takes them as independent."""
 
-    def __init__(self, cell, logabs, x, seed):
+    def __init__(self, cell, logabs, x, seed, step):
         self.cell, self.logabs, self.rng = cell, logabs, np.random.default_rng([int(seed), 0x5B1])
         self.Ainv = np.linalg.inv(cell.A)
         self.x = np.array(x, dtype=np.float64)
         self.la = self._value(self.x)
         if not np.isfinite(self.la).all():
             raise ValueError("log|psi| of a recorded sample is not finite")
-        self.rows, self.tried, self.exchanged = np.arange(len(x)), 0, 0
-        self.step = self._tune()
+        self.rows, self.tried, self.exchanged, self.moved = np.arange(len(x)), 0, 0, 0
+        self.step = float(step)
+        if not 0 < self.step < np.inf:
+            raise ValueError(f"a step of {step}")
 
     def _value(self, x):
         return np.asarray(self.logabs(x), dtype=np.float64)
@@ -139,20 +143,6 @@ class Copies:
         f = y @ self.Ainv
         return self._take(x, la, ((f - np.floor(f)) @ c.A).reshape(x.shape))
 
-    def _tune(self, rounds=40):
-        """The steps of the moves of all electrons, one for each half of the chains, found on copies of the other half that are
-        thrown away. A step that depends on a chain's own start, even through such a pilot, would not leave |psi|^2 as it is.
-        The chains are independent, so one from the other half does."""
-        half = len(self.x) // 2
-        steps = np.empty((len(self.x), 1))
-        for mine, others in ((slice(None, half), slice(half, None)), (slice(half, None), slice(None, half))):
-            x, la, step = self.x[others], self.la[others], 0.3 * CT.spacing(self.cell) / self.cell.n ** 0.5
-            for _ in range(rounds):
-                x, la, a = self._move(x, la, step)
-                step *= float(np.exp(1.5 * (a - 0.5)))
-            steps[mine] = step
-        return steps
-
     def go(self, cycles):
         c = self.cell
         for _ in range(cycles):
@@ -162,7 +152,8 @@ class Copies:
             self.x, self.la, a = self._take(self.x, self.la, y.reshape(self.x.shape))
             self.exchanged += a
             self.tried += 1
-            self.x, self.la, _ = self._move(self.x, self.la, self.step)
+            self.x, self.la, a = self._move(self.x, self.la, self.step)
+            self.moved += a
 
 
 def judge(before, after, exchanged, needed):
@@ -195,7 +186,7 @@ def detail(r):
             f"{r['exchanged']:.0f} accepted exchanges per chain ({v['t']:+.1f} standard errors)")
 
 
-def compare(cell, logabs, recorded, *, seed, log=print, recorded_logabs=None, energy=None, energies=None, reference=None):
+def compare(cell, logabs, recorded, *, seed, step, log=print, recorded_logabs=None, energy=None, energies=None, reference=None):
     """recorded (chains, k, n * dim): samples of each chain in their order, the copies start from the last ones. energy, energies:
     code for local energies and those of the last samples, for an estimate of the shift. reference: the state's own log|psi|"""
     t0 = time.perf_counter()
@@ -205,7 +196,7 @@ def compare(cell, logabs, recorded, *, seed, log=print, recorded_logabs=None, en
     look, some = spin_order(cell), recorded[:, pick].reshape(chains * len(pick), -1)
     la = np.asarray(logabs(some)) if recorded_logabs is None else np.asarray(recorded_logabs)[:, pick].ravel()
     before = np.concatenate([look(some), la[:, None]], 1).reshape(chains, len(pick), 3).mean(1)
-    copies = Copies(cell, logabs, recorded[:, -1], seed)
+    copies = Copies(cell, logabs, recorded[:, -1], seed, step)
     cycles, needed = max(FEWEST, TRIES * cell.n), min(cell.n_up, cell.n - cell.n_up) / 2
     for part in range(PARTS):
         seen = []
@@ -226,7 +217,7 @@ def compare(cell, logabs, recorded, *, seed, log=print, recorded_logabs=None, en
         d = (np.asarray(energy(copies.x)) - np.asarray(energies)) / cell.n
         r["energy_change_per_electron"] = dict(mean=float(d.mean()), standard_error=float(d.std(ddof=1) / len(d) ** 0.5), hartree=True)
     r = dict(diagnostic="spin order", seed=int(seed), chains=chains, tried=copies.tried, exchanged=float(copies.exchanged),
-             needed=needed, step_bohr=[float(copies.step[0, 0]), float(copies.step[-1, 0])], **r, wall_s=time.perf_counter() - t0)
+             needed=needed, step_bohr=copies.step, moves_accepted=float(copies.moved / copies.tried), **r, wall_s=time.perf_counter() - t0)
     r["detail"] = detail(r)
     log(f"[heg] spin order: {r['verdict'].upper()}. {r['detail']} ({r['wall_s']:.0f} s)")
     return r
@@ -237,8 +228,9 @@ def unavailable(reason, log=print, verdict=NOT_RUN):
     return dict(diagnostic="spin order", verdict=verdict, reason=reason, detail=reason)
 
 
-def after_score(cell, ser, *, seed, log=print, fast=None, energy=None):
-    """The check on a finished measurement. fast, energy: compiled code for log|psi| and the local energy, if a kernel ran"""
+def after_score(cell, ser, *, seed, moves="all", log=print, fast=None, energy=None):
+    """The check on a finished measurement. moves: "all" or "one" electron at a time, the measurement's. Its step was fixed at
+    the end of its warm-up; one for all electrons is about sqrt(n) shorter than one for a single electron. fast, energy: compiled code for log|psi| and the local energy, if a kernel ran"""
     if not 0 < cell.n_up < cell.n:
         return unavailable("all spins are alike", lambda s: None, ONE_SPIN)
     import jax.numpy as jnp
@@ -246,6 +238,7 @@ def after_score(cell, ser, *, seed, log=print, fast=None, energy=None):
         lp = ser["logpsi"]
         state = lambda y: np.asarray(jnp.real(lp(jnp.asarray(y))))
         r = compare(cell, fast or state, ser["compression_samples"], seed=seed, log=log,
+                    step=ser["step"] / (cell.n ** 0.5 if moves == "one" else 1),
                     recorded_logabs=np.asarray(ser["compression_logabs"])[..., 0], energy=energy,
                     energies=np.asarray(ser["compression_e"])[:, -1, 0] if energy else None, reference=state if fast else None)
         r["share_of_run"] = r["wall_s"] / max(ser["wall_s"], 1e-9)

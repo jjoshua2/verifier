@@ -223,6 +223,13 @@ class Ewald:
         return energy
 
 
+def potential_energies(ewald: Ewald, n: int, x) -> np.ndarray:
+    """Coulomb energies of the rows of x, one after another: a row of 274 electrons in 3D needs 0.2 GB"""
+    import jax
+    import jax.numpy as jnp
+    return np.asarray(jax.jit(lambda y: jax.lax.map(ewald.energy_fn(n), y))(jnp.asarray(x)))
+
+
 # ------------------------------------------------------------------ the state
 
 def as_logpsi(raw):
@@ -955,15 +962,15 @@ def _crowded_starts(cell, ser, seed, log, kernel):
     return result
 
 
-def _spin_order(cell, ser, seed, log, kernel):
+def _spin_order(cell, ser, seed, moves, log, kernel):
     from . import heg_spins
     if kernel is None:
-        return heg_spins.after_score(cell, ser, seed=seed, log=log)
-    result = heg_spins.after_score(cell, ser, seed=seed, log=log, fast=lambda x: kernel.logpsi(x)[1],
+        return heg_spins.after_score(cell, ser, seed=seed, moves=moves, log=log)
+    result = heg_spins.after_score(cell, ser, seed=seed, moves=moves, log=log, fast=lambda x: kernel.logpsi(x)[1],
                                    energy=lambda x: kernel.energy(x)[0])
     if result["verdict"] == heg_spins.NOT_RUN:
         log("[heg] retrying the spin order with the packaged state")
-        return dict(heg_spins.after_score(cell, ser, seed=seed, log=log), kernel_fallback=result["detail"])
+        return dict(heg_spins.after_score(cell, ser, seed=seed, moves=moves, log=log), kernel_fallback=result["detail"])
     return result
 
 
@@ -1078,8 +1085,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
         ad = captured.get("fresh" if methods[0] != "fdpsi" else "independent")
         picked = {k: spread_pick(ser[f"compression_{k}"], KINETIC_PATHS_SAMPLES) for k in ("samples", "t_lap", "e")}
         same = ad is not None and check.recorded(picked["t_lap"][:, 0], ad)
-        import jax
-        pe = np.asarray(jax.vmap(ser["ewald"].energy_fn(cell.n))(picked["samples"]))
+        pe = potential_energies(ser["ewald"], cell.n, picked["samples"])
         same &= check.potential((picked["e"] - np.real(picked["t_lap"]))[:, 0], pe)
         report = check.report()
         gates.append({"name": "heg_kernel", "value": max(report["worst"].values()), "pass": bool(same and report["pass"]),
@@ -1096,7 +1102,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                             heg_crowding.unavailable("skipped on request", log))
     gates.append(heg_crowding.gate(card["heg_crowding"]))
     from . import heg_spins
-    card["heg_spin_order"] = _spin_order(cell, ser, seed, log, fast_kernel)
+    card["heg_spin_order"] = _spin_order(cell, ser, seed, moves, log, fast_kernel)
     gates.append(heg_spins.gate(card["heg_spin_order"]))
     card["state_hash"] = Me.state_hash(variables)
     card["physics_gates"] = gates

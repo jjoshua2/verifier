@@ -510,10 +510,14 @@ def kernel_problem(inst, c):
             or not isinstance(check, dict) or not all(isinstance(k.get(x), str) and k[x] for x in ("name", "form", "sources_sha256"))):
         return "missing or malformed kernel record"
     rows, worst = check.get("rows"), check.get("worst")
-    names = {"log_abs", "phase", "energy", "t_lap", "t_grad", "recorded_t_lap"}
+    from .heg_kernels import COMPARED
+    from .molecule import KINETIC_PATHS_SAMPLES
+    names, n = set(COMPARED), c.get("n_samples")
     if (check.get("pass") is not True or not isinstance(rows, dict) or not isinstance(worst, dict)
             or set(rows) != names or set(worst) != names or not all(type(n) is int and n > 0 for n in rows.values())
-            or not all(finite_number(w) and w >= 0 for w in worst.values())):
+            or not all(finite_number(w) and w >= 0 for w in worst.values())
+            or type(n) is not int or rows["scored_log_abs"] != n
+            or not rows["recorded_t_lap"] == rows["recorded_potential"] == min(n, KINETIC_PATHS_SAMPLES)):
         return "missing, incomplete or failed comparison with the packaged state"
     gates = c.get("physics_gates")
     if not isinstance(gates, list) or not any(isinstance(g, dict) and g.get("name") == "heg_kernel" and g.get("pass") is True
