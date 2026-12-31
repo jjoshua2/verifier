@@ -196,8 +196,10 @@ def own_integrals(mol, C: np.ndarray, tol: float = 1e-13, max_gb: float = 2.0, l
 
     pyscf's ao2mo writes m^2 n_ao^2 / 4 numbers to disk (250 GB for 128 orbitals of 2,750 functions). Here a run of basis-function
     pairs (cd) is transformed on the left and added up on the right at once. Pairs of functions whose integrals are all
-    below tol by the Schwarz inequality, distant ones, are left out on both sides. state (part, matrix) continues a
-    stopped transformation, save(part, matrix) is called every SAVE_EVERY seconds and at the end."""
+    below tol by the Schwarz inequality, distant ones, are left out on both sides. That changes no result by more than
+    2 tol s^4 with s the largest sum of |C| over a column, in practice by far less, since few of the integrals are near tol. state
+    (part, matrix) continues a stopped transformation, save(part, matrix) is called every SAVE_EVERY seconds and at the end.
+    Memory: max_gb for the integrals, and some 2 m^4 bytes twice for the matrix and its update (1.1 GB for 128 orbitals)."""
     import time
     from pyscf.ao2mo import _ao2mo
     from pyscf.gto import moleintor
@@ -213,6 +215,7 @@ def own_integrals(mol, C: np.ndarray, tol: float = 1e-13, max_gb: float = 2.0, l
             d = moleintor.getints("int2e_sph", mol._atm, mol._bas, mol._env, (k, k + 1, l, l + 1) * 2, ao_loc=ao, cintopt=table)
             Q[k, l] = math.sqrt(max(0.0, np.einsum("abab->ab", d).max()))
     near = Q * Q.max() > tol                                                   # shell pairs that have an integral above tol
+    np.fill_diagonal(near, True)                                               # each shell with itself, so no row is empty
     first = np.empty(n, int)                                                   # the first partner of each function in a near pair
     for k in range(mol.nbas):
         first[ao[k]:ao[k + 1]] = ao[np.nonzero(near[k, :k + 1])[0].min()]
@@ -235,6 +238,8 @@ def own_integrals(mol, C: np.ndarray, tol: float = 1e-13, max_gb: float = 2.0, l
             todo.append((k, l0, l1, rows))
             l0 = l1
     at, t0, saved = 0 if state is None else state[0], time.perf_counter(), time.perf_counter()
+    if type(at) is not int or not 0 <= at <= len(todo):
+        raise ValueError(f"part {at!r} of {len(todo)}")
     buf = np.empty((cap, npair))
     while at < len(todo):
         k, l0, l1, rows = todo[at]
@@ -261,6 +266,12 @@ def own_integrals(mol, C: np.ndarray, tol: float = 1e-13, max_gb: float = 2.0, l
     return 0.5 * (V + V.T)
 
 
+def _seal(key: str, at: int, V: np.ndarray) -> str:
+    """The checksum of a saved state: the task, the number of parts done and the numbers, so none can change without the others."""
+    import hashlib
+    return hashlib.sha256(f"own integrals 2|{key}|{at}|{V.dtype.str}|{V.shape}|".encode() + V.tobytes()).hexdigest()
+
+
 def _large(inst: dict, mol, X: np.ndarray) -> np.ndarray:
     """own_integrals with its progress in a file of the user's cache directory (QREC_CACHE, or ~/.cache/qrec-verify), so that a
     killed run continues and the second score of a pair does not start over. The file name is a hash of the nuclei, the
@@ -273,24 +284,30 @@ def _large(inst: dict, mol, X: np.ndarray) -> np.ndarray:
     h = hashlib.sha256(inspect.getsource(own_integrals).encode() + pyscf.__version__.encode())
     for a in (mol._atm, mol._bas, mol._env, X):
         h.update(np.ascontiguousarray(a).tobytes())
+    key = h.hexdigest()
     folder = Path(os.environ.get("QREC_CACHE") or Path.home() / ".cache" / "qrec-verify")
-    path, state = folder / f"integrals-{h.hexdigest()[:32]}.npz", None
+    path, state = folder / f"integrals-{key[:32]}.npz", None
 
     def save(at, V):
         folder.mkdir(parents=True, exist_ok=True)
         part = path.with_suffix(f".{os.getpid()}.npz")
-        np.savez(part, at=at, V=V, check=hashlib.sha256(V.tobytes()).hexdigest())
+        np.savez(part, at=at, V=V, check=_seal(key, at, V))
         os.replace(part, path)
     m = X.shape[1]
     if path.exists():
         try:
             with np.load(path, allow_pickle=False) as z:
                 at, V = int(z["at"]), z["V"]
-                if V.shape == (m * (m + 1) // 2,) * 2 and str(z["check"]) == hashlib.sha256(V.tobytes()).hexdigest():
-                    state = (at, V)
-        except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile) as exc:
+                if (V.shape != (m * (m + 1) // 2,) * 2 or V.dtype != np.float64 or not np.isfinite(V).all()
+                        or str(z["check"]) != _seal(key, at, V)):
+                    raise ValueError("its contents do not fit its checksum")
+                state = (at, V)
+        except (OSError, ValueError, TypeError, KeyError, EOFError, zipfile.BadZipFile) as exc:
             print(f"[chem] {path} is not readable ({exc}), the integrals start again", flush=True)
-    return own_integrals(mol, X, state=state, save=save, log=lambda s: print(s, flush=True))
+    V = own_integrals(mol, X, state=state, save=save, log=lambda s: print(s, flush=True))
+    if not np.isfinite(V).all():
+        raise ValueError(f"{inst.get('instance_id')}: integrals that are not finite numbers")
+    return V
 
 
 def integrals(inst: dict, max_orbitals: int = MAX_ORBITALS) -> dict:
