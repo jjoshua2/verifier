@@ -300,9 +300,13 @@ evaluated once. The scorer passes the unit vectors, k at a time (32, fewer from 
 
 What it means for trust: nothing new. Both derivatives of the first export come from the child as well and carry whatever
 rules the state defines. The check on them is `kinetic_paths`, finite differences of psi, and it is unchanged. Before a run
-the two exports are compared along random directions at two random configurations (limit 1e-9), which catches a compiler
-or export fault. If the export fails or they differ, the first one is used, and the scorecard says why
-(`isolation.shared_derivatives`). `--plain` leaves the second export out.
+the two exports are compared at two or three random configurations, with another random direction in every place and each
+component of the gradient (limit 1e-9), which catches a compiler or export fault. The card and `kinetic_paths` name the route.
+
+It must never cost a state that loads without it. The child sends the first export and the numbers before it starts on the
+second. If it then dies, runs out of memory or needs more than ten minutes, if one configuration would take more than 40 %
+of the free memory, or if the two differ, the first export is used and the scorecard says why (`isolation.shared_derivatives`).
+The audit wants that record exactly where the plan has it. `--plain` leaves the second export out.
 
 Measured on 4 cores, seconds per configuration with four at a time: 130 electrons, plain form 1.50 against 2.75. Per
 coordinate with two at a time: the same cell with electrons that move in rounds 47 ms against 86, 2D with 90 and 114

@@ -122,11 +122,38 @@ def provenance(inst, args):
         path, name = spec, None
     else:
         path, name = spec.rsplit(":", 1)
+    if hasattr(args, "plain") and args.cmd in ("score", "pair") and shared_derivatives_apply(inst, kind):
+        meta["shared_derivatives"] = not args.plain
     return dict(meta, framework=kind, entry_point=name, state_file_sha256=file_digest(path),
                 checkpoint_sha256=file_digest(args.params) if args.params else None,
                 kernel_sha256=file_digest(args.kernel.rsplit(":", 1)[0]) if args.kernel else None,
                 refresh=args.heg_burnin_refresh, spin_burn=getattr(args, "spin_burn", None),
                 spin_chains=getattr(args, "spin_chains", None))
+
+
+def shared_derivatives_apply(inst, kind):
+    from . import external as EX, isolate as ISO
+    return kind in ("jax", "flax") and EX.continuous(inst) and EX.n_dof(inst) >= ISO.SHARED_FROM
+
+
+def shared_derivatives_problem(inst, c):
+    """The card has to say whether the second export served, where and only where the plan asked for one"""
+    from . import isolate as ISO
+    meta = c.get("research") if isinstance(c.get("research"), dict) else {}
+    info = c.get("isolation") if isinstance(c.get("isolation"), dict) else {}
+    plan, used = meta.get("shared_derivatives"), info.get("shared_derivatives")
+    if plan is None and used is None:
+        return None
+    if type(plan) is not bool or not shared_derivatives_apply(inst, meta.get("framework")) or plan != isinstance(used, dict):
+        return "second derivatives outside the plan"
+    if not plan:
+        return None if used is None else "second derivatives outside the plan"
+    if used.get("used") is True:
+        k, off = used.get("directions"), used.get("largest_difference")
+        good = type(k) is int and 1 <= k <= ISO.DIRECTIONS and type(off) in (int, float) and 0 <= off <= 1e-9
+    else:
+        good = used.get("used") is False and isinstance(used.get("why_not"), str) and bool(used["why_not"])
+    return None if good else "invalid record of the second derivatives"
 
 
 def budget(inst):
@@ -546,6 +573,8 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
                 and reports[0].get("status") == status and reports[0].get("pass") is True,
                 "missing or inconsistent crowded-start evidence")
     problem = speedup_problem(inst, c)
+    require(problem is None, problem)
+    problem = shared_derivatives_problem(inst, c)
     require(problem is None, problem)
     groups = c.get("kernel_checks")
     if "spin_host_dedup" in meta or "spin_host_work" in c:

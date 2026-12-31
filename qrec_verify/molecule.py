@@ -396,6 +396,14 @@ _METHOD_NAMES = {"fwdlap": "forward Laplacian", "hessian": "jax.hessian", "revre
                  "fdpsi": "finite differences of psi"}
 
 
+def kinetic_name(model, method: str) -> str:
+    """What the card calls a kinetic method. An exported state's 'revrev' is another route with isolate.SecondDerivatives"""
+    second = getattr(getattr(model, "fn", None), "second", None)
+    if method == "revrev" and second is not None:
+        return f"forward over reverse, {second.k} directions at a time"
+    return _METHOD_NAMES.get(method, method)
+
+
 def paths_methods(model, method: str) -> tuple[str, str]:
     """(v1.14) The measurement's Laplacian and the one the kinetic_paths gate checks it against: finite differences of
     psi, which use no derivative the state defines (a state can define its own with jax.custom_jvp, and an exported
@@ -428,7 +436,7 @@ def auto_workers(eloc: Callable, chunk: int, ndof: int, rows: int):
 def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int = 64,
                   sigma: float = 0.0, *, unit: float = 1.0, primary: Callable | None = None,
                   recorded: np.ndarray | None = None, capture: dict | None = None,
-                  workers: int | str = 1) -> dict:
+                  workers: int | str = 1, names: tuple | None = None) -> dict:
     """T_lap of methods[0] and methods[1] on the samples x; parts_for(method) is the batched (E_loc, T_lap, T_grad).
     Two rules (v1.14.1): each sample within rtol (relative to max(1, |T_lap|)), and the two means within
     KINETIC_PATHS_MEAN of sigma, the measurement's error bar on the total energy. Finite differences of psi lose
@@ -441,6 +449,7 @@ def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int
     # Reuse only the compiled callable for immutable HEG exports. Keep
     # both full output signatures, even though this check reads only T_lap.
     # Dropping outputs can change rounding in finite differences.
+    names = names or tuple(_METHOD_NAMES[m] for m in methods)
     fa = primary if primary is not None else jax.jit(parts_for(methods[0]))
     fb = jax.jit(parts_for(methods[1]))
     x = np.asarray(x)
@@ -481,7 +490,7 @@ def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int
     limit = KINETIC_PATHS_MEAN * sigma + KINETIC_PATHS_MEAN_FLOOR * max(unit, abs(mb))
     result = {"name": "kinetic_paths", "value": worst, "workers": max(widths), "pass": bool(worst <= tol and gap <= limit),
               "mean_gap": gap, "mean_limit": limit,
-              "detail": f"{_METHOD_NAMES[methods[0]]} vs {_METHOD_NAMES[methods[1]]} on {len(x)} samples: each within "
+              "detail": f"{names[0]} vs {names[1]} on {len(x)} samples: each within "
                         f"rtol {tol:g} (largest {worst:.2e}); mean {ma:.8f} vs {mb:.8f}, gap {gap:.2e} "
                         f"(limit {limit:.2e}: {KINETIC_PATHS_MEAN:g} of the error bar {sigma:.2e})"}
     if recorded is not None:
@@ -502,7 +511,8 @@ def kinetic_paths(parts_for: Callable, x: np.ndarray, methods: tuple, chunk: int
 
 def kinetic_paths_gate(model, variables, mol: Molecule, x: np.ndarray, methods: tuple = ("fwdlap", "hessian"),
                        sigma: float = 0.0, chunk: int = 64) -> dict:
-    return kinetic_paths(lambda m: local_energy_fn(model, variables, mol, m), x, methods, chunk=chunk, sigma=sigma)
+    return kinetic_paths(lambda m: local_energy_fn(model, variables, mol, m), x, methods, chunk=chunk, sigma=sigma,
+                         names=tuple(kinetic_name(model, m) for m in methods))
 
 
 def kinetic_estimators_gate(t_lap: np.ndarray, t_grad: np.ndarray, one_sided: bool = False) -> dict:
@@ -711,7 +721,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     card["physics_gates"] = gates
     card["stop"] = ser["stop"]
     card["step_bohr"] = ser["step"]
-    card["local_energy"] = f"verifier Coulomb pair sums + kinetic by {method} ({_METHOD_NAMES.get(method, method)})"
+    card["local_energy"] = f"verifier Coulomb pair sums + kinetic by {method} ({kinetic_name(model, method)})"
     card["variant"] = "second" if second else "first"
     card["moves"] = moves
     card["budget_samples"] = budget

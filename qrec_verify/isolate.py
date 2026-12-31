@@ -41,6 +41,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent        # the verifier chec
 FIXED_BATCH = 512                                            # batch of an export without a symbolic batch
 SHARED_DERIVATIVES = True       # continuous space: take the Laplacian from a second export of the child. Off with --plain
 SHARED_FROM = 150               # coordinates from which that is faster
+DIRECTIONS_SECONDS = 600        # for the child to export it
+MEMORY_SHARE = 0.4              # of the free memory, at most, for one configuration
 DIRECTIONS, DIRECTIONS_SIZE = 32, 5_000_000     # at a time, at most, and times coordinates^2 for the memory: 16 at 543
 NS_DESC = ("child process in its own user, mount, network and PID namespaces (unshare -rmnpf); the scorer's "
            "files read-only to it")
@@ -321,10 +323,17 @@ class SecondDerivatives:
 
     def __init__(self, blob: bytes, platform: str, n_dof: int, k: int, what: str):
         from jax import export
+        if type(k) is not int or not 1 <= k <= DIRECTIONS:
+            raise ValueError(f"{what}: {k!r} directions at a time")
         self.buf = bytearray(blob)
         self.exp = export.deserialize(self.buf)
         check_exported(self.exp, platform, 0, f"{what}, second derivatives")
-        self.n_dof, self.k = int(n_dof), int(k)
+        self.n_dof, self.k = int(n_dof), k
+        shape = lambda avals: [(tuple(a.shape), str(a.dtype)) for a in avals]     # noqa: E731
+        d = self.n_dof
+        if shape(self.exp.in_avals)[-2:] != [((d,), "float64"), ((k, d), "float64")] or \
+                shape(self.exp.out_avals) != [((1 + d,), "complex128")]:
+            raise ValueError(f"{what}: second derivatives of another shape")
 
     def along(self, variables, x, t):
         """x (d,), t (k, d)"""
@@ -348,48 +357,87 @@ class SecondDerivatives:
         return jax.lax.map(row, x)
 
 
-def check_second(fn, variables, inst, rows: int = 2, rtol: float = 1e-9) -> float:
-    """fn.second against reverse over reverse of the first export, along random directions at random configurations. Raises
-    ValueError where they differ. Returns the largest relative difference."""
+def check_second(fn, variables, inst, rtol: float = 1e-9) -> float:
+    """fn.second against reverse over reverse of the first export at a few configurations, with another random direction in every
+    place. Each sum of t H t has to agree relative to the lengths of the H t, and each component of the gradient relative to
+    its own size or that of a typical one. Raises ValueError where they differ or where the free memory is too small.
+    Returns the largest relative difference."""
     import jax
     import jax.numpy as jnp
+
+    from .rowbatch import free_memory
     d, k = fn.n_dof, fn.second.k
-    rng = np.random.default_rng(20261231)
-    n = max(d // 3, 1)
-    x = rng.uniform(size=(rows, d)) * _extent(inst, d, n)
-    t = rng.normal(size=(rows, d))
+    x = jnp.asarray(_configurations(inst, d))
+    t = np.random.default_rng(20261231).normal(size=(len(x), k, d))
+    t = jnp.asarray(t / np.linalg.norm(t, axis=-1, keepdims=True))
+    second = jax.jit(lambda y, u: fn.second.along(variables, y, u)).lower(x[0], t[0]).compile()
+    try:
+        need, free = second.memory_analysis().temp_size_in_bytes, free_memory()
+    except (AttributeError, NotImplementedError, TypeError):
+        need = free = None
+    if need is not None and free is not None and need > MEMORY_SHARE * free:
+        raise ValueError(f"it needs {need / 1e9:.1f} GB for one configuration, {free / 1e9:.1f} are free")
 
     def grads(y):
         ones = jnp.ones(y.shape[0])
         return tuple(jax.vjp(lambda z: part(fn(variables, z)), y)[1](ones)[0] for part in (jnp.real, jnp.imag))
 
     @jax.jit
-    def reference(y, u):
+    def reference(y, u):                                # u (rows, k, d): sum of t H t and of the lengths of H t, the gradient
         (gr, gi), pull = jax.vjp(grads, y)
-        zero = jnp.zeros_like(u)
-        return (pull((u, zero))[0] * u).sum(-1) + 1j * (pull((zero, u))[0] * u).sum(-1), gr + 1j * gi
+        zero = jnp.zeros_like(y)
 
-    @jax.jit
-    def second(y, u):
-        return jax.lax.map(lambda a: fn.second.along(variables, a[0], jnp.zeros((k, d)).at[0].set(a[1])), (y, u))
+        def one(j):
+            w = u[:, j]
+            h = pull((w, zero))[0] + 1j * pull((zero, w))[0]
+            return (h * w).sum(-1), jnp.linalg.norm(h, axis=-1)
+        h, size = jax.lax.map(one, jnp.arange(k))
+        return h.sum(0), size.sum(0), gr + 1j * gi
+    want, size, slope = (np.asarray(a) for a in reference(x, t))
     worst = 0.0
-    for a, b in zip(second(jnp.asarray(x), jnp.asarray(t)), reference(jnp.asarray(x), jnp.asarray(t))):
-        a, b = np.asarray(a).reshape(rows, -1), np.asarray(b).reshape(rows, -1)
-        rel = np.abs(a - b).max(1) / np.maximum(1.0, np.abs(b).max(1))
-        if not np.all(rel <= rtol):                       # also if one of them is not finite
-            raise ValueError(f"the second export differs from the first by {np.max(rel):.2g}")
-        worst = max(worst, float(rel.max()))
+    for i in range(len(x)):
+        h, g = (np.asarray(a) for a in second(x[i], t[i]))
+        typical = np.sqrt(np.mean(np.abs(slope[i]) ** 2))
+        off = max(abs(h - want[i]) / max(size[i], 1e-300),
+                  float(np.max(np.abs(g - slope[i]) / np.maximum(np.maximum(np.abs(slope[i]), typical), 1e-300))))
+        if not off <= rtol:                             # also if one of them is not finite
+            raise ValueError(f"the second export differs from the first by {off:.2g}")
+        worst = max(worst, float(off))
     return worst
 
 
-def _extent(inst, d: int, n: int) -> float:
-    """The side of a box of random configurations: about the volume of the cell of a gas, some bohr for bound electrons"""
+def _configurations(inst, d: int) -> np.ndarray:
+    """Configurations to compare exports at. A gas: uniform in its cell. Bound electrons: spread on both sides of the centre over
+    some bohr, and gathered within a tenth of that, near a nucleus in the centre"""
     from . import instance as I
+    rng = np.random.default_rng(20261231)
     if inst["model"] in I.HEG_MODELS:
         from . import continuum as CT
         cell = CT.cell_from_instance(inst)
-        return float(abs(np.linalg.det(cell.A)) ** (1 / cell.dim))
-    return 2.0 * n ** (1 / 3)
+        return (rng.uniform(size=(2, cell.n, cell.dim)) @ cell.A).reshape(2, d)
+    return rng.normal(size=(3, d)) * np.array([[1.5], [0.7], [0.15]]) * max(d // 3, 1) ** (1 / 3)
+
+
+def frame_within(child, seconds: float) -> bytes:
+    """The next frame of a child, or RuntimeError after `seconds`. The child is then ended."""
+    import threading
+    got = []
+
+    def read():
+        try:
+            got.append(child.frame())
+        except Exception as exc:  # noqa: BLE001
+            got.append(exc)
+    thread = threading.Thread(target=read, daemon=True)
+    thread.start()
+    thread.join(seconds)
+    if not got:
+        child.proc.kill()
+        thread.join(30)
+        raise RuntimeError(f"no answer within {seconds:.0f} s")
+    if isinstance(got[0], Exception):
+        raise RuntimeError(str(got[0])[:300])
+    return got[0]
 
 
 def _exported_module():
@@ -430,15 +478,24 @@ def load_exported(kind: str, rest: str, params: str | None, inst: dict, *, kerne
     plat = export_platform()
     cont = EX.continuous(inst)
     init = {"instance": inst, "kernel": kernel, "platform": plat, "continuous": cont,
-            "directions": cont and SHARED_DERIVATIVES and EX.n_dof(inst) >= SHARED_FROM}
+            "directions": min(DIRECTIONS, max(4, DIRECTIONS_SIZE // EX.n_dof(inst) ** 2))
+            if cont and SHARED_DERIVATIVES and EX.n_dof(inst) >= SHARED_FROM else 0}
     env = {"JAX_PLATFORMS": "cpu", "XLA_PYTHON_CLIENT_PREALLOCATE": "false"}   # the child only traces
     child = Child("export", f"{kind}:{rest}", params, init, read_only, env)
     try:
         head = json.loads(child.frame())
         blob = child.frame()
         kblob = child.frame() if head["kernel"] else None
-        dblob = child.frame() if head.get("directions") else None
         leaves = _npz_leaves(child.frame())
+        # The state is complete here. Whatever happens to the second derivatives, it stays loadable.
+        directions, dblob = {}, None
+        if init["directions"]:
+            try:
+                directions = json.loads(frame_within(child, DIRECTIONS_SECONDS))
+                if directions.get("directions"):
+                    dblob = frame_within(child, DIRECTIONS_SECONDS)
+            except (RuntimeError, ValueError) as exc:
+                directions = {"error": f"the child failed on them: {exc}"}
     finally:
         child.close()
     order = 2 if cont else 0
@@ -463,11 +520,11 @@ def load_exported(kind: str, rest: str, params: str | None, inst: dict, *, kerne
     model = _exported_module()(fn=fn)
     shared = None
     if init["directions"]:
-        shared = {"used": False, "why_not": head.get("directions_error")}
+        shared = {"used": False, "why_not": directions.get("error") or "the child sent none"}
         if dblob is not None:
             try:
-                fn.second = SecondDerivatives(dblob, plat, d, head["directions"], f"{kind} state {rest}")
-                shared = {"used": True, "directions": head["directions"],
+                fn.second = SecondDerivatives(dblob, plat, d, init["directions"], f"{kind} state {rest}")
+                shared = {"used": True, "directions": fn.second.k,
                           "largest_difference": check_second(fn, variables, inst)}
             except (ValueError, TypeError, RuntimeError, NotImplementedError, MemoryError) as exc:
                 fn.second = None
@@ -539,28 +596,41 @@ def serve_export(kind_rest: str, params: str | None, init: dict, out) -> None:
         k = SC.make_kernel(init["kernel"], model, inst)
         kexp, head["kernel_fixed"], _ = do_export(lambda v, x: jnp.asarray(k(v, x.astype(native))).reshape(x.shape[0]))
         blobs.append(kexp.serialize(vjp_order=0))
-    if init.get("directions"):
-        # Forward over reverse. A state without a forward or a reverse rule somewhere keeps to the first export.
-        k = min(DIRECTIONS, max(4, DIRECTIONS_SIZE // d ** 2))
-
-        def second(v, x, t):
-            def grads(y):
-                return tuple(jax.grad(lambda z: part(f(v, z[None])[0]))(y) for part in (jnp.real, jnp.imag))
-            (gr, gi), along = jax.linearize(grads, x)
-            hr, hi = jax.vmap(along)(t)
-            return jnp.concatenate([(jnp.vdot(hr, t) + 1j * jnp.vdot(hi, t))[None], gr + 1j * gi])
-        try:
-            dexp = export.export(jax.jit(second), platforms=plats)(
-                vspec, jax.ShapeDtypeStruct((d,), jnp.float64), jax.ShapeDtypeStruct((k, d), jnp.float64))
-            blobs.append(dexp.serialize(vjp_order=0))
-            head["directions"] = k
-        except Exception as exc:  # noqa: BLE001
-            head["directions_error"] = f"{type(exc).__name__}: {str(exc)[:300]}"
     write_frame(out, json.dumps(head).encode())
     for b in blobs:
         write_frame(out, bytes(b))
     write_frame(out, _npz_bytes(jax.tree_util.tree_leaves(variables)))
+    if init.get("directions"):
+        out.flush()
+        try:                                            # if memory runs out from here on, this process goes first
+            pathlib.Path("/proc/self/oom_score_adj").write_text("1000")
+        except OSError:
+            pass
+        _serve_second(f, vspec, d, int(init["directions"]), plats, out)
     st.close()
+
+
+def _serve_second(f, vspec, d, k, plats, out):
+    """In the child: the second derivatives along k directions, forward over reverse, or why they can't be had"""
+    import jax
+    import jax.numpy as jnp
+    from jax import export
+
+    def second(v, x, t):
+        def grads(y):
+            return tuple(jax.grad(lambda z: part(f(v, z[None])[0]))(y) for part in (jnp.real, jnp.imag))
+        (gr, gi), along = jax.linearize(grads, x)
+        hr, hi = jax.vmap(along)(t)
+        return jnp.concatenate([(jnp.vdot(hr, t) + 1j * jnp.vdot(hi, t))[None], gr + 1j * gi])
+    try:
+        dexp = export.export(jax.jit(second), platforms=plats)(
+            vspec, jax.ShapeDtypeStruct((d,), jnp.float64), jax.ShapeDtypeStruct((k, d), jnp.float64))
+        blob = bytes(dexp.serialize(vjp_order=0))
+    except Exception as exc:  # noqa: BLE001  (no forward or no reverse rule somewhere: the first export serves)
+        write_frame(out, json.dumps({"error": f"{type(exc).__name__}: {str(exc)[:300]}"}).encode())
+        return
+    write_frame(out, json.dumps({"directions": k}).encode())
+    write_frame(out, blob)
 
 
 def _unfreeze(v):

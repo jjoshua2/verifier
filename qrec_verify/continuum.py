@@ -945,7 +945,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     or "auto" for the one that covers the state. The ordinary code runs where none does or where it differs from the
     state, and card["speedups"] says why. heg_workers: a number or "auto"."""
     from . import measure as Me
-    from .molecule import kinetic_methods, _METHOD_NAMES
+    from .molecule import kinetic_methods, kinetic_name
     cell = cell_from_instance(inst)
     cfg = dict(HEG, **overrides)
     workers = cfg.get("heg_workers", 1)
@@ -1027,7 +1027,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                             chunk=min(chunk, 64), sigma=card["sigma_total"],
                             primary=ser["energy_fn"] if getattr(model, "exported", False) else None,
                             recorded=spread_pick(ser["compression_t_lap"], KINETIC_PATHS_SAMPLES)[:, 0], capture=captured,
-                            workers=workers),
+                            workers=workers, names=tuple(kinetic_name(model, m) for m in methods)),
               kinetic_estimators_gate(ser["t_lap"], ser["t_grad"]),
               *continuity_gates(ser["logpsi"], ser["gate_samples"], cell.n, cell.dim, heg_path_vector(cell),
                                 length=spacing(cell), seed=seed, what=" along a cell diagonal"),
@@ -1062,7 +1062,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     card["minimum_burn"] = cfg["n_burn"]
     card["burn_cap_reached"] = ser["n_burn"] >= 10 * cfg["n_burn"]
     card["local_energy"] = (f"verifier Ewald (kappa {ser['ewald'].kappa:.6g}) + kinetic by {method} "
-                            f"({_METHOD_NAMES.get(method, method)})") if kernel is None else (
+                            f"({kinetic_name(model, method)})") if kernel is None else (
                             f"compiled kernel {kernel.name}: its own Ewald sum and forward Laplacian")
     card["variant"] = "second" if second else "first"
     card["moves"] = moves

@@ -16,7 +16,7 @@ import jax  # noqa: E402
 jax.config.update("jax_enable_x64", True)
 import jax.numpy as jnp  # noqa: E402
 
-from qrec_verify import continuum as C, external as EX, isolate as ISO, molecule as M  # noqa: E402
+from qrec_verify import continuum as C, external as EX, isolate as ISO, molecule as M, research as R  # noqa: E402
 
 INST = dict(instance_id="HEG3D/sc_7_P_7_0_5", model="HEG3D", lattice="sc", boundary="P", n_sites=7, rows=[],
             params=dict(N_up=7, N_dn=0, rs=5.0, twist="Gamma"))
@@ -39,6 +39,8 @@ def rows(v, x):BODY
 def build(inst):
     return rows
 '''
+DIES = "\n    if x.shape[0] == 1:\n        import os; os._exit(9)"
+HANGS = "\n    if x.shape[0] == 1:\n        import time; time.sleep(600)"
 SHAPES = {
     "real-factor": "u",
     "complex": "u * (1 + 0.3j) + 0.2j * jnp.sin(2 * np.pi / L * r).sum()",
@@ -90,6 +92,28 @@ def test_same_energies_as_reverse_over_reverse(tmp_path, shape, monkeypatch):
     assert gap > 1e-3 if shape == "own-rule" else gap < 1e-5       # the finite differences of psi still see a false rule
 
 
+@pytest.mark.parametrize("k", [4, 8, 21, 32])
+def test_any_number_of_directions_at_a_time(tmp_path, k, monkeypatch):
+    """21 coordinates in six, three, one and one parts"""
+    st = load(tmp_path, "real-factor", monkeypatch, DIRECTIONS_SIZE=k * 21 ** 2)
+    assert st.info["shared_derivatives"]["directions"] == st.model.fn.second.k == k
+    lp = C.logpsi_fn(st.model, st.variables)
+    x = jnp.asarray(ISO._configurations(INST, 21))
+    a = M.kinetic_parts_batched(lp, 21, "revrev")(x)
+    del lp.laplacian
+    for p, q in zip(a, M.kinetic_parts_batched(lp, 21, "revrev")(x)):
+        np.testing.assert_allclose(p, q, rtol=1e-10, atol=1e-12)
+
+
+@pytest.mark.parametrize("body,settings,why", [(DIES, {}, "child failed"), (HANGS, dict(DIRECTIONS_SECONDS=5), "no answer within 5 s"),
+                                               ("", dict(MEMORY_SHARE=0.0), "GB for one configuration")])
+def test_a_second_export_that_fails_never_costs_the_state(tmp_path, body, settings, why, monkeypatch):
+    st = load(tmp_path, "real-factor", monkeypatch, body, **settings)
+    used = st.info["shared_derivatives"]
+    assert not used["used"] and why in used["why_not"] and st.model.fn.second is None
+    assert np.isfinite(energies(st)[0]).all()
+
+
 def test_states_it_does_not_fit_keep_the_first_export(tmp_path, monkeypatch):
     st = load(tmp_path, "real-factor", monkeypatch, NEEDS_BATCH)
     used = st.info["shared_derivatives"]
@@ -101,10 +125,42 @@ def test_states_it_does_not_fit_keep_the_first_export(tmp_path, monkeypatch):
 
 def test_a_second_export_that_differs_is_not_used(tmp_path, monkeypatch):
     st = load(tmp_path, "real-factor", monkeypatch)
-    along = st.model.fn.second.along
-    monkeypatch.setattr(st.model.fn.second, "along", lambda *a: (along(*a)[0] * (1 + 1e-7), along(*a)[1]))
-    with pytest.raises(ValueError, match="differs"):
-        ISO.check_second(st.model.fn, st.variables, INST)
+    second = st.model.fn.second
+    along = second.along
+    assert ISO.check_second(st.model.fn, st.variables, INST) < 1e-11
+    faults = dict(sum=lambda v, x, t: (along(v, x, t)[0] * (1 + 1e-7), along(v, x, t)[1]),
+                  last_place=lambda v, x, t: along(v, x, t.at[-1].multiply(1 + 1e-6)),
+                  one_slope=lambda v, x, t: (along(v, x, t)[0], along(v, x, t)[1].at[5].multiply(1 + 1e-6)),
+                  imaginary=lambda v, x, t: (along(v, x, t)[0] + 1e-6j, along(v, x, t)[1]),
+                  nan=lambda v, x, t: (along(v, x, t)[0] * jnp.nan, along(v, x, t)[1]))
+    for name, fault in faults.items():
+        monkeypatch.setattr(second, "along", fault)
+        with pytest.raises(ValueError, match="differs"):
+            ISO.check_second(st.model.fn, st.variables, INST)
+            pytest.fail(name)
+    for k in (0, 33, True, "8", 5):                                 # not a number of directions, or not the one of the export
+        with pytest.raises(ValueError):
+            ISO.SecondDerivatives(bytes(second.buf), "cpu", 21, k, "state")
+
+
+def test_configurations_of_bound_electrons_lie_on_all_sides():
+    x = ISO._configurations(dict(model="QDot2D", n_sites=20), 40).reshape(3, 20, 2)
+    assert ((x > 0).any((0, 1)) & (x < 0).any((0, 1))).all() and np.abs(x[2]).max() < np.abs(x[0]).max() / 3
+
+
+def test_audit():
+    inst = dict(INST, n_sites=60)
+    ok = dict(used=True, directions=32, largest_difference=1e-12)
+    card = lambda plan, used, framework="jax": dict(      # noqa: E731
+        research=dict(framework=framework, **({} if plan is None else dict(shared_derivatives=plan))),
+        isolation={} if used is None else dict(shared_derivatives=used))
+    problem = lambda *a, inst=inst: R.shared_derivatives_problem(inst, card(*a))      # noqa: E731
+    assert problem(True, ok) is problem(False, None) is problem(None, None) is problem(True, dict(used=False, why_not="x")) is None
+    for plan, used in ((None, ok), (False, ok), (True, None), (True, dict(ok, directions=33)), (True, dict(ok, directions=True)),
+                       (True, dict(ok, largest_difference=1e-3)), (True, dict(ok, largest_difference=float("nan"))), (True, dict(used=False)),
+                       (True, dict(used=False, why_not=None)), (True, {}), (1, ok)):
+        assert problem(plan, used), (plan, used)
+    assert problem(True, ok, "torch") and problem(True, ok, inst=INST)
 
 
 def test_a_score_uses_it_and_says_so(tmp_path, monkeypatch):
@@ -117,4 +173,6 @@ def test_a_score_uses_it_and_says_so(tmp_path, monkeypatch):
     for key in ("energy_total", "sigma_total"):
         assert abs(fast[key] - plain[key]) < 1e-9 * max(1, abs(plain[key]))
     assert [(g["name"], g["pass"]) for g in fast["physics_gates"]] == [(g["name"], g["pass"]) for g in plain["physics_gates"]]
+    assert "forward over reverse, 32 directions" in fast["local_energy"] and "reverse-over-reverse" in plain["local_energy"]
+    assert "forward over reverse" in next(g["detail"] for g in fast["physics_gates"] if g["name"] == "kinetic_paths")
     json.dumps(st.info)
