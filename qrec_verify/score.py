@@ -1492,7 +1492,8 @@ def known_state(inst: dict) -> dict:
 
 def fermi_sea_reference(inst: dict) -> dict:
     """Exact energy of a free-fermion determinant of plane waves (uniform density) on the instance:
-    E_kin(FS) + U N_up N_dn / N (= einf when there are no V terms). The lowest single-particle
+    E_kin(FS) + U N_up N_dn / N (= einf when there are no V terms). With an open edge the density is not
+    uniform, and the U term is the sum of U n_up n_dn over the sites. The lowest single-particle
     levels of the verifier's own hopping matrix; a degenerate open shell is listed. With V terms
     the determinant's <n_i n_j> carries exchange holes, so no closed value is given here."""
     hp = I.hubbard_params(inst)
@@ -1502,7 +1503,7 @@ def fermi_sea_reference(inst: dict) -> dict:
         for i, j, s in bonds:
             h[i, j] += -t * s
             h[j, i] += -t * s
-    ev = np.sort(np.linalg.eigvalsh(h))
+    ev, orb = np.sort(np.linalg.eigvalsh(h)), np.linalg.eigh(h)[1]
     nu, nd = hp["n_up"], hp["n_dn"]
     ek = float(ev[:nu].sum() + ev[:nd].sum())
     if hp["V1"] or hp["V2"]:
@@ -1510,13 +1511,21 @@ def fermi_sea_reference(inst: dict) -> dict:
     else:
         einf = hp["U"] * nu * nd / n
     tol = 1e-9
+    note = ("valid for a determinant of momentum eigenstates (uniform density); a real "
+            "combination inside a partly filled degenerate shell can change the U term")
+    if einf is not None and "O" in str(inst.get("boundary", "P")):      # an open edge: the density differs from site to site
+        if all(k in (0, n) or ev[k] - ev[k - 1] > tol for k in (nu, nd)):
+            einf = float(hp["U"] * np.sum(np.sum(orb[:, :nu] ** 2, 1) * np.sum(orb[:, :nd] ** 2, 1)))
+            note = "the U term is summed over the sites, whose densities differ near an open edge"
+        else:
+            einf = None
+            note = "no U term: with an open edge it depends on the choice inside a partly filled degenerate shell"
     shell_up = (float(ev[nu - 1]), int(np.sum(np.abs(ev - ev[nu - 1]) < tol)), int(np.sum(ev[:nu] > ev[nu - 1] - tol)))
     tot = None if einf is None else ek + einf
     return {"instance_id": inst["instance_id"], "E_kin_FS": ek, "U_term": einf, "expected_total": tot,
             "expected_per_site": None if tot is None else tot / n,
             "last_shell": {"energy": shell_up[0], "degeneracy": shell_up[1], "occupied_in_shell": shell_up[2]},
-            "note": "valid for a determinant of momentum eigenstates (uniform density); a real "
-                    "combination inside a partly filled degenerate shell can change the U term"}
+            "note": note}
 
 
 # ------------------------------------------------------------------ decisions
