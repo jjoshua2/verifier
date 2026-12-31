@@ -332,7 +332,20 @@ which gives "not decided" and not a pass. The check draws its own random numbers
 and the other gates are the same bit for bit.
 
 Tests (`tests/test_heg_spins.py`): chains started from a wrong spin order fail, chains started right pass, a model with
-frozen spins is not decided, a kernel that drifts is caught and the state takes over. RETRO_PLACEHOLDER
+frozen spins is not decided, a kernel that drifts is caught and the state takes over.
+
+It was also run on the last positions of all 54 published fcc fluids of the rounds form with both spins. Their settled spin
+order is known from chains started from two opposite orders (Open Problems, 2026-12-30):
+
+| states | verdict |
+|---|---|
+| the six with a wrong energy | all "not settled": #550 12.9, #564 17.8, #565 5.9, #576 23.2, #577 17.9, #626 11.6 standard errors |
+| 43 with a right energy | "settled", the largest at 3.2 |
+| #546, right energy | "borderline", 3.8. Neighbours 34, then 28 +- 2 (two-start chains: 28 and 29) |
+| #547, #569, #570, #574, right energies | "not settled", 5.2 to 6.6. Neighbours 25, -2, -1, -19, then 14, -14, -10, -30 +- 3 (two-start chains: 13 to 15, -15, -12, -30) |
+
+So these five warnings are real as well: the short runs had not settled, and it moved their energies by less than three
+standard errors. The check judges the samples and not the size of the damage.
 
 ## Research fork (2026-12-29): crowded starts at the end of every electron-gas score
 
