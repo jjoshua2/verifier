@@ -839,7 +839,9 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
         from .heg_resume import GasCheckpoint, route_of
         keep = GasCheckpoint(checkpoint, (lambda y: logabs(y)) if kernel is None else (lambda y: kernel.logpsi(y)[1]),
                              route_of(kernel), n_chains, block, len(range(0, block, max(block // 4, 1))), len(cols),
-                             n * dim, min_samples, lambda step: burn_moves(cell, step, n_burn, burn_paths))
+                             n * dim, min_samples, lambda step: burn_moves(cell, step, n_burn, burn_paths),
+                             refresh=refresh_burnin, band_probe=band_probe, check=check,
+                             energies=energy_chunks, chunk=chunk)
 
     def save(force=False):
         if keep is None:
@@ -911,6 +913,10 @@ def collect(model, variables, cell: Cell, *, seed: int, n_chains: int, n_burn: i
             save()
             return incomplete("time", "burn")
         save()
+    # Burn-in motion is not production mobility. Start at the true endpoint,
+    # including a restart on the last burn step before the forced save.
+    if not burned:
+        prev = np.asarray(x).copy()
     burned = True
     save(force=True)                          # the end of burn-in
     log(f"[heg] burn-in {done} moves, step {step:.4g} bohr, {time.perf_counter() - t0:.1f} s")

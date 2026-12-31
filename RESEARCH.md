@@ -109,6 +109,11 @@ differ. The scorecard lists each restart in `resumed_at`.
   ordinary run retains the reason and the time already spent. Continuing it does not try the rejected kernel
   again. If a saved kernel cannot be used, the verifier refuses to overwrite its progress. An electron-gas
   run with `--plain` also saves and continues. `--upstream` pairs keep no progress.
+  Production mobility uses the final burn-in positions as its starting point. Before recording a restart,
+  the verifier checks the saved counters, stop history and active diagnostics. After at least one block,
+  it recomputes the final local energy and both kinetic estimates for up to 16 chains, limited to one
+  energy chunk. This can catch a changed phase with unchanged amplitude. It adds no samples.
+  Rejected files stay intact. Keep interrupted jobs on their original verifier revision.
 
 A host state (`python:`, `c:`, `julia:`) also receives integer configurations without a detour
 through floating point. The numbers are the same. On 400,000 rows of 512 occupations the
