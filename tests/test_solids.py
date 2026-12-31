@@ -64,6 +64,20 @@ def test_coincident_protons_and_broken_positions_are_refused():
     for basis in (None, "cc-pVDZ"):
         with pytest.raises(ValueError, match="basis"):
             S.solid_of(dict(inst, params=dict(p, basis=basis)))
+    far = [geo[0]["r"][0] + 3 * L, geo[0]["r"][1] - 7 * L, geo[0]["r"][2]]                      # the first proton, cells away
+    with pytest.raises(ValueError, match="closer"):
+        S.solid_of(dict(inst, params=dict(p, geometry=[*geo[:-1], {"el": "H", "r": far}])))
+    moved = [{"el": "H", "r": (np.array(a["r"]) + L * np.array([5, -4, 9]) * (k % 3)).tolist()} for k, a in enumerate(geo)]
+    assert S.closest(S.solid_of(dict(inst, params=dict(p, geometry=moved)))) == pytest.approx(S.closest(S.solid_of(inst)))
+    skew = S.Solid(3, 1, 0, 1.0, np.array([[1, 0, 0], [3.01, 0.01, 0], [0, 0, 1.0]]), np.zeros(3), np.zeros((1, 3)))
+    with pytest.raises(ValueError, match="skew"):
+        S.closest(skew)
+    for seed in range(20):                                                                 # against plain sums over many cells
+        rng = np.random.default_rng(seed)
+        A, P = np.eye(3) * 3 + rng.uniform(-1.2, 1.2, (3, 3)), rng.uniform(-9, 9, (3, 3))
+        g = np.stack(np.meshgrid(*([np.arange(-14, 15)] * 3), indexing="ij"), -1).reshape(-1, 3) @ A
+        far = min(np.linalg.norm(P[i] - P[j] + g[np.any(g != 0, 1) | (i != j)], axis=1).min() for i in range(3) for j in range(3))
+        assert S.closest(S.Solid(3, 2, 1, 1.0, A, np.zeros(3), P)) == pytest.approx(far)
     one = S.solid_of(S.small_instance("bcc", "1x1x1", 1.4))
     assert S.closest(one) == pytest.approx(np.sqrt(3) / 2 * one.A[0, 0])
 
@@ -96,6 +110,7 @@ def test_determinants_in_closed_form(spec, second):
     assert abs(card["energy_total"] - exact) < 4 * card["sigma_total"] and card["sigma_total"] < 0.12, (exact, card["energy_total"])
     assert all(g["pass"] for g in card["physics_gates"]), card["physics_gates"]
     assert card["energy_per_site"] == card["energy_total"] / inst["n_sites"]
+    assert card["thin"] == max(CT.HEG["thin"], inst["n_sites"]) and card["local_energy_workers"] >= 1
 
 
 def test_the_level_of_the_floor_is_the_lowest():
@@ -179,9 +194,10 @@ def test_audit_asks_for_the_floor_and_the_protons():
     clear = dict(verdict=HC.CLEAR, detail="x")
     card = dict(gates=[gate(n) for n in ("chains", "acceptance", "modes")],
                 physics_gates=[HC.gate(clear) if n == "crowded_starts" else gate(n) for n in names], crowded_starts=clear,
-                variant="first", moves="all", step_bohr=0.3, n_burn=20000, thin=8)
+                variant="first", moves="all", step_bohr=0.3, n_burn=20000, thin=max(8, inst["n_sites"]), local_energy_workers=1)
     assert R.gate_evidence(inst, card) is None
     assert "crowded" in R.gate_evidence(inst, dict(card, crowded_starts=dict(verdict=HC.BORDERLINE, detail="x")))
+    assert "thinning" in R.gate_evidence(inst, dict(card, thin=1)) and "workers" in R.gate_evidence(inst, dict(card, local_energy_workers=None))
     for n in ("coulomb", "floor", "twist", "crowded_starts"):
         bad = copy.deepcopy(card)
         bad["physics_gates"] = [g for g in bad["physics_gates"] if g["name"] != n]

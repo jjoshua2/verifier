@@ -22,7 +22,8 @@ The potential, the kinetic energies, the chains and most gates are molecule.py's
   - compression also pulls single electrons towards each kind of nucleus and away from it;
   - floor: a proven lower bound. The repulsion of the electrons is positive, and the N lowest levels of the nuclei's
     field sum to at least those of one nucleus with the whole charge, because the field is an average of such atoms
-    centred on each nucleus and the sum of the lowest levels is concave.
+    centred on each nucleus and the sum of the lowest levels is concave. With a pseudopotential (ecp.py) the same steps hold,
+    but the levels are numbers from a grid with a margin, not proven bounds.
 
 Known states: one electron with exp(-Z r), whose energy -Z^2 / 2 holds at every point; two electrons in
 exp(-a (r1 + r2)), E = a^2 - 2 Z a + 5 a / 8; and pyscf's UHF determinant of any instance (`uhf_check`).
@@ -319,7 +320,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
                        detail="log|psi| falls as one electron moves 20, 40, 80 bohr beyond the molecule (8 samples)"),
         {"name": "floor", "value": card["energy_total"] - low,
          "pass": bool(card["energy_total"] >= low - 3 * card["sigma_total"] - 1e-8 * abs(low)),
-         "detail": f"energy minus the lower bound {low:.10g} (independent electrons around the united nucleus)"}]
+         "detail": f"energy minus the lower bound {low:.10g} (independent electrons around the united nucleus"
+                   + (", levels from a grid with a margin)" if pseudo else ")")}]
     if pseudo:
         from . import ecp
         gates.append(ecp.gate(mol, lp, gx))
