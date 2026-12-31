@@ -370,6 +370,19 @@ approximation of other codes is not used. It costs up to 12 or 26 more evaluatio
   The electrons' field is cut off near the core as the paper says. The field of the other nuclei is not, which the paper leaves open;
   with the same cut-off LiH changes by less than 1e-6 hartree.
 
+**Checked against numbers that need no sampling.** The listed energies are neural-network VMC, upper bounds of the row's Hamiltonian, so the exact
+energy must be just below them. It is, for 15 of 16 rows with one or two valence electrons:
+
+- One electron: the radial equation gives -0.196326 (BFD), -0.196853 (ccECP), -0.196037 (Stuttgart), -0.197850 and -0.195864 (eCEPP with and
+  without core polarization) for Li, and -0.182144, -0.186206 and -0.182127 for Na. All are 1e-5 to 5e-5 below the listed values.
+- Two electrons: partial waves in B-splines, extrapolated to about 1e-5, give -1.01019 (BFD), -1.01017 (ccECP), -1.01099 (Stuttgart) and -1.00771
+  (eCEPP without core polarization) for Be, and -0.81981, -0.82349 and -0.82074 for Mg. The same program gives -2.90372 for helium.
+- **Beryllium with core polarization does not fit: -1.01206 here, -1.01315 listed, 1.1 millihartree lower.** Without the part of the term
+  that couples the two electrons the program gives -1.01317. So the source of the listed value seems to have used the one-electron part only.
+  The verifier keeps the whole term, as the potential's authors define it, and its energy is
+  0.2 millihartree from the two measured ionisation energies of beryllium (NIST, together 1.01185 hartree). For the 13 rows with core
+  polarization and more than one electron, a listed energy is then not comparable with a score.
+
 ## Hydrogen solids
 
 `score`, `pair`, `probe`, `info` and `neel-check` take QMBL's 11 `Solid` rows: 8 to 128 hydrogen atoms at fixed positions in a periodic
