@@ -15,7 +15,7 @@ Madelung term), protons among themselves (a constant), and electrons with proton
 The chains, kinetic energies and most gates are continuum.py's. New here: the attraction, compression of single electrons to
 the protons, a finite-difference step that shrinks at a proton, and a floor.
 
-Floor (a proof, not an estimate). Spread the charge of every particle over a sphere of radius a. The energy of the spread neutral
+Floor (a proof but for one number, e(a), that a differential equation solver gives; see _neumann_level). Spread the charge of every particle over a sphere of radius a. The energy of the spread neutral
 charges with their self energies 1 / (2 a) is a sum of squares, so it is positive. Spreading lowers the repulsion of two equal
 charges, and changes the energy of an electron and a proton only below the distance 2 a, by
 phi(r) = 1 / r - 1 / a + r / (4 a^2). So H >= sum_i [-1/2 lap_i - sum_I phi(|r_i - R_I|)] - 2 N / (2 a). With 2 a at most half the
@@ -118,18 +118,21 @@ def solid_of(inst: dict) -> Solid:
     iid, p = inst.get("instance_id"), inst.get("params") or {}
     if inst.get("model") != "Solid" or inst.get("boundary") != "P":
         raise ValueError(f"{iid}: not a periodic solid")
-    if str(p.get("basis")).lower() != "none" or p.get("formula") != "H":
+    if not isinstance(p.get("basis"), str) or p["basis"].lower() != "none" or p.get("formula") != "H":
         raise ValueError(f"{iid}: only hydrogen without a basis set is supported, not {p.get('formula')!r} in {p.get('basis')!r}")
     if set(p) - KNOWN:
         raise ValueError(f"{iid}: {sorted(set(p) - KNOWN)} are not known to this verifier and may change the Hamiltonian")
     if p.get("twist", "Gamma") not in (None, "Gamma"):
         raise ValueError(f"{iid}: twist {p['twist']!r}. Only the Gamma point is supported")
-    A = np.array(p.get("cell"), float)
-    P = np.array([a["r"] for a in p.get("geometry") or [] if a.get("el") == "H"], float)
+    geometry = p.get("geometry") or []
+    if any(not isinstance(a, dict) or a.get("el") != "H" or np.shape(a.get("r")) != (3,) for a in geometry):
+        raise ValueError(f"{iid}: every nucleus needs three coordinates and must be H")
+    A = np.array(p.get("cell") or [], float)
+    P = np.array([a["r"] for a in geometry], float)
     n_up, n_dn, n = p.get("N_up"), p.get("N_dn"), inst.get("n_sites")
     if A.shape != (3, 3) or not np.isfinite(A).all() or abs(np.linalg.det(A)) < 1e-3 or P.shape != (n, 3) or not np.isfinite(P).all():
         raise ValueError(f"{iid}: invalid cell or positions of the protons")
-    if len(P) != len(p["geometry"]) or any(type(v) is not int or v < 0 for v in (n_up, n_dn)) or n_up + n_dn != n \
+    if any(type(v) is not int or v < 0 for v in (n_up, n_dn)) or n_up + n_dn != n \
             or inst.get("n_electrons", n) != n:
         raise ValueError(f"{iid}: a neutral cell needs one electron for each proton")
     rs = (3 * abs(float(np.linalg.det(A))) / (4 * math.pi * n)) ** (1 / 3)
@@ -145,7 +148,8 @@ def closest(cell: Solid) -> float:
     """The smallest distance between two protons, images included."""
     images = CT._grid(2, 3) @ cell.A
     d = np.linalg.norm(cell.protons[:, None, None] - cell.protons[None, :, None] + images, axis=-1)
-    return float(d[d > 1e-9].min()) if len(cell.protons) > 1 else float(np.linalg.norm(images[np.any(images != 0, 1)], axis=1).min())
+    same = np.eye(len(cell.protons), dtype=bool)[:, :, None] & np.all(images == 0, axis=1)      # a proton and itself
+    return float(d[~same].min())
 
 
 def small_instance(structure: str, supercell: str, rs: float, n_up: int | None = None) -> dict:
@@ -167,20 +171,27 @@ def small_instance(structure: str, supercell: str, rs: float, n_up: int | None =
 
 @lru_cache(maxsize=None)
 def _neumann_level(a: float) -> float:
-    """Lowest level of -1/2 lap - phi in a ball of radius 2 a with zero slope at the wall, from the
-    radial equation by shooting, lowered by its tolerance."""
+    """Lowest level of -1/2 lap - phi in a ball of radius 2 a with zero slope at the wall, from the radial equation by shooting,
+    lowered by 1e-6 of itself. Only the lowest level has a function without a node, which is checked. The number is as good
+    as the solver (relative tolerance 1e-11), not an interval bound; the floor lies hartrees below the energies it guards."""
     from scipy.integrate import solve_ivp
     from scipy.optimize import brentq
     b = 2 * a
 
-    def wall(e):        # u = r f, f(0) = 1, u'' = -2 (e + phi) u; the wall has f' = 0, so b u'(b) = u(b)
-        s = solve_ivp(lambda r, y: [y[1], -2 * (e * r + 1 - r / a + r * r / (4 * a * a)) * y[0] / r], (1e-9, b),
-                      [1e-9, 1.0 - 2e-9], rtol=1e-11, atol=1e-13, method="DOP853")
+    def shoot(e):       # u = r f, f(0) = 1, u'' = -2 (e + phi) u
+        return solve_ivp(lambda r, y: [y[1], -2 * (e * r + 1 - r / a + r * r / (4 * a * a)) * y[0] / r], (1e-9, b),
+                         [1e-9, 1.0 - 2e-9], rtol=1e-11, atol=1e-13, method="DOP853")
+
+    def wall(e):        # the wall has f' = 0, so b u'(b) = u(b)
+        s = shoot(e)
         return b * s.y[1, -1] - s.y[0, -1]
     low = -0.5 - 1e-6                     # phi <= 1 / r, and the Neumann level can lie far below -1/2 in a small ball
     while wall(low) < 0:
         low *= 1.5
-    return brentq(wall, low, 0.0, xtol=1e-10) - 1e-8
+    e = brentq(wall, low, 0.0, xtol=1e-10)
+    if np.min(shoot(e).y[0]) <= 0:
+        raise ArithmeticError(f"level {e} in a ball of radius {b} has a node, so it is not the lowest")
+    return e - 1e-6 * max(1.0, abs(e))
 
 
 def floor(cell: Solid) -> float:
@@ -202,8 +213,8 @@ def coulomb_gate(cell: Solid, coulomb: Coulomb, x: np.ndarray, rtol: float = 1e-
 
 
 def anchors(cell: Solid) -> np.ndarray:
-    """Up to eight protons spread over the list: the points towards which single electrons are pulled."""
-    return cell.protons[np.unique(np.linspace(0, len(cell.protons) - 1, 8).astype(int))]
+    """Every proton: the points towards which single electrons are pulled."""
+    return cell.protons
 
 
 def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0, min_samples: int | None = None,

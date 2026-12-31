@@ -51,7 +51,7 @@ def molecule_of(inst: dict) -> MOL.Molecule:
     iid, p = inst.get("instance_id"), inst.get("params") or {}
     if inst.get("model") not in MODELS or inst.get("boundary", "O") != "O":
         raise ValueError(f"{iid}: not an atom or molecule in free space")
-    if str(p.get("basis")).lower() != "none":
+    if not isinstance(p.get("basis"), str) or p["basis"].lower() != "none":
         raise ValueError(f"{iid}: basis {p.get('basis')!r}. Only instances without a basis set (basis none) are supported")
     if set(p) - KNOWN - PSEUDO or ("core_electrons" in p and not p.get("variant")) or "frozen" in str(p.get("variant")).lower():
         raise ValueError(f"{iid}: {sorted(set(p) - KNOWN)} change the Hamiltonian (a frozen core, for one). This "
@@ -59,9 +59,11 @@ def molecule_of(inst: dict) -> MOL.Molecule:
     geometry = [{"el": p.get("element"), "r": [0.0, 0.0, 0.0]}] if inst["model"] == "Atom" else p.get("geometry") or []
     if len(geometry) != inst.get("n_sites") or (inst["model"] == "Molecule" and len(geometry) < 2):
         raise ValueError(f"{iid}: {len(geometry)} nuclei, n_sites {inst.get('n_sites')}")
+    if any(not isinstance(a, dict) or not isinstance(a.get("el"), str) or np.shape(a.get("r")) != (3,) for a in geometry):
+        raise ValueError(f"{iid}: a nucleus needs an element and three coordinates")
     unknown = {a["el"] for a in geometry} - set(CHARGE)
     if unknown:
-        raise ValueError(f"{iid}: elements {sorted(map(str, unknown))} are not supported")
+        raise ValueError(f"{iid}: elements {sorted(unknown)} are not supported")
     Z = np.array([CHARGE[a["el"]] for a in geometry], float)
     R = np.array([a["r"] for a in geometry], float)
     if R.shape != (len(Z), 3) or not np.isfinite(R).all():
