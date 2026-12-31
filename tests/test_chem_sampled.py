@@ -202,16 +202,21 @@ def test_one_electron_has_no_pairs_to_draw(monkeypatch):
 def test_the_audit_asks_for_the_draws_and_their_checks(monkeypatch):
     d, system = small(monkeypatch, 2, 2, "Be")
     check = dict({"pass": True}, n=2, max_rel=1e-15, rtol=1e-7, estimator=CS.CHECKED, when="block 0")
-    good = dict(variant="first", sampled_doubles=CS.standard(False, 4), kernel_checks=[check, dict(check, when="block 1")])
+    good = dict(variant="first", sampled_doubles=CS.report(False, 4, system.n_sites), kernel_checks=[check, dict(check, when="block 1")])
     assert CS.evidence_problem(d, good, {"framework": "jax"}) is None
-    for bad in (dict(sampled_doubles=None), dict(sampled_doubles=dict(good["sampled_doubles"], doubles=16)), dict(variant="second"), dict(kernel_checks=[]),
+    for bad in (dict(sampled_doubles=None), dict(sampled_doubles=dict(good["sampled_doubles"], doubles=16)),
+                *(dict(sampled_doubles={k: v for k, v in dict(good["sampled_doubles"], **x).items() if v is not None}) for x in
+                  (dict(singles_drawn=True), dict(singles_drawn=None), dict(singles_drawn=0), dict(configurations_per_sample=1), dict(configurations_per_sample=None))), dict(variant="second"), dict(kernel_checks=[]),
                 *(dict(kernel_checks=[check, {k: v for k, v in dict(check, **x).items() if v is not None}]) for x in
-                  (dict(n=0), dict(n=None), dict(estimator=None), dict(max_rel=1e-3), dict(max_rel=float("nan")), dict(max_rel=None)))):
+                  (dict(n=0), dict(n=1), dict(n=True), dict(n=None), dict(estimator=None), dict(max_rel=1e-3), dict(max_rel=float("nan")), dict(max_rel=None)))):
         assert CS.evidence_problem(d, dict(good, **bad), {"framework": "jax"}), bad
     blank = dict(good, kernel_checks=[{"pass": True, "when": "block 0"}])
     del blank["sampled_doubles"]
     assert CS.evidence_problem(d, blank, {"framework": "jax"})
     assert CS.evidence_problem(d, blank, {"framework": "det"}) is None                      # a determinant's energy is a sum, not a draw
+    assert CS.evidence_problem(d, blank, {"framework": "jax", "kernel_sha256": "0" * 64}) is None                 # as is a submitted kernel's
+    for odd in (True, "yes", "0" * 63, 1, ["0" * 64]):
+        assert CS.evidence_problem(d, blank, {"framework": "jax", "kernel_sha256": odd}), odd
     assert CS.evidence_problem(d, good, {"framework": "det"})
     assert CS.evidence_problem(dict(instance_id="x", model="Heisenberg", params={}), good, {"framework": "jax"})      # another model
     monkeypatch.setattr("qrec_verify.chem.MAX_ORBITALS", 128)
