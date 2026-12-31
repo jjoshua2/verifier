@@ -70,6 +70,9 @@ def test_pair_records_and_forwards_workers(tmp_path, monkeypatch):
         polarized = 0 in (inst["params"]["N_up"], inst["params"]["N_dn"])
         c["heg_spin_order"] = dict(verdict=HS.ONE_SPIN if polarized else HS.SETTLED, detail="test")
         c["physics_gates"].append(HS.gate(c["heg_spin_order"]))
+        assert c["research"]["heg_spin_swaps"] is True
+        if not polarized:
+            c["spin_swaps"] = dict(warm_up=dict(tried=9, accepted=2.), all=dict(tried=99, accepted=20.), per_sample=HS.SWAPS)
         assert c["research"]["heg_workers"]==3
         (dest/"first.json").write_text(json.dumps(c))
         return 0

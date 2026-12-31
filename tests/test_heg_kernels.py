@@ -213,13 +213,14 @@ def test_same_chains_as_the_ordinary_run(form, method, moves, tmp_path):
     cell = C.cell_from_instance(inst)
     n = cell.n if moves == "one" else 1
     opts = dict(seed=11, n_chains=16, n_burn=200 * n, thin=5 * n, block=8, method=method, moves=moves, min_samples=256,
-                chunk=64, max_seconds=600, log=lambda *_: None)
+                chunk=64, max_seconds=600, log=lambda *_: None, spin_swaps=form.startswith("pair2d"))
     a = C.collect(st.model, st.variables, cell, **opts)
     b = C.collect(st.model, st.variables, cell, **opts, kernel=HK.select(inst, st.variables))
     assert not a.get("incomplete") and not b.get("incomplete")
     assert (a["n_burn"], a["thin"], a["e_loc"].shape) == (b["n_burn"], b["thin"], b["e_loc"].shape)
     assert a["step"] == b["step"]
     assert np.array_equal(a["acc"], b["acc"])
+    assert a.get("spin_swaps") == b.get("spin_swaps") and ("spin_swaps" in a) == form.startswith("pair2d")
     np.testing.assert_allclose(b["logabs"], a["logabs"], atol=1e-9)
     # the ordinary second measurement takes finite differences of psi
     np.testing.assert_allclose(b["e_loc"], a["e_loc"], rtol=1e-7 if method == "revrev" else 1e-3, atol=1e-7)

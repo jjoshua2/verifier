@@ -702,6 +702,7 @@ def main(argv=None):
                   min_samples=a.min_samples, state_id=str(pathlib.Path(a.params or a.state)), second=a.second,
                   chunk=a.chunk_size or 64,    # (v1.14.2) --chunk-size bounds the local-energy batches here too
                   **({"heg_workers": a.heg_workers or "auto", "kernel": "auto"} if speedups else {}),
+                  **({"spin_swaps": True} if speedups else {}),
                   **({"heg_residuals": True} if a.heg_residuals else {}),
                   **({"crowding": False} if a.no_heg_crowding else {}),
                   **({"refresh_burnin": True} if a.heg_burnin_refresh else {}))

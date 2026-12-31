@@ -181,3 +181,56 @@ def test_pair_audit(verdict):
         assert R.audit_card(inst, dict(b, heg_spin_order=dict(verdict=wrong)), "B", kernels=True)
     assert R.audit_card(inst, {k: v for k, v in b.items() if k != "heg_spin_order"}, "B", kernels=True)
     assert R.audit_card(inst, dict(b, physics_gates=b["physics_gates"][:-1]), "B", kernels=True)
+
+
+@pytest.mark.parametrize("coupling", [0.15, -0.3])
+def test_exchanges_settle_the_spins(coupling):
+    """Nothing but exchanges acts on the spins here. From random ones they reach the exact averages, and stay there."""
+    state = Sites(coupling)
+    look, want = HS.spin_order(state.cell), state.settled(1, chains=4000).reshape(4000, -1)
+    exact, spread = look(want).mean(0), look(want).std(0)
+    x = state.samples(random_spins, 3, chains=512).reshape(512, -1)
+    assert np.abs((look(x).mean(0) - exact) / spread * 512 ** 0.5).max() > 8
+    swaps = HS.Swaps(state.cell, state, seed=2)
+    x, la = swaps.go(x, state(x), 200)
+    np.testing.assert_allclose(la, state(x), atol=1e-12)
+    assert np.abs((look(x).mean(0) - exact) / spread * 512 ** 0.5).max() < 4.5
+    assert swaps.report()["tried"] == 200 and 20 < swaps.accepted < 200
+    # an exact sample stays one
+    y = state.settled(5, chains=512).reshape(512, -1)
+    y, _ = swaps.go(y, state(y), 50)
+    assert np.abs((look(y).mean(0) - exact) / spread * 512 ** 0.5).max() < 4.5
+
+
+@pytest.mark.parametrize("second", [False, True])
+def test_a_score_with_exchanges_has_the_exact_energy(second):
+    """The plane-wave determinant: its energy is a formula"""
+    inst = instance("HEG2D", 5, 5, 5)
+    cell = CT.cell_from_instance(inst)
+    run = lambda **k: CT.evaluate(inst, CT.slater_model(cell), {}, **dict(SHORT, min_samples=16384), second=second, **k)
+    card = run(spin_swaps=True)
+    used = card["spin_swaps"]
+    assert used["warm_up"]["tried"] >= 20 * 10 and used["per_sample"] == HS.SWAPS
+    assert used["all"]["tried"] == used["warm_up"]["tried"] + HS.SWAPS * card["n_samples"] // card["n_chains"]
+    assert 0 < used["all"]["accepted"] < used["all"]["tried"] and "exchanges" in card["sampler"]
+    want = CT.hf_energy(cell)["E_HF_per_electron"]
+    assert abs(card["energy_per_site"] - want) < 4 * card["sigma_per_site"]
+    assert "spin_swaps" not in run()
+
+
+def test_one_spin_has_nothing_to_exchange():
+    inst = instance("HEG2D", 5, 0, 5)
+    a, b = (CT.evaluate(inst, CT.slater_model(CT.cell_from_instance(inst)), {}, spin_swaps=k, **SHORT) for k in (True, False))
+    assert "spin_swaps" not in a and a["energy_total"] == b["energy_total"]
+
+
+def test_audit_of_the_exchanges():
+    inst, (a, _) = accelerated_cards()
+    used = dict(warm_up=dict(tried=2000, accepted=400.5), all=dict(tried=10192, accepted=2100.0), per_sample=HS.SWAPS)
+    good = dict(a, spin_swaps=used, research=dict(a["research"], heg_spin_swaps=True))
+    assert R.audit_card(inst, good, "A", kernels=True) == R.audit_card(inst, a, "A", kernels=True)
+    text = "spin exchanges outside the plan"
+    for bad in (dict(a, spin_swaps=used), dict(good, spin_swaps=None), dict(good, spin_swaps=dict(used, per_sample=1)),
+                dict(good, spin_swaps=dict(used, warm_up=dict(tried=0, accepted=0))),
+                dict(good, research=dict(a["research"], heg_spin_swaps=False))):
+        assert any(text in str(p) for p in R.audit_card(inst, bad, "A", kernels=True)), bad["spin_swaps"]

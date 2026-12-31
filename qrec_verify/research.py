@@ -98,6 +98,7 @@ def provenance(inst, args):
         meta["speedups"] = "off" if args.plain else "auto"
         meta["heg_crowding"] = not getattr(args, "no_heg_crowding", False)
         meta["heg_spin_order"] = True
+        meta["heg_spin_swaps"] = not args.plain
         if not args.plain:
             meta["heg_workers"] = getattr(args, "heg_workers", None) or "auto"
     if getattr(args, "orbitals", None):
@@ -557,6 +558,17 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
                 and len(reports) == 1 and reports[0].get("verdict") == verdict and reports[0].get("pass") is True
                 and reports[0].get("status") == ("pass" if verdict in (HS.SETTLED, HS.ONE_SPIN) else "warn"),
                 "missing or inconsistent spin-order evidence")
+    if "heg_spin_swaps" in meta or "spin_swaps" in c:
+        from .heg_spins import SWAPS
+        both = inst["model"] in I.HEG_MODELS and 0 not in (inst["params"].get("N_up"), inst["params"].get("N_dn"))
+        used = c.get("spin_swaps")
+        parts = [used.get(k) for k in ("warm_up", "all")] if isinstance(used, dict) else []
+        ok = (type(meta.get("heg_spin_swaps")) is bool and (used is not None) == (both and meta["heg_spin_swaps"])
+              and (used is None or len(parts) == 2 and all(
+                  isinstance(w, dict) and type(w.get("tried")) is int and isinstance(w.get("accepted"), (int, float))
+                  and 0 <= w["accepted"] <= w["tried"] for w in parts)
+                  and 0 < parts[0]["tried"] <= parts[1]["tried"] and used.get("per_sample") == SWAPS))
+        require(ok, "spin exchanges outside the plan or without a record")
     problem = speedup_problem(inst, c)
     require(problem is None, problem)
     groups = c.get("kernel_checks")
