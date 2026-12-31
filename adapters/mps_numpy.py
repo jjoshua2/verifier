@@ -10,7 +10,7 @@ tensors[k] is the tensor of chain position k with legs (left bond, physical, rig
 and last may also be given without their size-1 boundary leg. `leg_order` names another layout, e.g.
 "plr" for (physical, left, right). The local basis must already be the format's (spin-half: [up, down];
 electron: [empty, up, down, up+down] with |up+down> = c+_up c+_dn |0>, creation operators ordered by
-chain position, up before down); `basis_map` reorders a different local order, and `double_sign=-1`
+chain position, up before down; phonons and bosons: MPS_FORMAT.md, "Phonons and bosons"); `basis_map` reorders a different local order, and `double_sign=-1`
 converts a code that defines |up+down> = c+_dn c+_up |0>.
 """
 
@@ -20,6 +20,7 @@ import numpy as np
 
 FORMAT, FORMAT_VERSION = "qmbl-mps", 1
 DIMS = {"spin-half": 2, "electron": 4}
+ELECTRON_STATES = {"boson": 1, "fermion-phonon": 2, "electron-phonon": 4, "fermion-phonon-split": 2, "electron-phonon-split": 4}
 
 
 def site_index(x: int, y: int, ly: int) -> int:
@@ -61,8 +62,8 @@ def write_mps(path: str, tensors, site_order, local_basis: str, *, energy: float
     basis): (n_ao, n), column i = orbital i of site_order in pyscf's atomic orbitals, when the state is not
     written in the verifier's Loewdin orbitals."""
     import h5py
-    if local_basis not in DIMS:
-        raise ValueError(f"local_basis must be one of {sorted(DIMS)}")
+    if local_basis not in DIMS and local_basis not in ELECTRON_STATES:
+        raise ValueError(f"local_basis must be one of {sorted(DIMS) + sorted(ELECTRON_STATES)}")
     n = len(tensors)
     order = np.asarray(site_order, dtype=np.int64)
     if sorted(order.tolist()) != list(range(n)):
@@ -73,11 +74,12 @@ def write_mps(path: str, tensors, site_order, local_basis: str, *, energy: float
         if basis_map is not None:
             a = a[:, list(basis_map), :]
         if double_sign == -1:
-            if local_basis != "electron":
+            if ELECTRON_STATES.get(local_basis, DIMS.get(local_basis)) != 4:
                 raise ValueError("double_sign applies to the electron basis")
             a = a.copy()
-            a[:, 3, :] *= -1
-        if a.shape[1] != DIMS[local_basis]:
+            if local_basis != "electron-phonon-split" or order[k] < n // 2:
+                a[:, 3::4, :] *= -1
+        if local_basis in DIMS and a.shape[1] != DIMS[local_basis]:
             raise ValueError(f"tensor {k}: physical dimension {a.shape[1]}, {local_basis} needs {DIMS[local_basis]}")
         if out and out[-1].shape[2] != a.shape[0]:
             raise ValueError(f"bond between tensors {k - 1} and {k} does not match")

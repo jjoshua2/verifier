@@ -21,9 +21,9 @@ def _mps(inst, path, out):
                    n_orbitals=state.n_sites, cost=mps_chem.cost(qs), scope="file layout, orbitals and particle numbers only")
         out["checks"].append({"name": "format", "pass": True})
         return
-    op = mps.build_mpo(inst, state.order)
+    op = mps.mpo_for(inst, state)
     # The dense estimate is only a planning aid. Charge blocks can cost much less.
-    cost = mps.cost_estimate(state.bond_dims, op.bond_dims, mps.BASES[state.basis],
+    cost = mps.cost_estimate(state.bond_dims, op.bond_dims, state.local_dims,
                              16 if state.dtype == "complex128" else 8)
     out.update(route="mps", checkpoint_sha256=state.sha256, chi_max=state.chi_max, dense_cost=cost,
                scope="file layout, site count, basis and MPO construction only")

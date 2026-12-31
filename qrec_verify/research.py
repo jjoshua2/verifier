@@ -139,7 +139,12 @@ def budget(inst):
     return SC.settings(inst)["min_samples"]
 
 
-def impurity_cross_check(card):
+def needs_cross_check(inst):
+    """Matrix product routes of this fork: only the samples test their operator against a second code."""
+    return inst["model"] == "Impurity" or inst["model"] in I.BOSON_MODELS
+
+
+def sampling_cross_check(card):
     """An exact expectation alone is useful as a screen, not a completed pair."""
     from .mps import SAMPLING_Z
     s = card.get("sampling")
@@ -172,7 +177,7 @@ def full_budget(inst, card):
     if spin_screen(card):
         return False
     if card.get("kind") == "mps":
-        if inst["model"] == "Impurity" and not impurity_cross_check(card):
+        if needs_cross_check(inst) and not sampling_cross_check(card):
             return False
         return (card.get("deterministic") is True and card.get("method") == "exact MPS contraction"
                 and card.get("sigma_per_site") == 0)
@@ -272,6 +277,8 @@ def gate_evidence(inst, c):
     if not required.issubset(g["name"] for g in gates):
         return "incomplete sampler or contraction gates"
     if mps:
+        if inst["model"] in I.BOSON_MODELS and [g["status"] for g in gates if g["name"] == "floor"] != ["pass"]:
+            return "missing lower bound of a phonon or boson model"
         return None
     dot = inst["model"] == "QDot2D"
     if gas or dot or MOL.is_continuum_hydrogen(inst):
@@ -630,7 +637,8 @@ def audit_card(inst, c, tag, *, digest=None, kernels=False):
                     "impurity Hamiltonian checksum mismatch")
             require(meta.get("impurity_mps") == "endpoint-v1", "missing impurity protocol")
             require(meta.get("variance") in ("auto", "yes", "no"), "missing variance setting")
-            require(impurity_cross_check(c), "missing or invalid impurity sampling cross-check")
+        if needs_cross_check(inst):
+            require(sampling_cross_check(c), "missing or invalid sampling cross-check")
     else:
         require(bool(meta.get("state_file_sha256")), "state source missing")
         require(c.get("variant") in ("first", "second"), "unknown sampler")

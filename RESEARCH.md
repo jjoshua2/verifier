@@ -316,7 +316,22 @@ verifier's number for the same state stays above it. If your state has a cutoff 
   instance itself.
 - **Saved progress** works as for the other lattices.
 
-Not covered: matrix product states, phonons on other lattices than a chain, and infinite systems.
+Not covered: phonons on other lattices than a chain, and infinite systems.
+
+### Matrix product states with phonons or bosons
+
+`mps-score` and `run_pair.py --mps` take matrix product states for all three models, on every one of their instances. The file is that of
+[MPS_FORMAT.md](MPS_FORMAT.md#phonons-and-bosons-research), with one tensor per site or with the electrons and the phonons of a site apart.
+`adapters/mps_tenpy.py` writes it from TeNPy, `adapters/mps_numpy.py` from arrays.
+
+- The energy is contracted exactly with an operator built from the same bonds and parameters as in the sampled route, by blocks of N_up and
+  N_dn, or of the particle number.
+- Every tensor has its own cutoff. The variance counts the step H makes over the cutoff, which an operator cut at the same level misses.
+- At least 512 independent samples of the state are scored with the compiled operator of the sampled route, which has its own code for the matrix elements
+  and its own order of the electrons. Without that check a card is a screen.
+- A spread of the sampled energies below 1e-11 of the energy is rounding and counts as zero. It occurs for exact ground states.
+- **What a pair shows.** Both seeds contract one file with one code, so the energies must agree. The two sets of samples are independent of
+  each other. This is not a pair of two independent measurements of the energy, as the two samplers of the sampled route are.
 
 ## Research-stable 2.8.0
 

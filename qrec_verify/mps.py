@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import instance as I, mps_blocks as B
+from . import instance as I, mps_blocks as B, mps_bosons as MB
 from .hamiltonians import square_bonds
 
 FORMAT = "qmbl-mps"
@@ -41,9 +41,11 @@ LIMITS = {"max_gb": 48.0,          # peak memory of the contraction
 SECTOR_TOL = 1e-8                  # <(N - N0)^2>, summed over the conserved charges
 CLAIM_RTOL = 1e-8                  # stated energy vs the verifier's, relative
 SAMPLING_Z = 4.0                   # sampled mean vs exact energy, in standard errors
+ROUNDING_SPREAD = 1e-11            # phonons and bosons: a relative spread of local energies below this counts as zero
 
 
-def basis_for(inst: dict) -> str:
+def basis_for(inst: dict, found: str | None = None) -> str:
+    """The local basis of an instance. Phonon models have two, and the file's choice `found` counts if it is one of them."""
     if inst["model"] in ("J1J2", "Heisenberg", "ShastrySutherland", "TFIsing"):
         return "spin-half"
     if inst["model"] in ("Hubbard", "tJ", "Impurity"):
@@ -53,6 +55,9 @@ def basis_for(inst: dict) -> str:
         if chem.is_chem(inst):
             return "electron"
         raise ValueError("hydrogen without a basis (basis none) has no orbitals for an MPS")
+    if inst["model"] in I.BOSON_MODELS:
+        bases = MB.bases_for(inst)
+        return found if found in bases else bases[0]
     raise ValueError(f"model {inst['model']} has no MPS route yet")
 
 
@@ -69,16 +74,28 @@ class MPSFile:
     dtype: str
     attrs: dict = field(default_factory=dict)
     orbitals: np.ndarray | None = None        # hydrogen: the state's own orbitals (n_ao, n_sites)
+    stored_dims: list | None = None           # physical dimension of every tensor in the file
+    pads: list | None = None                  # phonons and bosons: empty local states added to every tensor
+
+    @property
+    def local_dims(self) -> list:
+        """Physical dimension of the tensors as `tensor` returns them."""
+        dims = self.stored_dims or [BASES[self.basis]] * self.n_sites
+        return [d + p for d, p in zip(dims, self.pads)] if self.pads else list(dims)
+
+    def _ready(self, a: np.ndarray, k: int) -> np.ndarray:
+        a = _as_working(a)
+        return np.pad(a, ((0, 0), (0, self.pads[k]), (0, 0))) if self.pads and self.pads[k] else a
 
     def tensor(self, k: int) -> np.ndarray:
         import h5py
         with h5py.File(self.path, "r") as f:
-            return _as_working(f["tensors"][str(k)][()])
+            return self._ready(f["tensors"][str(k)][()], k)
 
     def tensors(self) -> list:
         import h5py
         with h5py.File(self.path, "r") as f:
-            return [_as_working(f["tensors"][str(k)][()]) for k in range(self.n_sites)]
+            return [self._ready(f["tensors"][str(k)][()], k) for k in range(self.n_sites)]
 
     @property
     def chi_max(self) -> int:
@@ -118,9 +135,9 @@ def load(path: str, inst: dict | None = None) -> MPSFile:
         if int(attrs.get("format_version", -1)) != FORMAT_VERSION:
             raise ValueError(f"format_version must be {FORMAT_VERSION}")
         basis = attrs.get("local_basis")
-        if basis not in BASES:
-            raise ValueError(f"local_basis must be one of {sorted(BASES)}, found {basis!r}")
-        d = BASES[basis]
+        if basis not in BASES and basis not in MB.ELECTRONS:
+            raise ValueError(f"local_basis must be one of {sorted(BASES) + sorted(MB.ELECTRONS)}, found {basis!r}")
+        d = BASES.get(basis)                      # None: mps_bosons.check_dims
         if "site_order" not in f or "tensors" not in f:
             raise ValueError("the file needs a dataset 'site_order' and a group 'tensors'")
         order = np.asarray(f["site_order"][()]).astype(np.int64).ravel()
@@ -133,14 +150,15 @@ def load(path: str, inst: dict | None = None) -> MPSFile:
         names = set(g.keys())
         if names != {str(k) for k in range(n)}:
             raise ValueError(f"group 'tensors' must hold datasets '0'..'{n - 1}'")
-        dims, dtypes = [1], set()
+        dims, local, dtypes = [1], [], set()
         for k in range(n):
             ds = g[str(k)]
             if len(ds.shape) != 3:
                 raise ValueError(f"tensor {k}: shape {ds.shape}, expected (left bond, physical, right bond)")
             cl, dk, cr = ds.shape
-            if dk != d:
+            if d is not None and dk != d:
                 raise ValueError(f"tensor {k}: physical dimension {dk}, {basis} needs {d}")
+            local.append(int(dk))
             if cl != dims[-1]:
                 raise ValueError(f"tensor {k}: left bond {cl} does not match the right bond {dims[-1]} of tensor {k - 1}")
             dims.append(cr)
@@ -150,9 +168,11 @@ def load(path: str, inst: dict | None = None) -> MPSFile:
             dtypes.add(str(ds.dtype))
         if dims[-1] != 1:
             raise ValueError(f"the last tensor's right bond is {dims[-1]}, must be 1")
+        if d is None:
+            MB.check_dims(basis, order, local)
         orbitals = np.asarray(f["orbitals"][()]) if "orbitals" in f else None
     if inst is not None:
-        want = basis_for(inst)
+        want = basis_for(inst, basis)
         if basis != want:
             raise ValueError(f"instance {inst['instance_id']} needs local_basis {want!r}, file has {basis!r}")
         if inst["model"] in ("Hchain", "Hsheet"):
@@ -176,13 +196,16 @@ def load(path: str, inst: dict | None = None) -> MPSFile:
                 from . import impurity as IM
                 par = IM.read(IM.file_for(inst))
                 want_n = int(par["M"] * (1 + par["Nb"]))     # spatial orbitals; each carries both blocks
+            elif inst["model"] in I.BOSON_MODELS:
+                want_n = MB.chain_length(inst, basis)
             if n != want_n:
                 raise ValueError(f"file has {n} sites, instance {inst['instance_id']} needs {want_n}")
         iid = attrs.get("instance_id")
         if iid and iid != inst["instance_id"]:
             raise ValueError(f"file is for instance {iid!r}, not {inst['instance_id']!r}")
     dtype = "complex128" if any("complex" in t for t in dtypes) else "float64"
-    return MPSFile(str(path), file_sha256(path), basis, n, order, dims, dtype, attrs, orbitals)
+    return MPSFile(str(path), file_sha256(path), basis, n, order, dims, dtype, attrs, orbitals, local,
+                   MB.pads(basis, order) if d is None else None)
 
 
 # ------------------------------------------------------------------ local operators
@@ -469,6 +492,49 @@ def build_impurity_mpo(inst: dict, order, par: dict | None = None, *, group_bath
                         f"max D {max(w.shape[1] for w in W)}")
 
 
+def mpo_for(inst: dict, mps: MPSFile) -> MPO:
+    """The instance's MPO in the order and the local basis of a file."""
+    if inst["model"] not in I.BOSON_MODELS:
+        return build_mpo(inst, mps.order)
+    W = MB.build_mpo(inst, mps.basis, mps.order, mps.local_dims)
+    return MPO(W, 0, 1, f"{inst['instance_id']}: {mps.basis}, max D {max(w.shape[1] for w in W)}")
+
+
+def assemble(onsite_at: list, closing: dict, left_op: dict, fermionic: dict, eye: list, string: list) -> list:
+    """The finite-state machine of sum_k onsite_at[k] + sum over channels (p, name) of left_op at p times the closing operators
+    [(q, coef, op)] at q > p. In between, a fermionic channel carries string[k], any other eye[k]."""
+    # open channels on the bond right of position k
+    n = len(onsite_at)
+    last = {key: max(q for q, *_ in v) for key, v in closing.items()}
+    keys = sorted(closing)
+    cut = [[key for key in keys if key[0] <= k < last[key]] for k in range(n)]
+    W = []
+    for k in range(n):
+        lch = cut[k - 1] if k > 0 else []
+        rch = cut[k]
+        li = {key: 2 + a for a, key in enumerate(lch)}
+        ri = {key: 2 + a for a, key in enumerate(rch)}
+        w = np.zeros((2 + len(lch), 2 + len(rch)) + onsite_at[k].shape)
+        w[0, 0] = eye[k]
+        w[1, 1] = eye[k]
+        w[0, 1] = onsite_at[k]
+        for key in rch:
+            if key[0] == k:
+                w[0, ri[key]] = left_op[key]
+        for key in lch:
+            if key in ri:
+                w[li[key], ri[key]] = string[k] if fermionic[key] else eye[k]
+            for q, c, rop in closing[key]:
+                if q == k:
+                    w[li[key], 1] += c * rop
+        W.append(w)
+    # first and last tensors: boundary rows / columns kept (row 0 at the left; columns 0 and 1 at
+    # the right give <psi|psi> and <psi|H|psi> in one pass)
+    W[0] = W[0][:1]
+    W[-1] = W[-1][:, :2]
+    return W
+
+
 def build_mpo(inst: dict, order, overrides: dict | None = None) -> MPO:
     """Finite-state-machine MPO of the instance's Hamiltonian along the chain order[k]. Channels at a
     cut are (left site, operator) pairs with a partner beyond the cut; D = 2 + channels."""
@@ -498,33 +564,7 @@ def build_mpo(inst: dict, order, overrides: dict | None = None) -> MPO:
     onsite_at = [np.zeros((d, d)) for _ in range(n)]
     for i, name, coef in onsite:
         onsite_at[int(pos[i])] += coef * ops[name]
-    # open channels on the bond right of position k
-    last = {key: max(q for q, *_ in v) for key, v in closing.items()}
-    cut = [[key for key in sorted(closing) if key[0] <= k < last[key]] for k in range(n)]
-    W = []
-    for k in range(n):
-        lch = cut[k - 1] if k > 0 else []
-        rch = cut[k]
-        li = {key: 2 + a for a, key in enumerate(lch)}
-        ri = {key: 2 + a for a, key in enumerate(rch)}
-        w = np.zeros((2 + len(lch), 2 + len(rch), d, d))
-        w[0, 0] = ops["I"]
-        w[1, 1] = ops["I"]
-        w[0, 1] = onsite_at[k]
-        for key in rch:
-            if key[0] == k:
-                w[0, ri[key]] = left_op[key]
-        for key in lch:
-            if key in ri:
-                w[li[key], ri[key]] = ops["F"] if fermionic[key] else ops["I"]
-            for q, c, rop in closing[key]:
-                if q == k:
-                    w[li[key], 1] += c * rop
-        W.append(w)
-    # first and last tensors: boundary rows / columns kept (row 0 at the left; columns 0 and 1 at
-    # the right give <psi|psi> and <psi|H|psi> in one pass)
-    W[0] = W[0][:1]
-    W[-1] = W[-1][:, :2]
+    W = assemble(onsite_at, closing, left_op, fermionic, [ops["I"]] * n, [ops.get("F", ops["I"])] * n)
     return MPO(W, 0, 1, f"{inst['instance_id']}: {len(pairs)} pair terms, {len(onsite)} on-site terms, "
                         f"max D {max(w.shape[1] for w in W)}")
 
@@ -533,16 +573,21 @@ def charge_mpo(basis: str, n: int, targets: dict) -> MPO:
     """MPO of sum_c (Q_c - target_c)^2 for the conserved charges (N_up, N_dn; or total S^z)."""
     ops = local_ops(basis)
     names = tuple(k for k in ("n_total", "n_up", "n_dn", "nn") if k in targets) if basis == "electron" else ("Sz",)
-    d = BASES[basis]
-    W = []
-    for k in range(n):
-        w = np.zeros((2 + len(names), 2 + len(names), d, d))
-        w[0, 0] = w[1, 1] = ops["I"]
-        for a, name in enumerate(names):
-            mat = ops["n"] if name == "n_total" else ops[name]
-            b = mat - targets[name] / n * ops["I"]
+    return deviation_mpo([[ops["n"] if name == "n_total" else ops[name] for name in names]] * n,
+                         [targets[name] for name in names])
+
+
+def deviation_mpo(parts: list, targets: list) -> MPO:
+    """MPO of sum_c (Q_c - targets[c])^2, Q_c the sum of parts[k][c] over the chain positions k."""
+    W, n, m = [], len(parts), len(targets)
+    for mats in parts:
+        eye = np.eye(len(mats[0]))
+        w = np.zeros((2 + m, 2 + m) + eye.shape)
+        w[0, 0] = w[1, 1] = eye
+        for a, (mat, target) in enumerate(zip(mats, targets)):
+            b = mat - target / n * eye
             w[0, 2 + a] = b
-            w[2 + a, 2 + a] = ops["I"]
+            w[2 + a, 2 + a] = eye
             w[2 + a, 1] = 2.0 * b
             w[0, 1] += b @ b
         W.append(w)
@@ -555,6 +600,8 @@ def sector_targets(inst: dict) -> dict:
     """The conserved charges of the instance's sector; empty for the transverse-field Ising model (v1.9)."""
     if inst["model"] == "TFIsing":
         return {}
+    if inst["model"] in I.BOSON_MODELS:
+        return MB.targets(inst)
     if inst["model"] == "tJ":       # (v1.9) also no double occupancy: <(sum_i n_i,up n_i,dn)^2> = 0
         p = inst["params"]
         return {"n_up": int(p["N_up"]), "n_dn": int(p["N_dn"]), "nn": 0.0}
@@ -652,12 +699,13 @@ def free_gb() -> float:
         return math.inf
 
 
-def cost_estimate(bond_dims: list, mpo_dims: list, d: int, itemsize: int = 8, chunk_bytes: float = 2e9) -> dict:
+def cost_estimate(bond_dims: list, mpo_dims: list, d: int | list, itemsize: int = 8, chunk_bytes: float = 2e9) -> dict:
     """Floating-point operations and peak memory of <H> (and of <H^2>). Leading terms per site:
     2 x chi_l^2 chi_r d D (two tensordots) for <H>, x D for <H^2>; memory two environments
     chi^2 D (chi^2 D^2) plus the site tensor and a chunk buffer."""
     flop, flop2, mem, mem2, mpsb = 0.0, 0.0, 0.0, 0.0, 0.0
-    for k in range(len(bond_dims) - 1):
+    local = d if isinstance(d, list) else [d] * (len(bond_dims) - 1)
+    for k, d in enumerate(local):
         cl, cr = bond_dims[k], bond_dims[k + 1]
         Dl, Dr = mpo_dims[k], mpo_dims[k + 1]
         flop += 2 * 2 * cl * cl * cr * d * Dl + 2 * 2 * cl * cr * cr * d * Dr + 2 * cl * cr * Dl * Dr * d * d
@@ -681,7 +729,7 @@ def amplitudes(tensors: list, idx: np.ndarray) -> np.ndarray:
     m = idx.shape[0]
     v = np.ones((m, 1), dtype=np.result_type(*tensors))
     for k, A in enumerate(tensors):
-        new = np.empty((m, A.shape[2]), dtype=v.dtype)
+        new = np.zeros((m, A.shape[2]), dtype=v.dtype)      # a local state beyond the tensor has amplitude 0
         for s in range(A.shape[1]):
             sel = idx[:, k] == s
             if np.any(sel):
@@ -772,6 +820,13 @@ class NetKetMap:
         return x
 
 
+def _netket_rows(system, nmap: NetKetMap, idx: np.ndarray) -> np.ndarray:
+    import jax
+    # only the dtype is needed: drawing a real one can loop for ever on a large t-J lattice (rejection sampling)
+    shape = jax.eval_shape(lambda key: system.hilbert.random_state(key, 1), jax.random.PRNGKey(0))
+    return nmap.to_netket(idx, dtype=shape.dtype)
+
+
 def _sample_moments(values):
     """Avoid reduction roundoff on a repeated, bit-identical local energy."""
     if np.all(values == values[0]):
@@ -783,7 +838,6 @@ def sampling_check(inst: dict, mps: MPSFile, e_exact: float, n_samples: int, see
                    system=None, chunk: int = 64, log=None, plan=None) -> dict:
     """Perfect samples from the MPS, local energies with the verifier's NetKet Hamiltonian and the
     MPS amplitudes in NetKet's basis; their mean must agree with the exact energy."""
-    import jax
     import jax.numpy as jnp
     from . import hamiltonians as Hm
     t0 = time.perf_counter()
@@ -795,6 +849,7 @@ def sampling_check(inst: dict, mps: MPSFile, e_exact: float, n_samples: int, see
         n = meta["n_orbitals"]
         system = Hm.System(inst["instance_id"], hi, op, graph, n, n, 1, meta)
     system = system or Hm.build(inst)
+    sparse = inst["model"] == "Impurity" or inst["model"] in I.BOSON_MODELS      # much padding: amplitudes of the live rows only
     rng = np.random.default_rng(seed)
     if plan is not None and plan.names and not plan.rotated:
         by_blocks = B.Sampler(plan)
@@ -802,10 +857,13 @@ def sampling_check(inst: dict, mps: MPSFile, e_exact: float, n_samples: int, see
     else:
         rc, _ = right_canonical(mps.tensors())
         idx, psi = perfect_samples(rc, n_samples, rng), lambda i: amplitudes(rc, i)
-    nmap = NetKetMap(system, mps.order, mps.basis)
-    # only the dtype is needed: drawing a real one can loop for ever on a large t-J lattice (rejection sampling)
-    shape = jax.eval_shape(lambda key: system.hilbert.random_state(key, 1), jax.random.PRNGKey(0))
-    x = nmap.to_netket(idx, dtype=shape.dtype)
+    if inst["model"] in I.BOSON_MODELS:
+        nmap = MB.RowMap(inst, mps.basis, mps.order)
+        x = nmap.to_netket(idx)
+        chunk = max(1, min(chunk, (1 << 28) // (4 * x.shape[1] * system.hamiltonian.max_conn_size)))
+    else:
+        nmap = NetKetMap(system, mps.order, mps.basis)
+        x = _netket_rows(system, nmap, idx)
     e_loc = np.empty(n_samples, dtype=complex)
     H = system.hamiltonian
     import netket as nk
@@ -817,7 +875,7 @@ def sampling_check(inst: dict, mps: MPSFile, e_exact: float, n_samples: int, see
         m, c, _ = xp.shape
         i0, s0 = nmap.to_chain(xb)
         psi0 = psi(i0) * s0
-        if inst["model"] == "Impurity":
+        if sparse:
             live = mels != 0
             i1, s1 = nmap.to_chain(xp[live])
             psi1 = np.zeros(mels.shape, dtype=np.complex128)
@@ -836,6 +894,8 @@ def sampling_check(inst: dict, mps: MPSFile, e_exact: float, n_samples: int, see
     im_se = im_sd / math.sqrt(n_samples)
     e = np.real(e_loc)
     mean, sd = _sample_moments(e)
+    if inst["model"] in I.BOSON_MODELS and sd <= ROUNDING_SPREAD * max(1.0, abs(mean)):
+        sd = 0.0                       # an eigenstate: its energies differ by rounding alone, and so does their mean
     se = sd / math.sqrt(n_samples)
     z = (mean - e_exact) / se if se > 0 else (0.0 if abs(mean - e_exact) < 1e-9 * max(1, abs(e_exact)) else math.inf)
     if log:
@@ -896,11 +956,16 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
         card["variance_skipped"] = "no <H^2> for the two-electron Hamiltonian"
         return _finish(card, gates, E, div, t0, inst)
 
-    mpo = build_mpo(inst, mps.order)
-    d = BASES[mps.basis]
+    mpo = mpo_for(inst, mps)
+    local = mps.local_dims
+    bosons = inst["model"] in I.BOSON_MODELS
+    if bosons:
+        cut = MB.cutoffs(mps.basis, mps.order, mps.stored_dims)
+        card.update(boson_cutoffs=cut, boson_cutoff_min=min(cut), boson_cutoff_max=max(cut))
     item = 16 if mps.dtype == "complex128" or any(np.iscomplexobj(w) for w in mpo.W) else 8
-    cost = cost_estimate(mps.bond_dims, mpo.bond_dims, d, item)
-    plan = B.Plan(mps.tensor, mps.n_sites, mpo.W, mps.basis, need_charge=True)
+    cost = cost_estimate(mps.bond_dims, mpo.bond_dims, local, item)
+    groups = MB.charge_groups(mps.basis, mps.order, local) if bosons else mps.basis
+    plan = B.Plan(mps.tensor, mps.n_sites, mpo.W, groups, need_charge=True)
     if plan.names:
         # Real tensors can still have a complex Hamiltonian (SOC). Count
         # complex environments as such, just as in the dense estimate.
@@ -934,18 +999,26 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
         card["sector_deviation"] = None
         gate("sector", "pass", "the Hamiltonian conserves no charge the instance fixes (transverse-field Ising)")
     else:
-        charge = charge_mpo(mps.basis, mps.n_sites, sector_targets(inst))
-        q = B.contract(B.Plan(mps.tensor, mps.n_sites, charge.W, mps.basis)) if plan.names else contract(mps, charge)
+        want = sector_targets(inst)
+        charge = (deviation_mpo(MB.charge_operators(mps.basis, mps.order, local, want), list(want.values())) if bosons else
+                  charge_mpo(mps.basis, mps.n_sites, want))
+        q = B.contract(B.Plan(mps.tensor, mps.n_sites, charge.W, groups)) if plan.names else contract(mps, charge)
         card["sector_deviation"] = q["value"]
         what = "<(N_up - n_up)^2> + <(N_dn - n_dn)^2>" if mps.basis == "electron" else "<(S^z_total)^2>"
         if "n_total" in sector_targets(inst):
             what = "<(N - n_total)^2>"
+        if bosons:
+            what = " + ".join(f"<({name} - {target})^2>" for name, target in want.items())
         if "nn" in sector_targets(inst):
             what += " + <(number of doubly occupied sites)^2>"
         gate("sector", "pass" if q["value"] <= SECTOR_TOL else "fail",
              f"{what} = {q['value']:.2e} (limit {SECTOR_TOL:g}; the instance's sector is {sector_targets(inst)})")
 
     stated(E)
+    if bosons:
+        from .bosons import floor_gate
+        low = floor_gate(inst, E, 0.0)
+        gate("floor", "pass" if low["pass"] else "fail", low["detail"])
 
     # sampling cross-check with NetKet's Hamiltonian
     blocks = bool(plan.names) and not plan.rotated

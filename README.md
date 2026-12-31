@@ -179,6 +179,7 @@ The energy has no error bar (sigma 0). The format is in `MPS_FORMAT.md`: tensors
 right bond) in HDF5, an explicit site order (any snake), a stated local basis and fermion ordering
 (the one ITensor and TeNPy use), and optionally the energy your code computes, which the verifier must
 reproduce. Extra packages: `requirements-mps.txt` (h5py; TeNPy only for its writer).
+The research fork also takes states of the phonon and boson models (`MPS_FORMAT.md`, "Phonons and bosons").
 
 From TeNPy:
 

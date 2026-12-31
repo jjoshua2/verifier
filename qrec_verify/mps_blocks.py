@@ -46,6 +46,12 @@ def _mpo_entries(W: np.ndarray):
     return (*idx, W[idx])
 
 
+def _each(entries, W: list) -> list:
+    """entries(w) of every tensor, once for tensors that are the same object."""
+    done = {id(w): entries(w) for w in {id(w): w for w in W}.values()}
+    return [done[id(w)] for w in W]
+
+
 def _square(W: np.ndarray):
     """Entries of the MPO of O^2 at one site; channel (w1, w2) has index w1 * D + w2."""
     a, b, out, mid, v = _mpo_entries(W)
@@ -134,10 +140,10 @@ def compress_square(entries: list, Dl: list, Dr: list, wanted: tuple):
     return [(*keys.T, values) for keys, values in sites], Dl, Dr, tuple(range(len(wanted)))
 
 
-def _on_product_state(entries: list, Dr: list, read: tuple, d: int) -> np.ndarray:
+def _on_product_state(entries: list, Dr: list, read: tuple, dims: list) -> np.ndarray:
     """<a|O|b> at the channels `read` for fixed random product states a and b: equal operators give equal numbers."""
     rng, v = np.random.default_rng(0xB10C), np.ones(1)
-    for (w, w2, o, i, x), size in zip(entries, Dr):
+    for (w, w2, o, i, x), size, d in zip(entries, Dr, dims):
         local = np.outer(rng.normal(size=d), rng.normal(size=d))
         new = np.zeros(size, dtype=np.result_type(v, x))
         np.add.at(new, w2, v[w] * local[o, i] * x)
@@ -148,24 +154,27 @@ def _on_product_state(entries: list, Dr: list, read: tuple, d: int) -> np.ndarra
 class Plan:
     """Charges of all bonds of a state and of an MPO, the blocks of the state, and the cost.
 
+    `basis` names a list of CANDIDATES or is such a list, where the charges of a name may also be given site by site.
     `tensor(k)` returns site k. It is read once if the charges of the first attempt hold; the blocks stay in
     memory, which takes no more than the non-zero part of the file. Without a charge the state is one block, or
     with need_charge nothing is prepared and `names` stays empty."""
 
-    def __init__(self, tensor, n: int, W: list, basis: str, layers: int = 1, need_charge: bool = False,
+    def __init__(self, tensor, n: int, W: list, basis, layers: int = 1, need_charge: bool = False,
                  compact: bool = True):
-        self.n, self.layers, self.d = n, layers, W[0].shape[2]
+        self.n, self.layers, self.dims = n, layers, [w.shape[2] for w in W]
+        self.d = max(self.dims)
         self.Dl, self.Dr = [w.shape[0] ** layers for w in W], [w.shape[1] ** layers for w in W]
         self.names = []
-        for rotate, group in CANDIDATES[basis] + ([] if need_charge else [(False, [])]):
+        for rotate, group in (CANDIDATES[basis] if isinstance(basis, str) else basis) + ([] if need_charge else [(False, [])]):
             R = np.array([[1.0, 1.0], [1.0, -1.0]]) if rotate else None
             Wr = [np.einsum("oa,wvab,bi->wvoi", R, w, R) / 2 for w in W] if rotate else W
             self.W, self.read, self.note, self.merged = Wr, (0, 1), None, False
             if layers == 1:
-                self.entries = [_mpo_entries(w) for w in Wr]
+                self.entries = _each(_mpo_entries, Wr)
             else:
                 self._square(compact)
-            charges = [(name, np.asarray(q, dtype=np.int64), mod) for name, q, mod in group]
+            charges = [(name, [np.asarray(x, dtype=np.int64) for x in (q if np.ndim(q[0]) else [q] * n)], mod)
+                       for name, q, mod in group]
             chan = [self._channel_charges(q, mod) for _, q, mod in charges]
             charges, chan = [c for c, x in zip(charges, chan) if x is not None], [x for x in chan if x is not None]
             while charges or not group:
@@ -178,15 +187,14 @@ class Plan:
 
     def _square(self, compact: bool):
         """The entries of the MPO of O^2, with parallel channels merged if compact."""
-        plain = [_square(w) for w in self.W]
+        plain = _each(_square, self.W)
         self.Dl, self.Dr = [w.shape[0] ** 2 for w in self.W], [w.shape[1] ** 2 for w in self.W]
         self.entries, self.read = plain, (0, self.W[-1].shape[1] + 1)
         self.note, self.merged = f"{max(self.Dl)} channels", False
         if not compact:
             return
         entries, Dl, Dr, read = compress_square(plain, self.Dl, self.Dr, self.read)
-        d = self.W[0].shape[2]
-        a, b = _on_product_state(plain, self.Dr, self.read, d), _on_product_state(entries, Dr, read, d)
+        a, b = _on_product_state(plain, self.Dr, self.read, self.dims), _on_product_state(entries, Dr, read, self.dims)
         if not np.all(np.abs(a - b) <= 1e-10 * np.max(np.abs(a))):
             self.note += ", not merged: the merged operator differs on a product state"
             return
@@ -210,7 +218,7 @@ class Plan:
     def _read(self, tensor, R, charges, chan):
         """Group all bonds by charge and cut the tensors into blocks. Returns the first charge that fails."""
         self.names, self.mods = [c[0] for c in charges], [c[2] for c in charges]
-        self.local = [tuple(int(q[s]) for _, q, _ in charges) for s in range(self.d)]
+        self.local = [[tuple(int(q[k][s]) for _, q, _ in charges) for s in range(d)] for k, d in enumerate(self.dims)]
         D = self.Dl + [self.Dr[-1]]
         self.channels = [_group([c[k] for c in chan], D[k]) for k in range(self.n + 1)]
         bond = [np.zeros(1, dtype=np.int64) for _ in charges]
@@ -221,15 +229,15 @@ class Plan:
                 A = np.stack([A[:, 0] + A[:, 1], A[:, 0] - A[:, 1]], 1) / 2       # exact zeros stay exact
             nz = np.nonzero(A) if charges else None
             for c, (_, q, mod) in enumerate(charges):
-                bond[c] = _propagate(bond[c], q, nz, A.shape[2], mod)
+                bond[c] = _propagate(bond[c], q[k], nz, A.shape[2], mod)
                 if bond[c] is None:
                     return c
             self.sectors.append(_group(bond, A.shape[2]))
             self.complex |= np.iscomplexobj(A)
             cut = {}
             for q, ix in self.sectors[k].items():
-                for s in range(self.d):
-                    q2 = self.add(q, self.local[s])
+                for s in range(self.dims[k]):
+                    q2 = self.add(q, self.local[k][s])
                     if q2 in self.sectors[k + 1]:
                         block = A[ix, s][:, self.sectors[k + 1][q2]]
                         if block.any():
@@ -243,11 +251,11 @@ class Plan:
 
     def _channel_charges(self, local, mod):
         """Channel w of L[bra, w, ket] carries q(bra) - q(ket)."""
-        steps = (local[:, None] - local[None, :]).reshape(-1)          # (out, in)
         out = [np.zeros(1, dtype=np.int64)]
         for k in range(self.n):
             w, w2, o, i, _ = self.entries[k]
-            q = _propagate(out[-1], steps, (w, o * self.d + i, w2), self.Dr[k], mod)
+            steps = (local[k][:, None] - local[k][None, :]).reshape(-1)          # (out, in)
+            q = _propagate(out[-1], steps, (w, o * self.dims[k] + i, w2), self.Dr[k], mod)
             if q is None:
                 return None
             out.append(q)
@@ -264,8 +272,8 @@ class Plan:
             routes = self.routes(k)
             new, step = set(), 0.0
             for qb in size[k]:
-                for t in range(self.d):
-                    qb2 = self.add(qb, self.local[t])
+                for t in range(self.dims[k]):
+                    qb2 = self.add(qb, self.local[k][t])
                     if qb2 not in size[k + 1]:
                         continue
                     for c, ws in self.channels[k].items():
@@ -273,17 +281,16 @@ class Plan:
                         if (qb, c) in env and qa in size[k]:
                             flops += 2.0 * factor * size[k][qa] * len(ws) * size[k][qb] * size[k + 1][qb2]
             for qb2 in size[k + 1]:
-                for s in range(self.d):
-                    for c2, ws2 in self.channels[k + 1].items():
-                        qa2 = self.add(qb2, c2)
-                        qa = self.add(qa2, tuple(-x for x in self.local[s]))
-                        if qa2 in size[k + 1] and qa in size[k] and (s, c2) in routes:
-                            block = size[k + 1][qa2] * len(ws2) * size[k + 1][qb2]
-                            flops += 2.0 * factor * size[k][qa] * block
-                            if (qb2, c2) not in new:
-                                new.add((qb2, c2))
-                                step += block
-            peak = max(peak, held + step + 2.0 * self.d * max(size[k].values()) * self.Dr[k] * max(size[k + 1].values()))
+                for s, c2 in routes:
+                    qa2 = self.add(qb2, c2)
+                    qa = self.add(qa2, tuple(-x for x in self.local[k][s]))
+                    if qa2 in size[k + 1] and qa in size[k]:
+                        block = size[k + 1][qa2] * len(self.channels[k + 1][c2]) * size[k + 1][qb2]
+                        flops += 2.0 * factor * size[k][qa] * block
+                        if (qb2, c2) not in new:
+                            new.add((qb2, c2))
+                            step += block
+            peak = max(peak, held + step + 2.0 * self.dims[k] * max(size[k].values()) * self.Dr[k] * max(size[k + 1].values()))
             env, held = new, step
         return {"tflop": flops / 1e12, "gb": peak * item / 1e9 + self.stored_gb()}
 
@@ -312,7 +319,7 @@ def _group(charges: list, size: int) -> dict:
 def _step(plan: Plan, k: int, env: dict) -> dict:
     """env[(q_ket, c)] = L[bra, channel, ket] restricted to one ket sector and one channel charge."""
     right, blocks = plan.sectors[k + 1], plan.blocks[k]
-    neg = [tuple(-x for x in q) for q in plan.local]
+    neg = [tuple(-x for x in q) for q in plan.local[k]]
     chan = plan.channels[k]
     place = {int(w): (c, i) for c, ws in chan.items() for i, w in enumerate(ws)}
     place2 = {int(w): (c, i) for c, ws in plan.channels[k + 1].items() for i, w in enumerate(ws)}
@@ -325,7 +332,7 @@ def _step(plan: Plan, k: int, env: dict) -> dict:
     dtype = np.complex128 if plan.complex or any(np.iscomplexobj(e[-1]) for e in plan.entries) else np.float64
     for qb2, kets in right.items():                 # one ket sector of the new bond at a time
         half: dict = {}                             # (out, c2) -> M[bra, channel', ket']
-        for t in range(plan.d):
+        for t in range(plan.dims[k]):
             qb = plan.add(qb2, neg[t])
             Ab = blocks.get((qb, t))
             if Ab is None:
@@ -401,8 +408,8 @@ class Sampler:
         for k in range(plan.n - 1, -1, -1):
             site, new = {}, {}
             for q, ix in plan.sectors[k].items():
-                parts = {s: plan.blocks[k][q, s] @ carry[plan.add(q, plan.local[s])] for s in range(plan.d)
-                         if (q, s) in plan.blocks[k] and plan.add(q, plan.local[s]) in carry}
+                parts = {s: plan.blocks[k][q, s] @ carry[plan.add(q, plan.local[k][s])] for s in range(plan.dims[k])
+                         if (q, s) in plan.blocks[k] and plan.add(q, plan.local[k][s]) in carry}
                 if not parts:
                     continue
                 u, r = np.linalg.qr(np.concatenate(list(parts.values()), axis=1).conj().T)
@@ -422,7 +429,7 @@ class Sampler:
         for k, site in enumerate(self.B):
             draw, new = rng.random(n), {}
             for q, (who, v) in groups.items():
-                w = {s: v @ site[q, s] for s in range(self.plan.d) if (q, s) in site}
+                w = {s: v @ site[q, s] for s in range(self.plan.dims[k]) if (q, s) in site}
                 p = np.stack([np.sum(np.abs(x) ** 2, axis=1) for x in w.values()], axis=1)
                 c = np.cumsum(p / p.sum(axis=1, keepdims=True), axis=1)
                 pick = np.minimum((draw[who][:, None] > c).sum(axis=1), len(w) - 1)
@@ -431,7 +438,7 @@ class Sampler:
                     if m.any():
                         out[who[m], k] = s
                         x = x[m]
-                        new.setdefault(self.plan.add(q, self.plan.local[s]), []).append(
+                        new.setdefault(self.plan.add(q, self.plan.local[k][s]), []).append(
                             (who[m], x / np.linalg.norm(x, axis=1, keepdims=True)))
             groups = {q: tuple(np.concatenate(y) for y in zip(*parts)) for q, parts in new.items()}
         return out
@@ -443,10 +450,10 @@ class Sampler:
         for k, site in enumerate(self.B):
             new: dict = {}
             for q, (who, v) in groups.items():
-                for s in range(self.plan.d):
+                for s in range(self.plan.dims[k]):
                     m = idx[who, k] == s
                     if (q, s) in site and m.any():
-                        new.setdefault(self.plan.add(q, self.plan.local[s]), []).append((who[m], v[m] @ site[q, s]))
+                        new.setdefault(self.plan.add(q, self.plan.local[k][s]), []).append((who[m], v[m] @ site[q, s]))
             groups = {q: tuple(np.concatenate(y) for y in zip(*parts)) for q, parts in new.items()}
         out = np.zeros(len(idx), dtype=np.complex128 if self.plan.complex else np.float64)
         for who, v in groups.values():
