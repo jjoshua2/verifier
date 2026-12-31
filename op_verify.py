@@ -221,14 +221,17 @@ def combine(inst: dict, a: dict, b: dict) -> dict:
     note = atoms.not_comparable(inst)
     if note:                                # another Hamiltonian: no comparison with a listed value and so no claim
         out.update(listed_energies=note, target=None, gap=None, new_record=False, below_estimates=[], first_state_candidate=False)
-    ex = None if note else I.exact_record(inst)
+    assumed = I.provisional(inst)
+    if assumed:                             # verified for the Hamiltonian as built: no comparison with a listed value and so no claim
+        out.update(provisional=assumed, target=None, gap=None, new_record=False, below_estimates=[], first_state_candidate=False)
+    ex = None if note or assumed else I.exact_record(inst)
     if ex is not None:
         out["exact_check"] = I.exact_check(ex, out["energy_total"], out["sigma_total"])
         if out["exact_check"]["below"]:
             problems.append("below the exact energy: a bug, not a result")
     out["problems"] = problems
     out["verified"] = not problems
-    out["claim_ready"] = not problems and not note and (not out["below_estimates"] or out["second_sampler"])
+    out["claim_ready"] = not (problems or note or assumed) and (not out["below_estimates"] or out["second_sampler"])
     if problems and out.get("first_state_candidate"):
         out["first_state_candidate"] = False
     if problems and out["new_record"]:

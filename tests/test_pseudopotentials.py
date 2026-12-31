@@ -105,6 +105,8 @@ def test_a_comparison_that_overflows_fails():
     big = 1.7e308 + 1.7e308j
     for a, b in ((big, -big), (-big, big), (np.nan, 1.0), (1.0, np.nan), (np.inf, np.inf), (1.0, complex(0, np.inf))):
         assert E.mismatch(a, b) == math.inf
+    big = np.finfo(float).max                                                  # finite numbers whose size is not
+    assert E.mismatch(big, complex(big, big)) == E.mismatch(complex(big, big), complex(big, big)) == E.mismatch(big, -big) == math.inf
     assert E.mismatch(2.0 + 0j, 2.0) == 0.0 and E.mismatch(-3.0, -4.0) == 0.25 and E.mismatch(0.5, 0.0) == 0.5
 
 
@@ -203,6 +205,10 @@ def test_leaving_the_core_polarization_out_is_seen():
     pytest.importorskip("pyscf")
     (*_, a, _), (*_, b, _) = (A.uhf_model(BY[f"Be_q0_s0_none_{v}"], "cc-pvdz") for v in ("ecepp", "eceppnocpp"))
     assert -8e-3 < a - b < -3e-3
+
+
+def test_an_estimated_floor_is_not_called_a_bound():
+    assert "lower_bound" not in A.info(BY["Li_q0_s1_none_ecepp"]) and A.info(BY["Li_q0_s1_none_ecepp"])["estimated_lower_bound"] < 0
 
 
 def test_the_note_on_listed_energies():

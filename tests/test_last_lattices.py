@@ -176,3 +176,41 @@ def test_a_spin_chain_is_sampled(second):
                               max_seconds=600, log=lambda *_: None)
     e = np.asarray(ser["e_loc"])
     assert np.allclose(e, v[0][0], atol=1e-8) and e.size >= 4096
+
+
+@pytest.mark.parametrize("listed", [True, False])
+def test_the_assumed_ends_of_the_cylinder_are_marked(monkeypatch, listed):
+    """A sound pair is verified for the Hamiltonian as built. It is never a claim or a record, listed energies or not."""
+    import op_verify as OV
+    assert [k for k in SPINS if I.provisional(I.load(k))] == [SPINS[-1]]
+    monkeypatch.setattr(OV.R, "audit", lambda *a, **k: [])
+    for key in (SPINS[-1], SPINS[0]):
+        inst = I.load(key)
+        inst = inst if listed else dict(inst, rows=[])
+        n = inst["n_sites"]
+        a, b = (dict(seed=k, energy_per_site=-9.0, sigma_per_site=1e-4, energy_total=-9.0 * n, sigma_total=1e-4 * n, status="pass",
+                     state_hash="x", variant=v, qualified=True) for k, v in ((1, "first"), (2, "second")))
+        r, end = OV.combine(inst, a, b), key == SPINS[-1]
+        assert r["verified"] and r["claim_ready"] != end and ("open ends" in r.get("provisional", "")) == end
+        if end:
+            assert r["target"] is r["gap"] is None and r["below_estimates"] == [] and "exact_check" not in r
+        assert bool(r.get("first_state_candidate")) == (not end and not listed) and bool(r["new_record"]) == (not end and listed)
+        c = dict(a)
+        OV.R.stamp(inst, c, {})
+        assert ("provisional" in c) == end
+
+
+def test_a_score_on_the_cylinder_is_not_compared_with_the_listed_energies():
+    """Far below every listed energy or exact value, and still without a margin, a mark or an alarm."""
+    from qrec_verify import measure as Me
+    e = np.random.default_rng(0).normal(-900, 0.1, (16, 128))
+    for key in (SPINS[-1], SPINS[0]):
+        row = dict(energy=-100.0, bound_type="exact", method="ED", sigma=None)
+        inst = I.load(key)
+        for rows in (inst["rows"], [dict(inst["rows"][0], **row)]):
+            c = Me.scorecard(dict(inst, rows=rows), dict(e_loc=e, logabs=None, acc=None))
+            assert ({"record", "beats_qmbl_bar", "exact_check", "plausibility", "qmbl_record", "below_references"} & set(c) == set()) \
+                == (key == SPINS[-1])
+        low = dict(qualified=True, energy_total=-900.0, sigma_total=1e-3, energy_per_site=-6.0, sigma_per_site=1e-5)
+        out = SC.claim_rule(I.load(key), low)
+        assert out["claim"] != (key == SPINS[-1]) and out.get("why_not", "").startswith("provisional") == (key == SPINS[-1])

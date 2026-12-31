@@ -116,6 +116,15 @@ def triangular_xc_dims(inst: dict) -> tuple[int, int] | None:
     return w, L
 
 
+def provisional(inst: dict) -> str | None:
+    """Why a result on this row is provisional: the verifier had to assume a part of its geometry. Such a pair can be verified for the
+    Hamiltonian as built, and is no claim or record on the row until QMBL or the source states that part."""
+    if inst.get("model") in ("J1J2", "Heisenberg") and inst.get("lattice", "").startswith("triangular-XC"):
+        return ("the shape of the cylinder's open ends is assumed: every row is cut after the same number of sites. The row's file does "
+                "not give it, and other ends shift the energy (RESEARCH.md)")
+    return None
+
+
 def is_frustrated(inst: dict) -> bool:
     """A kagome, pyrochlore or shuriken instance (v1.9; qrec-verifier v1.9)."""
     return re.match(r"(kagome|pyrochlore|shuriken|honeycomb)\b", inst.get("lattice", "")) is not None

@@ -2,6 +2,7 @@
 
     python -m pytest tests/test_open_space_resume.py
 """
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -18,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 jax.config.update("jax_enable_x64", True)
 import op_verify  # noqa: E402
-from qrec_verify import external as EX, instance as I, molecule as MOL, resume  # noqa: E402
+from qrec_verify import atoms, external as EX, instance as I, molecule as MOL, resume  # noqa: E402
 from qrec_verify.resume import CannotContinue, Checkpoint  # noqa: E402
 
 STATE = """
@@ -80,11 +81,11 @@ def every_save(monkeypatch):
 
 
 def evaluator(inst):
-    from qrec_verify import atoms, quantum_dot
+    from qrec_verify import quantum_dot
     return quantum_dot.evaluate if inst["model"] == "QDot2D" else atoms.evaluate if I.in_space(inst) else MOL.evaluate
 
 
-def once(tmp_path, monkeypatch, kind, second, checkpoint=None, shift=0.0):
+def once(tmp_path, monkeypatch, kind, second, checkpoint=None, shift=0.0, **settings):
     """The series of one small score, before any check of it."""
     inst, got, collect = instance(kind), {}, MOL.collect
     (tmp_path / "state.py").write_text(STATE)
@@ -99,7 +100,7 @@ def once(tmp_path, monkeypatch, kind, second, checkpoint=None, shift=0.0):
         raise Collected
     with monkeypatch.context() as m, pytest.raises(Collected):
         m.setattr(MOL, "collect", keep)
-        evaluator(inst)(inst, st.model, st.variables, seed=7, second=second, min_samples=2 ** 16, log=lambda *_: None, checkpoint=checkpoint)
+        evaluator(inst)(inst, st.model, st.variables, seed=7, second=second, min_samples=2 ** 16, log=lambda *_: None, checkpoint=checkpoint, **settings)
     return got
 
 
@@ -130,6 +131,26 @@ def test_continued_run_is_the_unbroken_run(tmp_path, monkeypatch, kind, second):
     same(plain, cut)
     assert last.resumed_at == [dict(burn=200, blocks=0), dict(burn=600, blocks=0), dict(burn=600, blocks=1), dict(burn=600, blocks=4)]
     assert plain["stop"] == "budget" and plain["e_loc"].size >= 2 ** 16 and np.ptp(plain["e_loc"]) > 0
+
+
+def test_the_check_of_a_continued_run_keeps_the_chunk_size(tmp_path, monkeypatch):
+    """A run whose batches just fit in memory must also continue in it."""
+    sizes, first = [], MOL.local_energy_fn
+
+    def watched(*a, **k):
+        f = first(*a, **k)
+
+        def g(x):
+            sizes.append(x.shape[0])
+            return f(x)
+        return g
+    path = tmp_path / "s.json"
+    monkeypatch.setattr(atoms, "local_energy_fn", watched)
+    for saves in (8, 0):
+        sizes.clear()
+        with pytest.raises(Stop) if saves else contextlib.nullcontext():
+            once(tmp_path, monkeypatch, "atom", False, stopping(path, saves), chunk=8)
+        assert sizes and max(sizes) <= 8
 
 
 @pytest.mark.parametrize("saves", [1, 8])
