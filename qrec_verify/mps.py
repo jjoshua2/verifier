@@ -1006,7 +1006,7 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
                     tflop_energy=small["tflop"], gb_energy=small["gb"])
     if bosons:                                      # wide sites: the operator counts as well
         cost["gb_operator"] = mpo.gb
-        cost["gb_energy"] += mpo.gb
+        cost["gb_energy"] += mpo.gb + plan.entries_gb() if plan.names else mpo.gb
     card["cost"] = cost
     card["mpo"] = mpo.description
     log(f"[mps] {inst['instance_id']}: {mpo.description}; chi_max {mps.chi_max}; <H> needs "
@@ -1075,8 +1075,14 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
         except ImportError as exc:
             gate("sampling", "warn", f"skipped: {exc}")
 
-    square = None
-    if plan.names and variance != "no":
+    square, too_large = None, None
+    if bosons and plan.names and variance != "no":
+        # Wide sites: the square of the operator can outgrow the state, so its memory is judged before it is made.
+        room = min(lim["max_gb"], 0.8 * free_gb(), math.inf if variance == "yes" else lim["max_gb_variance"])
+        needs = cost["gb_square_operator"] = plan.square_gb()
+        if needs > room:
+            too_large = f"the operator of <H^2> needs up to {needs:.3g} GB (limit {room:.3g} GB)"
+    if plan.names and variance != "no" and not too_large:
         # The blocks of the energy are used again. fast: channels of H^2 that carry the same operator are merged, and
         # the cost of the blocks decides, not that of dense tensors.
         square = plan.squared(compact=fast)
@@ -1087,8 +1093,11 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
             cost.update(tflop_variance_dense=cost["tflop_variance"], gb_variance_dense=cost["gb_variance"],
                         tflop_variance=small["tflop"], gb_variance=small["gb"])
             lim["max_gb_variance"] = min(lim["max_gb_variance"], 0.8 * free_gb() + square.stored_gb())
+            if bosons:                              # the operators and their entries stay next to the environments
+                cost["gb_variance"] += mpo.gb + square.entries_gb()
+                lim["max_gb_variance"] = min(lim["max_gb_variance"], lim["max_gb"])
     del plan
-    want = variance == "yes" or (variance == "auto" and cost["gb_variance"] <= lim["max_gb_variance"]
+    want = not too_large and (variance == "yes" or variance == "auto" and cost["gb_variance"] <= lim["max_gb_variance"]
                                  and cost["tflop_variance"] <= lim["max_tflop"])
     if want:
         h2 = B.contract(square, log=log) if square is not None else contract(mps, mpo, layers=2, log=log)
@@ -1101,7 +1110,7 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
         gate("variance", "pass" if var >= -1e-8 * max(1.0, E * E) else "fail", f"<H^2> - <H>^2 = {var:.6e}")
     else:
         card["variance_total"] = None
-        card["variance_skipped"] = "disabled by caller" if variance == "no" else (f"<H^2> needs {cost['gb_variance']:.3g} GB, {cost['tflop_variance']:.3g} Tflop "
+        card["variance_skipped"] = "disabled by caller" if variance == "no" else too_large or (f"<H^2> needs {cost['gb_variance']:.3g} GB, {cost['tflop_variance']:.3g} Tflop "
                                     f"(limit {lim['max_gb_variance']} GB)")
     return _finish(card, gates, E, div, t0, inst)
 

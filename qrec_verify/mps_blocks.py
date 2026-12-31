@@ -201,6 +201,17 @@ class Plan:
         self.note, self.merged = f"{max(Dl)} of {max(self.Dl)} channels", True
         self.entries, self.Dl, self.Dr, self.read = entries, Dl, Dr, read
 
+    def square_gb(self) -> float:
+        """An upper estimate of the memory that `squared` takes to make its entries, from those of O alone. A product of two entries
+        costs up to 450 bytes while the entries of one tensor are collected in a dictionary, and 5 numbers in each of 3 arrays
+        while the channels of all tensors are merged."""
+        pairs = _each(lambda e: float(np.bincount(e[2], minlength=self.d) @ np.bincount(e[3], minlength=self.d)), self.entries)
+        return (450.0 * max(pairs) + 120.0 * sum(pairs)) / 1e9
+
+    def entries_gb(self) -> float:
+        """Memory of the operator's non-zero entries, each array counted once."""
+        return sum(a.nbytes for a in {id(a): a for e in self.entries for a in e}.values()) / 1e9
+
     def squared(self, compact: bool = True):
         """The plan of <O^2> for the same state: its sectors and blocks are shared, nothing is read again."""
         if self.layers != 1:

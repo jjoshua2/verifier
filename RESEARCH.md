@@ -346,6 +346,8 @@ Not covered: phonons on other lattices than a chain, and infinite systems.
 - At least 512 independent samples of the state are scored with the compiled operator of the sampled route, which has its own code for the matrix elements
   and its own order of the electrons. Without that check a card is a screen.
   Their spread can be smaller than the variance on the card. The samples never see configurations where the state is zero and H psi is not.
+- Operators of wide sites count against `--max-gb` before they are made. If the square of the operator would not fit, the variance is
+  left out and the card says so. The energy and the samples don't need it.
 - A spread of the sampled energies below 1e-11 of the energy is rounding and counts as zero. It occurs for exact ground states.
 - **What a pair shows.** Both seeds contract one file with one code, so the energies must agree. The two sets of samples are independent of
   each other. This is not a pair of two independent measurements of the energy, as the two samplers of the sampled route are.

@@ -364,6 +364,41 @@ def test_memory_limit_counts_every_operator(split):
     assert made == [False] * 7 + [True]
 
 
+@pytest.mark.parametrize("spec,basis,wide", [("Holstein/chain_16_P_e4_w1_g1", "electron-phonon", lambda i: 4 * (2 + i)),
+                                             ("Holstein/chain_16_P_e4_w1_g1", "electron-phonon-split", lambda i: 2 + i),
+                                             ("BoseHubbard/chain_8_P_b8_U4", "boson", lambda i: 9)])
+def test_memory_of_the_second_moment(tmp_path, spec, basis, wide):
+    """The memory for the square of the operator is judged before it is made: the estimate is above what it takes, and a limit below it
+    leaves the variance out and allocates nothing."""
+    import tracemalloc
+    inst = BO.small_instance(spec) if "Bose" in spec else I.load(spec)
+    L, p, split = inst["n_sites"], BO.params(inst), MB.is_split(basis)
+    order = [x for i in range(L) for x in ((i, L + i) if split else (i,))]
+    dims = [4 if split and i < L else wide(i % L) for i in order]
+    el = [(i % L < (p.get("n_up") or 0)) + 2 * (i % L < p.get("n_dn", 0)) for i in order]
+    ts = product([np.eye(d)[1 if basis == "boson" else 0 if split and i >= L else e] for i, d, e in zip(order, dims, el)])
+    path = write_mps(str(tmp_path / "s.h5"), ts, order, basis)
+    state = MPS.load(path, inst)
+    plan = B.Plan(state.tensor, len(order), MPS.mpo_for(inst, state).W, MB.charge_groups(basis, order, state.local_dims), need_charge=True)
+    tracemalloc.start()
+    plan.squared()
+    peak = tracemalloc.get_traced_memory()[1] / 1e9
+    tracemalloc.stop()
+    need = plan.square_gb()
+    assert peak < need < 6 * peak
+    card = MPS.evaluate(inst, path, n_samples=0, **QUIET)
+    assert card["variance_total"] > 0 and card["cost"]["gb_square_operator"] == need
+    made = []
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(B, "_square", lambda W: made.append(1))
+        for limits, how in (({"max_gb_variance": 0.9 * need}, "auto"), ({"max_gb": 0.9 * need}, "auto"), ({"max_gb": 0.9 * need}, "yes")):
+            low = MPS.evaluate(inst, path, n_samples=0, limits=limits, variance=how, **QUIET)
+            assert low["energy_total"] in (None, card["energy_total"]) and low["variance_total" if low["qualified"] else "energy_total"] is None
+            if low["qualified"]:
+                assert "operator of <H^2>" in low["variance_skipped"]
+    assert not made
+
+
 def test_instance_count():
     assert len(ALL) == 80
 
