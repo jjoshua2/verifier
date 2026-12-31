@@ -150,8 +150,13 @@ def record_problem(r, n, n_up, chains):
             return f"no numbers for {name}"
         # t was the mean change over its error. The two means are rounded sums over the chains, and nothing else may differ.
         t, change = q["t"], q["after"] - q["recorded"]
-        rounding = 1e-13 * (abs(q["after"]) + abs(q["recorded"])) + 1e-9 * abs(change)
-        if abs(t) < CERTAIN and (abs(t * q["standard_error"] - change) > rounding or (t != 0 and q["standard_error"] == 0)):
+        rounding = 16 * np.finfo(float).eps * (abs(q["after"]) + abs(q["recorded"]))
+        if q["standard_error"] > 0:
+            want = min(max(change / q["standard_error"], -CERTAIN), CERTAIN)
+            wrong = abs(t - want) > 1e-9 * abs(want) + rounding / q["standard_error"]
+        else:                                               # the same change in every chain
+            wrong = abs(change) > rounding and t != (CERTAIN if change > 0 else -CERTAIN) or t not in (0, CERTAIN, -CERTAIN)
+        if wrong:
             return f"{name}: t doesn't follow from the change and its error"
         ts.append(abs(q["t"]))
     if not number(worst) or worst != max(ts):

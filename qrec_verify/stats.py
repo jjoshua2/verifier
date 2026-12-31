@@ -393,6 +393,25 @@ def _sampler_gates(logabs, acc, th, vals, gates):
                           f"+{dl:.2f}, weight {w:.3g}"))
 
 
+def grades(values: dict, th: Thresholds = Thresholds()) -> dict:
+    """The status of diagnose's gates on the statistics of energy and log psi, from the numbers it keeps. For the audit of a
+    card, which must not say pass beside a number that fails. Raises KeyError or TypeError where a number is missing."""
+    v, out = values, {}
+    rhats = [np.nan if v[k] is None else float(v[k]) for k in ("e_rhat", "logabs_rhat") if k in v]        # JSON has no nan
+    if rhats:
+        r = max(rhats)                                      # in diagnose's order: a constant log psi has none and doesn't count
+        out["rhat"] = _grade(r, r <= th.rhat_pass, r <= th.rhat_warn)
+    if "e_rhat" not in v:                                   # a constant energy has no others
+        return out
+    out["ess"] = "pass" if v["ess_bulk"] >= th.ess_bulk and v["ess_tail"] >= th.ess_tail else "warn"
+    out["sigma_agreement"] = "pass" if v["sigma_ratio_max_min"] <= th.sigma_ratio_warn else "warn"
+    long_cut = v["mser_cut_fraction"] >= th.mser_cut
+    drift = abs(v["geweke_z"]) >= th.z_therm or abs(v["halves_z"]) >= th.z_therm or (long_cut and abs(v["mser_cut_z"]) >= th.z_therm)
+    out["thermalisation"] = "fail" if drift else "warn" if long_cut else "pass"
+    out["tails"] = "pass" if v["alpha"] >= th.alpha_warn else "warn"
+    return out
+
+
 def diagnose(e_loc, logabs=None, acc=None, *, per_site_divisor: float = 1.0,
              sigma_target_per_site: float | None = None, zero_mean=None,
              th: Thresholds = Thresholds()) -> Diagnosis:
