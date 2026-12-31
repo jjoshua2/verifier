@@ -385,8 +385,9 @@ formats are the hydrogen ones. Energies are totals in hartree. A frozen core or 
 pyscf has no aug-cc-pCVnZ and names the Roos set differently, so these come from the Basis Set Exchange as files in `qrec_verify/basis/`.
 Hydrogen has no core functions: its aug-cc-pCVnZ is aug-cc-pVnZ.
 
-**Four rows are refused:** Li, Be, LiH and Li2 in aug-cc-pCV5Z. The Basis Set Exchange has no such set for Li and Be. A file with the
-published functions would be enough.
+The Exchange has no aug-cc-pCV5Z for Li and Be. Those functions (Prascher and others, Theor. Chem. Acc. 128, 69 (2011)) come from Psi4's
+copy. They give the listed Hartree-Fock energies, -7.432747 and -14.57301. pyscf's own Hartree-Fock misses them by up to 0.2 mhartree,
+because it drops a nearly dependent combination of functions, which the verifier keeps.
 
 **What the listed energies show.** They are checked against pyscf where the basis is small:
 
