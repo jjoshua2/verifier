@@ -28,7 +28,7 @@ struct alignas(64) Exchange {
 
 struct State {
   // Round the block stride to whole groups of eight doubles. The four
-  // extra lanes for N=196 are scratch. No spin or slot indexes them.
+  // extra lanes for N=108 and N=196 are scratch. No spin or slot indexes them.
   const Lat &L; int N, n, pitch; vector<int> spin, slot, up, dn; vector<double> M, w, z; double lg; int sg;
   vector<Exchange> history;
   int cursor[Exchange::sites/2], used;
@@ -192,10 +192,10 @@ void make_blocks(State& s) {
                 Y[j]+=u*A[k][j];
             }
         }
-        double *m=s.M.data()+2*i*N;
+        double *m=s.M.data()+2*i*s.pitch;
         for(int j=0;j<n;j++) {
             m[2*j]=X[j]; m[2*j+1]=V[j];
-            m[N+2*j]=-B[i][j]; m[N+2*j+1]=Y[j];
+            m[s.pitch+2*j]=-B[i][j]; m[s.pitch+2*j+1]=Y[j];
         }
     }
 }
@@ -336,7 +336,7 @@ template<int N> int one(State& s, const Graph& g, const int8_t *start, int8_t *o
 
 extern "C" int proposals(int n,int count,int m,const int *edges,const double *f,const int8_t *start,
                          int8_t *output,const double *beta,const uint64_t *seeds,double *meta,int ref){
-    if((n!=8 && n!=16 && n!=64 && n!=96 && n!=196)||count<1||m<1) return 7;
+    if((n!=8 && n!=16 && n!=64 && n!=96 && n!=108 && n!=196)||count<1||m<1) return 7;
     Graph graph{m,edges};
     bool used[MaxSites][MaxSites]={};
     for(int k=0;k<m;k++){
@@ -346,7 +346,7 @@ extern "C" int proposals(int n,int count,int m,const int *edges,const double *f,
         graph.add(i,j); graph.add(j,i);
     }
     const Lat lat{n,n/2,f};
-    auto run=n==8?one<8>:n==16?one<16>:n==64?one<64>:n==96?one<96>:one<196>;
+    auto run=n==8?one<8>:n==16?one<16>:n==64?one<64>:n==96?one<96>:n==108?one<108>:one<196>;
     int err=0;
     #pragma omp parallel if(count>=32) reduction(max:err)
     {
