@@ -539,12 +539,13 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
             min_samples: int, max_seconds: float, chunk: int = 64, method: str = "fwdlap",
             cfg: dict | None = None, log: Callable = print, moves: str = "all", local_energy: Callable | None = None,
             start: Callable | None = None, tag: str = "hydrogen", bounded: bool = False,
-            propose: Callable | None = None) -> dict:
+            propose: Callable | None = None, checkpoint=None) -> dict:
     """Chains from the verifier's starts; e_loc, t_lap, t_grad, logabs (n_chains, n_steps), the fraction of
     recorded samples that moved per chain and quarter block, the step and the gate samples.
     Another system with an open boundary (v1.15: quantum_dot.py) gives mol (n, dim), its local_energy (as
     local_energy_fn), its start (as start_positions) and the first step (cfg first_step). propose (atoms.py): another
-    proposal, (key, x, step) -> (y, log q(x | y) - log q(y | x)), in place of the Gaussian step of `moves`."""
+    proposal, (key, x, step) -> (y, log q(x | y) - log q(y | x)), in place of the Gaussian step of `moves`.
+    checkpoint (resume.py): saves the run while it goes on, and continues a stopped one with the same numbers."""
     import jax
     import jax.numpy as jnp
     from .continuum import logpsi_fn, _spread, _compression_columns, _energy_batches
@@ -590,6 +591,33 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
         return dict(incomplete=True, stop=stop, failed_stage=stage, n_samples=completed, n_burn=done,
                     partial_energy_rows=rows, wall_s=time.perf_counter() - t0)
 
+    e_b, tl_b, tg_b, l_b, m_b = [], [], [], [], []
+    comp = []
+    if bounded:
+        cols = _compression_columns(n_chains, block, min_samples)
+        positions = np.empty((n_chains, len(cols), n*dim), dtype=x.dtype)
+    prev = np.asarray(x)
+    keep = None
+    if checkpoint is not None:
+        from .resume import Walkers
+        keep = Walkers(checkpoint, lp, n_chains, block, n_burn, quarters=math.ceil(block / max(block // 4, 1)))
+        saved = keep.load(x, la, key)
+        if saved is not None:
+            (x, la, key), old, arr = saved
+            step, done, completed = old["step"], old["done"], old["b"] * n_chains * block
+            t0 -= old["wall"]
+            e_b, tl_b, tg_b, l_b, m_b, comp, prev = (arr[k] for k in ("e_b", "tl_b", "tg_b", "l_b", "m_b", "comp", "prev"))
+            if bounded:
+                have = int(np.searchsorted(cols, old["b"] * block))
+                positions[:, :have] = arr["positions"]
+            log(f"[{tag}] continued: {done} of {n_burn} burn-in moves and {completed} samples after {old['wall'] / 3600:.2f} h")
+
+    def save():
+        if keep is not None:
+            keep.save(x, la, key, dict(step=step, done=done, b=len(e_b), wall=time.perf_counter() - t0), dict(
+                e_b=e_b, tl_b=tl_b, tg_b=tg_b, l_b=l_b, m_b=m_b, comp=comp, prev=prev,
+                positions=positions[:, :int(np.searchsorted(cols, len(e_b) * block))] if bounded else None), log, tag)
+
     while done < n_burn:                     # step tuned in the first 80 % of the burn-in, then frozen
         k = min(100, n_burn - done)
         key, kk = jax.random.split(key)
@@ -600,18 +628,15 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
         done += k
         if bounded and expired():
             return incomplete("time", "burn")
+        save()
+    if not e_b:
+        prev = np.asarray(x)
     log(f"[{tag}] burn-in {n_burn} moves, step {step:.4g} bohr, {time.perf_counter() - t0:.1f} s")
 
     def eval_e(xs):
         outs = [jax.tree_util.tree_map(np.asarray, eloc(xs[i:i + chunk])) for i in range(0, len(xs), chunk)]
         return [np.concatenate([o[k] for o in outs]) for k in range(3)]
 
-    e_b, tl_b, tg_b, l_b, m_b = [], [], [], [], []
-    comp = []
-    if bounded:
-        cols = _compression_columns(n_chains, block, min_samples)
-        positions = np.empty((n_chains, len(cols), n*dim), dtype=x.dtype)
-    prev = np.asarray(x)
     stop = "budget"
     while sum(b.shape[1] for b in e_b) * n_chains < min_samples:
         xs, ls = [], []
@@ -657,6 +682,8 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
                 return incomplete("time", "block")
             stop = "time"
             break
+        if completed < min_samples:
+            save()
     e = np.concatenate(e_b, 1)
     tl = np.concatenate(tl_b, 1)
     return {"e_loc": np.real(e), "t_lap": tl, "t_grad": np.concatenate(tg_b, 1),
@@ -670,7 +697,7 @@ def collect(model, variables, mol: Molecule, *, seed: int, n_chains: int, n_burn
 
 def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0, min_samples: int | None = None,
              method: str | None = None, state_id: str = "", log: Callable = print, second: bool = False,
-             chunk: int = 64, **overrides) -> dict:
+             chunk: int = 64, checkpoint=None, **overrides) -> dict:
     """Score one hydrogen state in continuous space: the scorecard of measure.scorecard plus the physics gates.
     second (v1.12): the second measurement, with one-electron moves and the other Laplacian (kinetic_methods)."""
     from . import measure as Me
@@ -690,7 +717,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     log(f"[hydrogen] {inst['instance_id']}: {desc}; budget {budget} samples; cap {max_hours} h; seed {seed}")
     ser = collect(model, variables, mol, seed=seed, n_chains=cfg["n_chains"], n_burn=cfg["n_burn"],
                   thin=cfg["thin"], block=cfg["block"], min_samples=budget, max_seconds=max_hours * 3600,
-                  method=method, cfg=cfg, log=log, moves=moves, chunk=chunk)
+                  method=method, cfg=cfg, log=log, moves=moves, chunk=chunk, checkpoint=checkpoint)
     gx = ser["gate_samples"]
     from .continuum import compression_gate, continuity_gates, spread_pick
     reach = float(np.max(np.linalg.norm(mol.atoms - mol.atoms.mean(axis=0), axis=1)))

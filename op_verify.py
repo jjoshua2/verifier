@@ -643,8 +643,8 @@ def main(argv=None):
     if own_report and a.out and SC.is_spin(inst):
         a.abort_report = a.out + ".diagnostics.json"
     own_state = a.early_abort or a.spin_starts or a.spin_warm_start
-    a.checkpoint = bool(a.out and not a.plain and inst["model"] in resume.MODELS and not own_state)
-    if inst["model"] in resume.MODELS and not a.checkpoint:
+    a.checkpoint = bool(a.out and not a.plain and resume.keeps(inst) and not own_state)
+    if resume.keeps(inst) and not a.checkpoint:
         print("[score] progress is not saved: " + ("--plain" if a.plain else "no --out" if not a.out else
               "spin screens cannot be continued"), flush=True)
     from qrec_verify import progress
@@ -710,22 +710,33 @@ def main(argv=None):
                     (QD.evaluate, "E (total)") if inst["model"] == "QDot2D" else
                     (R.AT.evaluate, "E (total)") if I.in_space(inst) else
                     (R.SO.evaluate, "E/atom") if inst["model"] in I.SOLID_MODELS else (MOL.evaluate, "E/atom"))
-        card = ev(inst, model, variables, seed=a.seed, max_hours=a.max_hours,
-                  min_samples=a.min_samples, state_id=str(pathlib.Path(a.params or a.state)), second=a.second,
-                  chunk=a.chunk_size or 64,    # (v1.14.2) --chunk-size bounds the local-energy batches here too
-                  **({"heg_workers": a.heg_workers or "auto", "kernel": "auto"} if speedups else {}),
-                  **({"heg_residuals": True} if a.heg_residuals else {}),
-                  **({"crowding": False} if a.no_heg_crowding else {}),
-                  **({"refresh_burnin": True} if a.heg_burnin_refresh else {}))
+        try:
+            card = ev(inst, model, variables, seed=a.seed, max_hours=a.max_hours,
+                      min_samples=a.min_samples, state_id=str(pathlib.Path(a.params or a.state)), second=a.second,
+                      chunk=a.chunk_size or 64,    # (v1.14.2) --chunk-size bounds the local-energy batches here too
+                      **({"heg_workers": a.heg_workers or "auto", "kernel": "auto"} if speedups else {}),
+                      **({"heg_residuals": True} if a.heg_residuals else {}),
+                      **({"crowding": False} if a.no_heg_crowding else {}),
+                      **({"refresh_burnin": True} if a.heg_burnin_refresh else {}),
+                      **({"checkpoint": checkpoint} if checkpoint is not None else {}))
+        except resume.CannotContinue as exc:
+            st.close()
+            return refuse(exc)
         card["seed"] = a.seed
         R.stamp(inst, card, meta)
         card["state_spec"] = a.state
         card["state_framework"] = st.kind
         card["isolation"] = st.info
+        if checkpoint is not None:
+            card["resumed_at"] = checkpoint.resumed_at
         st.close()
         out = SC.to_json(card)
         if a.out:
-            pathlib.Path(a.out).write_text(out)
+            tmp = pathlib.Path(a.out + ".tmp")          # whole or absent, also after a stop at this point
+            tmp.write_text(out)
+            tmp.replace(a.out)
+        if checkpoint is not None:
+            checkpoint.finish()
         if card.get("incomplete"):
             print(f"[score] {card['stop']} after {card['n_samples']} samples, no estimate", flush=True)
             return 3

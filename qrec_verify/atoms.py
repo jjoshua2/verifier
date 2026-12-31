@@ -263,7 +263,7 @@ def anchors(mol: MOL.Molecule) -> np.ndarray:
 
 def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0, min_samples: int | None = None,
              method: str | None = None, state_id: str = "", log: Callable = print, second: bool = False,
-             chunk: int = 64, **overrides) -> dict:
+             chunk: int = 64, checkpoint=None, **overrides) -> dict:
     """Score one state: the scorecard of measure.scorecard plus the physics gates. second: one-electron moves and the other
     kinetic energy (molecule.kinetic_methods)."""
     from . import measure as Me
@@ -286,7 +286,7 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = 12.0
     log(f"[atoms] {inst['instance_id']}: {desc}; budget {budget} samples; cap {max_hours} h; seed {seed}")
     ser = MOL.collect(model, variables, mol, seed=seed, n_chains=cfg["n_chains"], n_burn=cfg["n_burn"], thin=cfg["thin"],
                       block=cfg["block"], min_samples=budget, max_seconds=max_hours * 3600, method=method, cfg=cfg, log=log,
-                      moves=moves, chunk=chunk, local_energy=local_energy_fn, start=start_positions, tag="atoms", bounded=True,
+                      moves=moves, chunk=chunk, local_energy=local_energy_fn, start=start_positions, tag="atoms", bounded=True, checkpoint=checkpoint,
                       propose=(one_move if second else all_move)(mol))
     if ser.get("incomplete"):
         return dict(ser, instance_id=inst["instance_id"], state_hash=Me.state_hash(variables),

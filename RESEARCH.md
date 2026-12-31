@@ -27,7 +27,7 @@ What leaves every number as it is happens by itself, for `pair` and `score` alik
 
 | By itself | Where | What it does | When it steps back |
 |---|---|---|---|
-| Saved progress | Hubbard, t-J, spins, phonons and bosons | the same command continues a killed run | see the next section |
+| Saved progress | Hubbard, t-J, spins, phonons and bosons, and electrons in open space (atoms, molecules, hydrogen, quantum dots) | the same command continues a killed run | see the next section |
 | Compact second estimator (`--spin-compact`) | spins, second sampler | skips connected rows with zero weight. Every block is checked against the dense estimator | if the first check differs, the block and the rest of the run use the dense estimator. The log and `compact_fallback` on the card say why |
 | Reuse of repeated inputs (`--spin-host-dedup`) | spins with a `c:` state, first sampler | evaluates runs of identical configurations once per energy call | if the first call with repeats differs in any bit, all calls are ordinary from then on. `spin_host_fallback` on the card says why |
 | Spin report (`--spin-diagnostics`) | spins, both samplers | writes `*.diagnostics.json` and prints warnings | it never stops a run, because its signs can be wrong |
@@ -85,7 +85,8 @@ differ. The scorecard lists each restart in `resumed_at`.
   warnings, history and trace witnesses. The first report appears with the first checkpoint.
   An existing trace must match the report and the replay. The diagnostics alone cannot restore
   a run. Earlier revisions and warm-start screens cannot supply a checkpoint for this code.
-- **Without progress** are HEG, quantum dots, hydrogen, impurity models and MPS runs, spin
+- **Electrons in open space** save after every 100 moves of the burn-in and every block, but never spend more than about 5 % of the time on it.
+- **Without progress** are HEG, solids, hydrogen in a basis set, impurity models and MPS runs, spin
   screens (early abort or custom starts), `--upstream`, and scores without `--out`. If a save
   fails, the log says so and the measurement proceeds from memory. Keep progress files private.
   Their checksum catches accidental damage. It cannot authenticate someone else's measurement.
@@ -342,7 +343,7 @@ in hartree, with the nuclear repulsion.
   field of one nucleus with the whole charge. It is far from tight.
 - **Known states.** One electron at any charge (exact at every point), two electrons in closed form, and pyscf's Hartree-Fock
   determinant of the instance itself in a 6-31G basis: `python op_verify.py neel-check --instance-file instance.json` (needs pyscf).
-- **Samples.** 2^20 for up to 30 electrons, 2^18 above, the electron gas's rule. There is no saved progress in continuous space yet, so set `--max-hours`
+- **Samples.** 2^20 for up to 30 electrons, 2^18 above, the electron gas's rule. A killed run continues by the same command. Set `--max-hours`
   for the whole run.
 
 Not covered: frozen cores and elements beyond krypton.
