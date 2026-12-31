@@ -1,0 +1,180 @@
+{
+  "model": "Molecule",
+  "lattice": "molecule",
+  "n_sites": 4,
+  "boundary": "O",
+  "n_electrons": 4,
+  "params": {
+    "formula": "H4",
+    "name": "rectangular H4, r_x = 2.188, r_y = 2.4 bohr",
+    "charge": 0,
+    "N_up": 2,
+    "N_dn": 2,
+    "basis": "none",
+    "geometry": [
+      {
+        "el": "H",
+        "r": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          2.188,
+          0,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0,
+          2.4,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          2.188,
+          2.4,
+          0
+        ]
+      }
+    ],
+    "geometry_source": "arXiv:2605.17083 Fig. 3 and Table I: rectangle of four protons, sides r_x = 2.188 and r_y = 2.4 bohr (the configurations of Genovese, Meninno and Sorella, J. Chem. Phys. 150, 084102 (2019))"
+  },
+  "instance_id": "Molecule/H4-g83eb24_q0_s0_none",
+  "rows": [
+    {
+      "energy": -2.12932,
+      "sigma": 0.00001,
+      "energy_variance": null,
+      "dof": 4,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "NNAGP",
+      "method_detail": "NNAGP + all-body-NNJF [NNWF(A)]: AGP geminal and all-body Jastrow factor as feed-forward networks",
+      "method_as_published": "NNAGP [VMC, NNAGP + all-body-NNJF [NNWF(A)]: AGP geminal and all-body Jastrow factor as feed-forward networks]",
+      "family": "other NQS",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "J. Kessler and T. D. Kühne, Basis-free neural-network geminal and Jastrow factors for variational Monte Carlo, arXiv:2605.17083 (2026)",
+      "peer_reviewed": false,
+      "source": "track3-2026-11-12",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-12",
+        "method": "source text of arXiv:2605.17083 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; single reading",
+        "reported_as": "-2.12932(1) (total energy, Hartree)",
+        "note": "arXiv:2605.17083 v1 Table I, text line 320 | Hartree, total energy with nuclear repulsion (FCI/cc-pVQZ in the same row within 1-3 mHa). Geometry r_x = 2.188, r_y = 2.4 bohr. Neutral singlet (AGP singlet pairing), N_up = N_dn = 2.",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -2.12685,
+      "sigma": 0.00001,
+      "energy_variance": null,
+      "dof": 4,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "NNAGP",
+      "method_detail": "NNAGP + pairing-NNJF [NNWF(P)]: AGP geminal and pairing Jastrow factor as feed-forward networks",
+      "method_as_published": "NNAGP [VMC, NNAGP + pairing-NNJF [NNWF(P)]: AGP geminal and pairing Jastrow factor as feed-forward networks]",
+      "family": "other NQS",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "J. Kessler and T. D. Kühne, Basis-free neural-network geminal and Jastrow factors for variational Monte Carlo, arXiv:2605.17083 (2026)",
+      "peer_reviewed": false,
+      "source": "track3-2026-11-12",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-12",
+        "method": "source text of arXiv:2605.17083 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; single reading",
+        "reported_as": "-2.12685(1) (total energy, Hartree)",
+        "note": "arXiv:2605.17083 v1 Table I, text line 320 | Hartree, total energy with nuclear repulsion (FCI/cc-pVQZ in the same row within 1-3 mHa). Geometry r_x = 2.188, r_y = 2.4 bohr. Neutral singlet (AGP singlet pairing), N_up = N_dn = 2.",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -2.1307,
+      "sigma": 0.0001,
+      "energy_variance": null,
+      "dof": 4,
+      "einf": null,
+      "v_score": null,
+      "method": "LR-DMC",
+      "ansatz": "JAGP",
+      "method_detail": "cc-pVDZ trial basis",
+      "method_as_published": "LRDMC with JAGP(cc-pVDZ) nodes [fixed-node LRDMC, nodes of the JAGP trial state in cc-pVDZ (Fig. 4 caption)]",
+      "family": "DMC",
+      "bound_type": "projected",
+      "bound_type_reason": "AFQMC, fixed-node or lattice-regularised DMC, coupled cluster, MRCI+Q or an embedding method; not a bound (RULES.md 13.4; assigned during source reading)",
+      "reference": "Claudio Genovese, Antonella Meninno, Sandro Sorella, Assessing the accuracy of the Jastrow antisymmetrized geminal power in the H4 model system, The Journal of Chemical Physics 150, 084102 (2019), arXiv:1905.06971, doi:10.1063/1.5081933",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-26",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-26",
+        "method": "source text of arXiv:1905.06971 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; re-read 2026-11-26 and a filing check 2026-11-26",
+        "reported_as": "−2.1307± 0.0001",
+        "note": "arXiv:1905.06971v1 (only version) Table II, sources/1905.06971.txt lines 242-244 (rx = 2.188); journal version not reached | Hartree, total energy of H4 (Table I caption: 'All the energies are expressed in Hartree'; Table II caption: 'All the energies are expressed in Hartree'; energies near -2.1 are totals). Geometry: rectangle, r_y = 2.4 a.u. fixed (text 'ry = 2.4 a.u.'), r_x as in the row; a.u. = bohr. Singlet N_up = N_dn = 2: the AGP is built from singlet pairs (Eqs. 3-5). Nuclear repulsion included (all-electron Hamiltonian; the trial basis only builds the trial state). Held value of arXiv:2605.17083 Table I, column JAGP(D), there quoted from Ref. 5 (this paper). Table II caption: DMC 'performed using the nodes of the JAGP'; the paper states it uses lattice-regularised DMC (LRDMC) for the fixed-node approximation (p. 1). The 'LRDMC' label for this column is implied by that sentence (RULES.md 8), the bound type 'projected' holds for either fixed-node DMC.",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -2.13033,
+      "sigma": 0.0001,
+      "energy_variance": null,
+      "dof": 4,
+      "einf": null,
+      "v_score": null,
+      "method": "LR-DMC",
+      "ansatz": "CAS(4,4) multi-determinant",
+      "method_detail": "",
+      "method_as_published": "LRDMC with CAS(4,4) nodes [fixed-node LRDMC, nodes of a CAS(4,4) trial state (orbital basis not stated)]",
+      "family": "DMC",
+      "bound_type": "projected",
+      "bound_type_reason": "AFQMC, fixed-node or lattice-regularised DMC, coupled cluster, MRCI+Q or an embedding method; not a bound (RULES.md 13.4; assigned during source reading)",
+      "reference": "Claudio Genovese, Antonella Meninno, Sandro Sorella, Assessing the accuracy of the Jastrow antisymmetrized geminal power in the H4 model system, The Journal of Chemical Physics 150, 084102 (2019), arXiv:1905.06971, doi:10.1063/1.5081933",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-26",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-26",
+        "method": "source text of arXiv:1905.06971 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; re-read 2026-11-26 and a filing check 2026-11-26",
+        "reported_as": "−2.13033± 0.00010",
+        "note": "arXiv:1905.06971v1 (only version) Table II, sources/1905.06971.txt lines 242-244 (rx = 2.188); journal version not reached | Hartree, total energy of H4 (Table I caption: 'All the energies are expressed in Hartree'; Table II caption: 'All the energies are expressed in Hartree'; energies near -2.1 are totals). Geometry: rectangle, r_y = 2.4 a.u. fixed (text 'ry = 2.4 a.u.'), r_x as in the row; a.u. = bohr. Singlet N_up = N_dn = 2: the AGP is built from singlet pairs (Eqs. 3-5). Nuclear repulsion included (all-electron Hamiltonian; the trial basis only builds the trial state). Not a held value; same table of the primary (column CAS(4,4)). Table II caption: DMC 'performed using the nodes of the JAGP'; the paper states it uses lattice-regularised DMC (LRDMC) for the fixed-node approximation (p. 1). The 'LRDMC' label for this column is implied by that sentence (RULES.md 8), the bound type 'projected' holds for either fixed-node DMC.",
+        "secondary_of": null
+      }
+    }
+  ],
+  "coverage": [
+    {
+      "checked_on": "2026-11-26",
+      "method": "citation screen of the seed papers of the Hsheet-square instances, restricted to citing works dated 2024 or later whose text names the model at least 3 times: citing works from OpenAlex and Semantic Scholar (scripts/cited_by.mjs)",
+      "screened": [
+        "arXiv:2511.03439",
+        "arXiv:2605.17083"
+      ],
+      "found": 1,
+      "note": "5 citing works, 5 on arXiv, 5 fetched; 2 read in full, 3 excluded by a text filter (no energy to four decimals, or no QMBL model named). Energies from: arXiv:2605.17083."
+    },
+    {
+      "checked_on": "2026-11-29",
+      "method": "citation screen of the seed papers of the Hsheet-square instances, restricted to citing works dated before 2024 whose text names the model at least 3 times: citing works from OpenAlex and Semantic Scholar (scripts/cited_by.mjs)",
+      "screened": [
+        "arXiv:2009.08927",
+        "arXiv:1911.10864",
+        "arXiv:2002.07401"
+      ],
+      "found": 0,
+      "note": "3 citing works, 3 on arXiv, 3 fetched; 3 read in full, 0 excluded by a text filter (no energy to four decimals, or no QMBL model named)."
+    }
+  ]
+}

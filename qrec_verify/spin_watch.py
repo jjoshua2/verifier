@@ -18,7 +18,7 @@ import numpy as np
 from . import measure
 
 
-def burn_forecast(done, total, wall, durations, cap, chains, budget, *, first_interval=None):
+def burn_forecast(done, total, wall, durations, cap, chains, budget, *, first_interval=None, sweeps=1):
     """durations contains seconds/sweep after excluding the first (cold) call."""
     if not durations:
         # A cold forecast can warn, never stop. The first chunk of an ordinary
@@ -34,7 +34,7 @@ def burn_forecast(done, total, wall, durations, cap, chains, budget, *, first_in
     estimate = wall + fast * remaining
     bad = len(durations) >= 3 and remaining > 0 and estimate > 2 * cap
     row = dict(seconds_per_sweep=fast, burn_finish_s=estimate,
-               sampling_finish_s=estimate + fast * math.ceil(budget / chains),
+               sampling_finish_s=estimate + fast * sweeps * math.ceil(budget / chains),
                infeasible=bad)
     if remaining and estimate > cap:
         # Reserve half a new run for production. PT and plain chains cost different
@@ -211,12 +211,12 @@ class SpinWatch:
         payload = (measure.to_json(self.data) + "\n").encode()
         _atomic(self.report, lambda f: f.write(payload), create=create)
 
-    def begin(self, vs, seed, n_burn, cap, budget, log, *, resumable=False, continuing=False):
+    def begin(self, vs, seed, n_burn, cap, budget, log, *, sweeps=1, resumable=False, continuing=False):
         import jax.numpy as jnp
         self.log = log
         if not math.isfinite(cap) or cap <= 0:
             raise ValueError("expected finite, positive cap")
-        self.cap, self.total, self.budget = cap, n_burn, budget
+        self.cap, self.total, self.budget, self.sweeps = cap, n_burn, budget, sweeps
         self.nc = n = vs.sampler.n_chains
         state = vs.sampler_state
         self.labels = np.full(n, "random", dtype="U8")
@@ -285,7 +285,8 @@ class SpinWatch:
             if done > step and seconds > 0:
                 self.durations.append(seconds / step)
             forecast = burn_forecast(done, total, wall, self.durations, self.cap, self.nc, self.budget,
-                                     first_interval=seconds if done == step and seconds > 0 else None)
+                                     first_interval=seconds if done == step and seconds > 0 else None,
+                                     sweeps=self.sweeps)
             if guide is not None:
                 forecast.pop("sampling_finish_s", None)
                 forecast["phase"] = "guide"

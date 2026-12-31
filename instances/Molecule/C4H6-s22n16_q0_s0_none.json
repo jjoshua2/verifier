@@ -1,0 +1,138 @@
+{
+  "model": "Molecule",
+  "lattice": "molecule",
+  "n_sites": 10,
+  "boundary": "O",
+  "n_electrons": 30,
+  "params": {
+    "formula": "C4H6",
+    "name": "Ethene-ethyne complex",
+    "charge": 0,
+    "N_up": 15,
+    "N_dn": 15,
+    "basis": "none",
+    "geometry": [
+      {
+        "el": "C",
+        "r": [
+          0,
+          -1.26153993606567,
+          -3.34057474136353
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          0,
+          1.26153993606567,
+          -3.34057474136353
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          0,
+          0,
+          6.15560770034789
+        ]
+      },
+      {
+        "el": "C",
+        "r": [
+          0,
+          0,
+          3.87421059608459
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          -1.74539124965668,
+          2.32862138748169,
+          -3.34345865249634
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.74539124965668,
+          2.32862138748169,
+          -3.34345865249634
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.74539124965668,
+          -2.32862138748169,
+          -3.34345865249634
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          -1.74539124965668,
+          -2.32862138748169,
+          -3.34345865249634
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0,
+          0,
+          1.85997366905212
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0,
+          0,
+          8.16519212722778
+        ]
+      }
+    ],
+    "geometry_source": "GMTKN55 S22 system '16' (www.thch.uni-bonn.de/tc.old/downloads/GMTKN/GMTKN55/S22.tar, coord in bohr); S22 set, Jurečka et al. 2006 (Ref. [6])",
+    "geometry_label": "s22n16"
+  },
+  "instance_id": "Molecule/C4H6-s22n16_q0_s0_none",
+  "rows": [
+    {
+      "energy": -155.92198,
+      "sigma": 0.00006,
+      "energy_variance": null,
+      "dof": 30,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "LapNet",
+      "method_detail": "Forward Laplacian, KFAC",
+      "method_as_published": "LapNet [VMC, Forward Laplacian, KFAC]",
+      "family": "transformer / ViT",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "R. Li, H. Ye, D. Jiang, X. Wen, C. Wang, Z. Li, X. Li, D. He, J. Chen, W. Ren & L. Wang, A computational framework for neural network-based variational Monte Carlo with Forward Laplacian, Nat. Mach. Intell. 6, 209–219 (2024), arXiv:2307.08214, doi:10.1038/s42256-024-00794-x",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-12",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-12",
+        "method": "source text of arXiv:2307.08214 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; single reading",
+        "reported_as": "-155.92198(6)",
+        "note": "Nat. Mach. Intell. 6, 209, Supplementary Table 9 system 8 ('Equilibrium'), SI text line 302; same digits in the arXiv text | Hartree, all-electron total energy, basis-free; closed shell. S22 system 16 (CCSD(T)/CBS[9] 0.00238 Ha = S22 reference 1.496 kcal/mol).",
+        "secondary_of": null,
+        "journal_read": {
+          "checked_on": "2026-12-02",
+          "scope": "value",
+          "method": "Nat. Mach. Intell. 6, 209-219 (2024), doi:10.1038/s42256-024-00794-x: Supplementary Information, publisher PDF 42256_2024_794_MOESM1_ESM.pdf (static-content.springer.com, sha256 d6a688da4874626b...), pypdf layout mode; compared with arXiv:2307.08214v1 (only version) PDF, pypdf plain mode (layout mode returned empty pages); version: Nat. Mach. Intell. 6, 209 (2024) Supplementary Information + arXiv:2307.08214v1",
+          "location": "Supplementary Table 9, system 8 Ethene-ethyne complex, column Equilibrium (Ha)",
+          "reported_as": "-155.92198(6) Ha (total energy)",
+          "conversion": "total energy in Hartree as printed; stored = -155.92198, sigma = 6e-05 (last-digit parenthetical 6 x 10^-5)",
+          "note": "Supplementary Table 9, system 8 Ethene-ethyne complex, column Equilibrium (Ha): '-155.92198(6)' (my SI extraction line 302); arXiv v1 prints the same digits. Geometry equals the GMTKN55 S22 coord of the system (project's cached S22.tar); SI Note 2: 'The non-covalent systems ... are listed in Supplementary Table5 and the corresponding configurations can be found in Ref.[6]' (Jurecka et al. 2006, S22). S22 numbering of the 11 systems checked (2,3,4,5,8,9,13,16,17,20,22). The authors' released config lapnet/configs/s22.py (github.com/bytedance/LapNet, fetched 2026-12-02) has the same geometry (all pair distances within 0.001 A). Closed shell. Kind: VMC energy of the trained LapNet, evaluated by MCMC without parameter updates, standard error by reblocking (arXiv v1 Sec. 4.1) -> variational, sigma = 1 standard error. Own computation (primary). No duplicate on the instance: no other row carries this number. The journal article body (nature.com HTML/PDF) is behind the subscription wall from this connection on 2026-12-02 (the .pdf URL redirected to the abstract page; the laptop was on an Init7 line, not the ETH network); the energies are only in the Supplementary Information, which the publisher serves openly, so the journal reading of every number is complete. Methods statements (C6, C7) are from arXiv v1 Section 4.1.",
+          "source_entry": "JP3-arxiv-2307-08214#21 (qmbl-verify 2026-12-02, journal versions)"
+        }
+      }
+    }
+  ]
+}

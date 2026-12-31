@@ -1,0 +1,144 @@
+{
+  "model": "Molecule",
+  "lattice": "molecule",
+  "n_sites": 4,
+  "boundary": "O",
+  "n_electrons": 4,
+  "params": {
+    "formula": "H4",
+    "name": "rectangular H4, r_x = 1.8, r_y = 2.4 bohr",
+    "charge": 0,
+    "N_up": 2,
+    "N_dn": 2,
+    "basis": "none",
+    "geometry": [
+      {
+        "el": "H",
+        "r": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.8,
+          0,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          0,
+          2.4,
+          0
+        ]
+      },
+      {
+        "el": "H",
+        "r": [
+          1.8,
+          2.4,
+          0
+        ]
+      }
+    ],
+    "geometry_source": "arXiv:1905.06971 Fig. 1 and text: rectangle of four protons, r_y = 2.4 a.u. fixed and r_x varied (r_x = 1.8 in Table I); same instance as the rows of arXiv:2605.17083"
+  },
+  "instance_id": "Molecule/H4-gb0bf6c_q0_s0_none",
+  "rows": [
+    {
+      "energy": -2.1957,
+      "sigma": 0.0004,
+      "energy_variance": null,
+      "dof": 4,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "JAGP",
+      "method_detail": "cc-pVDZ trial basis",
+      "method_as_published": "JAGP(cc-pVDZ) [VMC, Jastrow antisymmetrized geminal power, cc-pVDZ trial basis]",
+      "family": "classic VMC",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "Claudio Genovese, Antonella Meninno, Sandro Sorella, Assessing the accuracy of the Jastrow antisymmetrized geminal power in the H4 model system, The Journal of Chemical Physics 150, 084102 (2019), arXiv:1905.06971, doi:10.1063/1.5081933",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-26",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-26",
+        "method": "source text of arXiv:1905.06971 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; re-read 2026-11-26 and a filing check 2026-11-26",
+        "reported_as": "−2.1957± 0.0004",
+        "note": "arXiv:1905.06971v1 (only version) Table I, sources/1905.06971.txt line 214 (rx = 1.80); journal version not reached | Hartree, total energy of H4 (Table I caption: 'All the energies are expressed in Hartree'; Table II caption: 'All the energies are expressed in Hartree'; energies near -2.1 are totals). Geometry: rectangle, r_y = 2.4 a.u. fixed (text 'ry = 2.4 a.u.'), r_x as in the row; a.u. = bohr. Singlet N_up = N_dn = 2: the AGP is built from singlet pairs (Eqs. 3-5). Nuclear repulsion included (all-electron Hamiltonian; the trial basis only builds the trial state). Not a held value; same table of the primary; new instance (rectangle r_x = 1.8 bohr). ",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -2.1953,
+      "sigma": 0.0003,
+      "energy_variance": null,
+      "dof": 4,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "JAGP",
+      "method_detail": "cc-pVTZ trial basis",
+      "method_as_published": "JAGP(cc-pVTZ) [VMC, Jastrow antisymmetrized geminal power, cc-pVTZ trial basis]",
+      "family": "classic VMC",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "Claudio Genovese, Antonella Meninno, Sandro Sorella, Assessing the accuracy of the Jastrow antisymmetrized geminal power in the H4 model system, The Journal of Chemical Physics 150, 084102 (2019), arXiv:1905.06971, doi:10.1063/1.5081933",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-26",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-26",
+        "method": "source text of arXiv:1905.06971 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; re-read 2026-11-26 and a filing check 2026-11-26",
+        "reported_as": "−2.1953± 0.0003",
+        "note": "arXiv:1905.06971v1 (only version) Table I, sources/1905.06971.txt line 214 (rx = 1.80); journal version not reached | Hartree, total energy of H4 (Table I caption: 'All the energies are expressed in Hartree'; Table II caption: 'All the energies are expressed in Hartree'; energies near -2.1 are totals). Geometry: rectangle, r_y = 2.4 a.u. fixed (text 'ry = 2.4 a.u.'), r_x as in the row; a.u. = bohr. Singlet N_up = N_dn = 2: the AGP is built from singlet pairs (Eqs. 3-5). Nuclear repulsion included (all-electron Hamiltonian; the trial basis only builds the trial state). Not a held value; same table of the primary; new instance (rectangle r_x = 1.8 bohr). ",
+        "secondary_of": null
+      }
+    },
+    {
+      "energy": -2.1909,
+      "sigma": 0.0003,
+      "energy_variance": null,
+      "dof": 4,
+      "einf": null,
+      "v_score": null,
+      "method": "VMC",
+      "ansatz": "SJ",
+      "method_detail": "cc-pVDZ trial basis",
+      "method_as_published": "JSD(cc-pVDZ) [VMC, Jastrow Slater determinant, cc-pVDZ trial basis; initialisation behind the Table I value not stated]",
+      "family": "classic VMC",
+      "bound_type": "variational",
+      "bound_type_reason": "the energy of a stated wave function (Hartree-Fock, DMRG at a stated bond dimension, MRCI, VMC, a neural-network state); an upper bound in the instance's basis (RULES.md 13.4; assigned during source reading)",
+      "reference": "Claudio Genovese, Antonella Meninno, Sandro Sorella, Assessing the accuracy of the Jastrow antisymmetrized geminal power in the H4 model system, The Journal of Chemical Physics 150, 084102 (2019), arXiv:1905.06971, doi:10.1063/1.5081933",
+      "peer_reviewed": true,
+      "source": "track3-2026-11-26",
+      "provenance": "primary",
+      "verified": {
+        "checked_on": "2026-11-26",
+        "method": "source text of arXiv:1905.06971 read locally (pypdf layout text; the generator finds every value again on its line), no LLM transcription of numbers; re-read 2026-11-26 and a filing check 2026-11-26",
+        "reported_as": "−2.1909± 0.0003",
+        "note": "arXiv:1905.06971v1 (only version) Table I, sources/1905.06971.txt line 214 (rx = 1.80); journal version not reached | Hartree, total energy of H4 (Table I caption: 'All the energies are expressed in Hartree'; Table II caption: 'All the energies are expressed in Hartree'; energies near -2.1 are totals). Geometry: rectangle, r_y = 2.4 a.u. fixed (text 'ry = 2.4 a.u.'), r_x as in the row; a.u. = bohr. Singlet N_up = N_dn = 2: the AGP is built from singlet pairs (Eqs. 3-5). Nuclear repulsion included (all-electron Hamiltonian; the trial basis only builds the trial state). Not a held value; same table of the primary; new instance. ",
+        "secondary_of": null
+      }
+    }
+  ],
+  "coverage": [
+    {
+      "checked_on": "2026-11-29",
+      "method": "citation screen of the seed papers of the Hsheet-square instances, restricted to citing works dated before 2024 whose text names the model at least 3 times: citing works from OpenAlex and Semantic Scholar (scripts/cited_by.mjs)",
+      "screened": [
+        "arXiv:2009.08927",
+        "arXiv:1911.10864",
+        "arXiv:2002.07401"
+      ],
+      "found": 0,
+      "note": "3 citing works, 3 on arXiv, 3 fetched; 3 read in full, 0 excluded by a text filter (no energy to four decimals, or no QMBL model named)."
+    }
+  ]
+}
