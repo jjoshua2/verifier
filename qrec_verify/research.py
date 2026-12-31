@@ -322,6 +322,10 @@ def gate_evidence(inst, c):
             step = c.get("step_bohr")
             if not finite_number(step) or step <= 0:
                 return "missing or invalid HEG step"
+            if solid and c.get("thin") != max(CT.HEG["thin"], SO.solid_of(inst).n):
+                return "nonstandard thinning of a hydrogen solid"
+            if solid and (type(c.get("local_energy_workers")) is not int or c["local_energy_workers"] < 1):
+                return "missing number of local-energy workers"
             if solid and not crowded_evidence(c):
                 return "missing or inconsistent crowded-start evidence"
             cell = SO.solid_of(inst) if solid else CT.cell_from_instance(inst)
