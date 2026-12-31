@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import time
 
 TESTS = Path(__file__).resolve().parent
@@ -65,15 +66,20 @@ def parts(path: Path, cpus: int, script: bool = False) -> list[list[str]]:
 
 def main(group: str) -> int:
     cpus = os.cpu_count() or 1
-    with ThreadPoolExecutor(cpus) as pool:
+    with ThreadPoolExecutor(min(cpus, 3) if group == "scripts" else cpus) as pool:          # up to 6 GB each, and GitHub's machine has 16
         files = files_of(group)
         jobs = [(p.name, c) for p, cs in zip(files, pool.map(lambda p: parts(p, cpus, group == "scripts"), files)) for c in cs]
 
         def one(job):
             t = time.time()
-            r = subprocess.run(job[1], cwd=TESTS.parent, env=ENV, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            with tempfile.TemporaryFile("w+", errors="replace") as out:
+                p = subprocess.Popen(job[1], cwd=TESTS.parent, env=ENV, stdout=out, stderr=subprocess.STDOUT)
+                _, status, use = os.wait4(p.pid, 0)              # the runner stops everything without a word when its memory is full
+                p.returncode = os.waitstatus_to_exitcode(status)
+                out.seek(0)
+                r = subprocess.CompletedProcess(job[1], p.returncode, out.read())
             last = (r.stdout.strip().splitlines() or [""])[-1]
-            print(f"{'ok  ' if r.returncode == 0 else 'FAIL'} {job[0]} {time.time() - t:.0f} s: {last}", flush=True)
+            print(f"{'ok  ' if r.returncode == 0 else 'FAIL'} {job[0]} {time.time() - t:.0f} s, {use.ru_maxrss / 2 ** 20:.1f} GB: {last}", flush=True)
             return job[0], r
         done = list(pool.map(one, jobs))
     bad = [(name, r) for name, r in done if r.returncode]
