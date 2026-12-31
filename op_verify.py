@@ -80,7 +80,7 @@ VERSION = R.VERSION
 AGREE_SIGMAS = 2.5
 RECORD_SIGMAS = 2.0
 DETERMINISTIC_RTOL = 1e-11      # two exact evaluations of one state (sigma 0) must agree to this
-SAMPLED_RTOL = 1e-10            # sampled averages of a nearly exact state differ by rounding, its sigma can be smaller still
+SAMPLED_RTOL = 1e-8             # two sampled averages of an exact state differ by the step of the finite differences, not by its tiny sigma
 
 
 def load_instance(path: str) -> dict:

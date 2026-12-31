@@ -322,9 +322,9 @@ def test_influential_draw_is_located_without_trimming():
     assert .8 < d.values["largest_draw_variance_share"] < .9
 
 
-@pytest.mark.parametrize("gap,ok", [(2e-11, True), (2e-9, False)])
-def test_rounding_does_not_part_two_scores_of_an_exact_state(gap, ok):
-    """The averages of an exact state differ by rounding while its error bar goes to zero."""
+@pytest.mark.parametrize("gap,ok", [(2e-9, True), (2e-7, False)])
+def test_small_steps_do_not_part_two_scores_of_an_exact_state(gap, ok):
+    """The averages of an exact state differ by the error of finite differences while its error bar goes to zero."""
     inst = HUB
     a, b = (card(inst, dict(seed=i, variant=v, state_hash="fixture", status="pass", qualified=True, energy_per_site=-0.2 + i * gap,
                             sigma_per_site=1e-12)) for i, v in enumerate(("first", "second")))
