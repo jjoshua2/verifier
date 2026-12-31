@@ -144,6 +144,17 @@ def test_a_second_export_that_differs_is_not_used(tmp_path, monkeypatch):
             ISO.SecondDerivatives(bytes(second.buf), "cpu", 21, k, "state")
 
 
+def test_no_scale_overflows_into_agreement():
+    ones = np.ones(4, complex)
+    assert ISO._apart(1.0, ones, 1.0, 1.0, ones) == 0
+    for slope in (1e155, 1e300, 1e-200):                            # finite, but their squares are not or vanish
+        assert ISO._apart(0.0, slope * ones, 0.0, 1.0, slope * ones) == 0
+        assert ISO._apart(0.0, 0 * ones, 0.0, 1.0, slope * ones) == pytest.approx(1)
+    for bad in (dict(g=-1e308 * ones, slope=1e308 * ones), dict(h=np.nan), dict(size=np.inf), dict(g=np.nan * ones), dict(want=np.inf)):
+        with pytest.raises(ValueError, match="not finite"):
+            ISO._apart(**dict(dict(h=0.0, g=ones, want=0.0, size=1.0, slope=ones), **bad))
+
+
 def test_configurations_of_bound_electrons_lie_on_all_sides():
     x = ISO._configurations(dict(model="QDot2D", n_sites=20), 40).reshape(3, 20, 2)
     assert ((x > 0).any((0, 1)) & (x < 0).any((0, 1))).all() and np.abs(x[2]).max() < np.abs(x[0]).max() / 3

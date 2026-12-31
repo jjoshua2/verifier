@@ -397,15 +397,24 @@ def check_second(fn, variables, inst, rtol: float = 1e-9) -> float:
     worst = 0.0
     for i in range(len(x)):
         h, g = (np.asarray(a) for a in second(x[i], t[i]))
-        typical = np.sqrt(np.mean(np.abs(slope[i]) ** 2))
-        if not all(np.isfinite(a).all() for a in (h, g, want[i], size[i], slope[i])):
-            raise ValueError("derivatives that are not finite")
-        off = max(abs(h - want[i]) / max(size[i], 1e-300),
-                  float(np.max(np.abs(g - slope[i]) / np.maximum(np.maximum(np.abs(slope[i]), typical), 1e-300))))
+        off = _apart(h, g, want[i], size[i], slope[i])
         if not off <= rtol:
             raise ValueError(f"the second export differs from the first by {off:.2g}")
         worst = max(worst, float(off))
     return worst
+
+
+def _apart(h, g, want, size, slope) -> float:
+    """The largest relative difference between a sum of t H t and a gradient (h, g) and the reference (want, slope). size: the
+    summed lengths of the H t. ValueError where a number, or a scale made from them, is not finite."""
+    with np.errstate(all="ignore"):
+        length = np.abs(slope)
+        top = max(float(length.max()), 1e-300)
+        typical = top * np.sqrt(np.mean((length / top) ** 2))       # no square of a large number on its own
+        errors = np.append(np.abs(g - slope) / np.maximum(np.maximum(length, typical), 1e-300), abs(h - want) / max(size, 1e-300))
+    if not all(np.isfinite(a).all() for a in (h, g, want, size, slope, typical, errors)):
+        raise ValueError("derivatives that are not finite")
+    return float(errors.max())
 
 
 def _configurations(inst, d: int) -> np.ndarray:
