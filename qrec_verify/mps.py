@@ -93,9 +93,10 @@ class MPSFile:
             return self._ready(f["tensors"][str(k)][()], k)
 
     def read_gb(self, k: int) -> float:
-        """Memory for `tensor(k)`, from the shapes: the numbers in the file, in double precision and with the empty states."""
+        """Memory for `tensor(k)`, from the shapes: the numbers in the file, in double precision and with the empty states, and what the
+        charges of its right bond need for a moment."""
         size = self.bond_dims[k] * self.bond_dims[k + 1] * (16 if self.dtype == "complex128" else 8)
-        return size * (2 * self.stored_dims[k] + self.local_dims[k]) / 1e9
+        return (size * (2 * self.stored_dims[k] + self.local_dims[k]) + 150 * self.bond_dims[k + 1]) / 1e9
 
     def tensors(self) -> list:
         import h5py

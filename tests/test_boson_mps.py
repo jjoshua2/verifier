@@ -461,6 +461,29 @@ def test_reading_a_tensor_within_the_limit(tmp_path, fill):
         assert status(card)["size"] == "fail" and card["energy_total"] is None and peak < limit, (limit, peak)
 
 
+@pytest.mark.parametrize("cap", [0.004, 0.0075, 0.008, 0.012, 0.02])
+def test_wide_bonds_with_one_number_within_the_limit(cap):
+    """Bonds of 30,000 next to bonds of 1, one boson, one number a tensor: here the charges of the bonds are what takes memory."""
+    import tracemalloc
+    inst, n, chi = BO.small_instance("BoseHubbard/chain_20_P_b1_U1"), 20, [1] + [30000, 1] * 10
+    state = MPS.MPSFile("", "", "boson", n, np.arange(n), chi, "float64", stored_dims=[2] * n, pads=MB.pads("boson", np.arange(n)))
+    W, groups = MPS.mpo_for(inst, state).W, MB.charge_groups("boson", np.arange(n), state.local_dims)
+
+    def tensor(k):
+        a = np.zeros((chi[k], 2, chi[k + 1]))
+        a[0, int(k == 3), 0] = 1.0
+        return state._ready(a, k)
+    B.Plan(tensor, n, W, groups, need_charge=True)                         # imports
+    tracemalloc.start()
+    try:
+        made = bool(B.Plan(tensor, n, W, groups, need_charge=True, room=cap, dense=state.read_gb).names)
+    except MemoryError:
+        made = False
+    peak = tracemalloc.get_traced_memory()[1] / 1e9
+    tracemalloc.stop()
+    assert peak < cap + 2e-4 and made == (cap > 0.01), (cap, peak, made)
+
+
 @pytest.mark.parametrize("fill", ["nothing", "charges", "all"])
 def test_neighbouring_wide_tensors_within_the_limit(tmp_path, fill):
     """One wide tensor after another: the one before is gone when the next is read. Whatever the limit, the peak of reading stays below

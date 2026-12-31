@@ -257,8 +257,9 @@ class Plan:
             if self.dense:
                 self._fits(held, 1e9 * self.dense(k))
             A = tensor(k)
+            wide = 150.0 * A.shape[2]                      # charges of the right bond and their sorting, of which `sectors` stay
             if self.dense:                                 # indices of the non-zero numbers, and copies in _propagate
-                self._fits(held, A.nbytes + 80.0 * np.count_nonzero(A))
+                self._fits(held, A.nbytes + wide + 80.0 * np.count_nonzero(A))
             if R is not None:
                 A = np.stack([A[:, 0] + A[:, 1], A[:, 0] - A[:, 1]], 1) / 2       # exact zeros stay exact
             nz = np.nonzero(A) if charges else None
@@ -267,6 +268,7 @@ class Plan:
                 if bond[c] is None:
                     return c
             self.sectors.append(_group(bond, A.shape[2]))
+            held += 8.0 * A.shape[2]
             self.complex |= np.iscomplexobj(A)
             cut = {}
             for q, ix in self.sectors[k].items():
