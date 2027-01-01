@@ -29,14 +29,20 @@ GROUPS = {                                                       # about 10 to 2
     "continuum": ["continuum", "quantum_dot", "rowbatch"],
 }
 # pytest does not see all of these: the rest of their checks runs only when the file is started by itself
-SCRIPTS = {"mps_blocks": [], "mps": ["--netket"], "physics": ["--netket", "--without-impurity"], "adapters": ["--cli"]}
+SCRIPTS = {"mps_blocks": [], "mps": ["--netket", "--tenpy"], "physics": ["--netket", "--without-impurity"], "adapters": ["--cli"]}
 # --only retains the Flax reference in each part. Stream these long CLI jobs
 # separately so the final adapter cannot inherit a nearly exhausted clock.
 ADAPTERS = {"adapter-jax": "jax", "adapter-host": "c,python,julia", "adapter-torch": "torch"}
-SPLIT = {"mps": 3, "physics": 12}                              # these know --part
+SPLIT = {"mps": 6, "physics": 12}                              # these know --part
 SAME = {"stats", "score", "impurity_oracle"}                     # started by themselves, these repeat their pytest tests and nothing else
 CUT = {f for files in GROUPS.values() for f in files}            # these are cut into parts
 ENV = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", XLA_FLAGS="--xla_cpu_multi_thread_eigen=false", JAX_PLATFORMS="cpu")
+
+
+def outside() -> list[Path]:
+    """Test files that are not in tests/, such as those of an experiment. They run in "rest"."""
+    r = subprocess.run(["git", "ls-files", "-z", "--", "*test_*.py"], cwd=TESTS.parent, text=True, capture_output=True, check=True)
+    return [p for p in sorted(TESTS.parent / name for name in r.stdout.split("\0") if name) if p.name.startswith("test_") and p.parent != TESTS]
 
 
 def files_of(group: str) -> list[Path]:
@@ -49,7 +55,7 @@ def files_of(group: str) -> list[Path]:
         new = [name for name, p in files.items() if "__main__" in p.read_text() and name not in {*SCRIPTS, *SAME}]
         if new:
             sys.exit(f"tests/ci.py: do these run checks that pytest does not see? Name them in SCRIPTS or in SAME: {', '.join(new)}")
-        return [p for name, p in files.items() if name not in CUT and name != "adapters"]                  # adapters has no pytest test
+        return [p for name, p in files.items() if name not in CUT and name != "adapters"] + outside()      # adapters has no pytest test
     return [files[name] for name in GROUPS[group] if name in files]           # a file may be new on another branch
 
 
