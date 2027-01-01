@@ -701,14 +701,14 @@ def main(argv=None):
         ap.error("--no-heg-crowding is only for HEG2D and HEG3D")
     if a.heg_burnin_refresh and inst["model"] not in I.HEG_MODELS:
         ap.error("--heg-burnin-refresh is only supported for HEG2D and HEG3D")
-    from qrec_verify import heg_resume, resume
+    from qrec_verify import resume
     R.automatic(inst, a)
     own_report = not (a.plain or a.abort_report or a.early_abort or a.spin_starts or a.spin_warm_start or a.spin_trace)
     if own_report and a.out and SC.is_spin(inst):
         a.abort_report = a.out + ".diagnostics.json"
     own_state = a.early_abort or a.spin_starts or a.spin_warm_start
     keeps = resume.keeps(inst)
-    a.checkpoint = bool(a.out and (not a.plain or inst["model"] in heg_resume.MODELS) and keeps and not own_state)
+    a.checkpoint = bool(a.out and (not a.plain or resume.keeps_plain(inst)) and keeps and not own_state)
     if keeps and not a.checkpoint:
         print("[score] progress is not saved: " + ("--plain" if a.plain else "no --out" if not a.out else
               "spin screens cannot be continued"), flush=True)

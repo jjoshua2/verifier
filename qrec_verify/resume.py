@@ -46,6 +46,12 @@ def keeps(inst: dict) -> bool:
     return inst["model"] in MODELS
 
 
+def keeps_plain(inst: dict) -> bool:
+    """Does --plain still keep progress for this instance?"""
+    from . import heg_resume
+    return inst["model"] in heg_resume.MODELS or inst["model"] in I.SPIN_MODELS
+
+
 class CannotContinue(ValueError):
     """The file on disk is not this measurement's, is damaged, or is in use. Nothing was sampled or overwritten."""
 

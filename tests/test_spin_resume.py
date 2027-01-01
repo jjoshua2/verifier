@@ -188,7 +188,7 @@ sys.exit(op_verify.main(sys.argv[1:]))
     assert invoke(b, "continue") in (0, 3)
     assert invoke(a, "control", "--plain") in (0, 3)
     ref, card = [json.loads(p.read_text()) for p in (a, b)]
-    assert card.pop("resumed_at") == [dict(burn=24, blocks=1)]
+    assert ref.pop("resumed_at") == [] and card.pop("resumed_at") == [dict(burn=24, blocks=1)]
     assert card["stop"] == "budget" and not resume.beside(b).exists()
     assert not card["full_budget"]
     assert ref["research"].pop("plain") is True and card["research"].pop("plain") is False
