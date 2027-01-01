@@ -13,7 +13,11 @@ if sys.argv[1] == "run":
     if sys.argv[3] == "nk_chem_large":             # an hour on a CPU and 4 to 7 s a sweep: a shorter burn-in and budget
         from qrec_verify import score as SC
         SC.FERMION, full = dict(SC.FERMION, n_burn=32), SC.evaluate
-        SC.evaluate = lambda *a, **k: full(*a, **dict(k, min_samples=8192))
+
+        def pieces(f):                             # 2048 configurations at once take more than 16 GB
+            import numpy as np
+            return lambda v, x: np.concatenate([np.asarray(f(v, x[i:i + 128])) for i in range(0, len(x), 128)])
+        SC.evaluate = lambda *a, **k: full(*a, **dict(k, min_samples=8192, kernel=pieces(k["kernel"])))
     r = getattr(mod, sys.argv[3])()
     if sys.argv[3] == "tp_j1j2_snake":
         mod.tp_cli_combine(r)
