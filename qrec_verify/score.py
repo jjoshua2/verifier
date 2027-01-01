@@ -71,7 +71,23 @@ def repeat_rows(blocks: int) -> int:
 
 MAX_HOURS_DEFAULT = 8.0
 BURN_CHUNK = 256                                   # burn-in sweeps between progress lines
+SPIN_SAVE_EVERY_S = float(os.environ.get("QMBL_SPIN_SAVE_EVERY_S", 1800.0))  # wall-clock save interval for spin runs (~30 min)
 MIN_BLOCKS = 4                                     # the statistics need 4 steps per chain (one per block in acc)
+
+
+def _burn_substep(remaining: int, cap: int, sec_per_sweep: float | None, save_every: float) -> int:
+    """Largest power-of-2 sweep count (up to cap and remaining) expected to finish within save_every seconds."""
+    hi = min(cap, remaining)
+    if hi <= 1 or save_every <= 0:
+        return hi
+    if sec_per_sweep is None:
+        return 1
+    if sec_per_sweep <= 0:
+        return hi
+    budget = max(1, int(save_every / sec_per_sweep))
+    if budget >= hi:
+        return hi
+    return 1 << (budget.bit_length() - 1)
 _STEP = [0]
 
 
@@ -666,7 +682,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
                      own: bool = False, stop_invalid: bool = False, spin_batch: int | None = None,
                      spin_watch=None, spin_guide=None, spin_hybrid=False, energy_host=None,
                      checkpoint=None, forecast: bool = False, fallback: bool = False,
-                     fast: bool = True, sweeps: int = 1) -> dict:
+                     fast: bool = True, sweeps: int = 1, save_every_s: float | None = None) -> dict:
     """Burn in n_burn sweeps per chain (in chunks of BURN_CHUNK, with progress lines), then run the
     chains block by block until at least min_samples are in and the largest of the three sigma
     estimates reaches the target, or the time cap or max_samples is hit. Returns the per-chain series as measure.collect does, plus
@@ -772,6 +788,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         if left and spin_guide is not None:                # guided and ordinary sweeps cost differently
             return None
         speed, unit = (pace["burn"], BURN_CHUNK) if left else (pace["block"], 1)
+        if left and len(speed) == 1 and done < min(BURN_CHUNK, n_burn) and speed[0] * done < 600:
+            return None
         if speed and speed[0] * unit < 600:
             speed = speed[1:] if len(speed) > 2 else []
         if not speed:
@@ -795,6 +813,9 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
 
     rngs = dict(check=rng, **(dict(batch=batch_rng) if spin_batch is not None else {}))
 
+    partial_draws = None
+    burn_rate = None
+
     def save():
         if checkpoint is not None:
             scalars = dict(done=done, b=b, rep_n=rep_n, rep_worst=rep_worst, checks=checks,
@@ -805,6 +826,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
                            if energy_host is not None else None,
                            row_batch=batch.state() if batch is not None else None)
             arrays = dict(e_b=e_b, l_b=l_b, a_b=a_b, z_b=z_b, prev_last=prev_last, rep_x=rep_x, rep_l=rep_l)
+            if partial_draws is not None:
+                arrays["partial_draws"] = partial_draws
             if guided is not None or spin_watch is not None:
                 from . import spin_resume
                 spin_resume.capture(scalars, arrays, guided, production, spin_watch)
@@ -825,6 +848,11 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
                     ("e_b", count, (nc, block)), ("l_b", count, (nc, block)), ("a_b", count, (nc,)),
                     ("z_b", count if own else 0, (nc, block))))):
             raise CannotContinue("inconsistent burn or production history")
+        pd = arr.get("partial_draws")
+        if pd is not None and (burn != n_burn or pd.ndim != 3 or pd.shape[0] != nc
+                               or not 0 < pd.shape[1] < block * sweeps or pd.shape[2] != system.n_sites
+                               or not np.all(np.isfinite(pd))):
+            raise CannotContinue("inconsistent partial production block")
         if spin_guide is not None or spin_watch is not None or "guide" in old or "watch" in old:
             from . import spin_resume
             guided, production = spin_resume.restore(old, arr, vs, spin_guide, seed, guide_sweeps, spin_hybrid,
@@ -840,6 +868,7 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         done, b, rep_n, rep_worst, checks = (old[k] for k in ("done", "b", "rep_n", "rep_worst", "checks"))
         e_b, l_b, a_b, z_b = (arr[k] for k in ("e_b", "l_b", "a_b", "z_b"))
         prev_last, rep_x, rep_l = (arr.get(k) for k in ("prev_last", "rep_x", "rep_l"))
+        partial_draws = arr.get("partial_draws")
         if old["compact_work"] is not None:
             kernel.compact_work.update(old["compact_work"])
         elif old["fallback"] is not None:
@@ -854,8 +883,11 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             energy_host.work.update(old["energy_host"][0])
             energy_host.fallback, energy_host._check = old["energy_host"][1:]
         pace, mark = old["pace"], old["wall"]
+        if pace.get("burn"):
+            burn_rate = pace["burn"][-1]
         t0 -= old["wall"]
-        log(f"[score] continued after {done} burn-in sweeps and {b} blocks, {old['wall'] / 60:.1f} min so far")
+        extra = f" and {partial_draws.shape[1]}/{block * sweeps} sweeps of block {b}" if partial_draws is not None else ""
+        log(f"[score] continued after {done} burn-in sweeps and {b} blocks{extra}, {old['wall'] / 60:.1f} min so far")
     if spin_guide is not None and guided is None:
         guided = GuidedBurn(vs, spin_guide, seed)
         log(f"[guide] {guide_sweeps} corrected sweeps plus {EXTRA} ordinary sweeps")
@@ -881,6 +913,8 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             if spin_watch is not None:
                 spin_watch.data["guided_burn"] = dict(w)
         else:
+            if save_every_s is not None and checkpoint is not None and not (spin_watch is not None and spin_watch.early and done < 4):
+                step = _burn_substep(n_burn - done, BURN_CHUNK, burn_rate, save_every_s)
             discarded = vs.sample(chain_length=step, n_discard_per_chain=0)
             # Count returned draws and synchronize before timing the ordinary burn.
             if discarded.shape[:2] != (nc, step):
@@ -904,7 +938,10 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
             if stop_invalid:
                 return incomplete(stop, 0)
             break
-        pace["burn"].append((wall - mark) / step)
+        rate = (wall - mark) / step
+        pace["burn"].append(rate)
+        if done > guide_sweeps:
+            burn_rate = rate
         mark = wall
         if done < n_burn and out_of_time(wall):
             return incomplete("cannot_finish_in_time", 0)
@@ -918,10 +955,33 @@ def collect_adaptive(system, model, variables, sampler, *, seed: int, n_burn: in
         if stop_invalid and tb - t0 > max_seconds:
             return incomplete("time_cap", b)
         if production is None:
-            samples = vs.sample(chain_length=block * sweeps, n_discard_per_chain=0)
-            draws = np.asarray(samples).reshape(nc, block * sweeps, -1)
-            if sweeps > 1:                                 # the last draw stays the sampler's present state
-                samples = draws[:, sweeps - 1::sweeps]
+            need = block * sweeps
+            if save_every_s is not None and checkpoint is not None:
+                chunks = [partial_draws] if partial_draws is not None else []
+                have = 0 if partial_draws is None else partial_draws.shape[1]
+                while have < need:
+                    sub = _burn_substep(need - have, need - have, burn_rate, save_every_s)
+                    t_sub = time.perf_counter()
+                    part = vs.sample(chain_length=sub, n_discard_per_chain=0)
+                    jax.block_until_ready(part)
+                    burn_rate = (time.perf_counter() - t_sub) / sub
+                    chunks.append(np.asarray(part).reshape(nc, sub, -1))
+                    have += sub
+                    if have < need:
+                        partial_draws = np.concatenate(chunks, axis=1)
+                        if stop_invalid and time.perf_counter() - t0 > max_seconds:
+                            return incomplete("time_cap", b)
+                        save()
+                draws = np.concatenate(chunks, axis=1) if len(chunks) > 1 else chunks[0]
+                partial_draws = None
+                if len(chunks) > 1:
+                    vs._samples = jax.numpy.asarray(draws)
+                samples = draws[:, sweeps - 1::sweeps] if sweeps > 1 else draws
+            else:
+                samples = vs.sample(chain_length=need, n_discard_per_chain=0)
+                draws = np.asarray(samples).reshape(nc, need, -1)
+                if sweeps > 1:                             # the last draw stays the sampler's present state
+                    samples = draws[:, sweeps - 1::sweeps]
         else:
             try:
                 samples, sampled_logp = production.sample(block)
@@ -1174,7 +1234,8 @@ def evaluate(inst: dict, model, variables, *, seed: int, max_hours: float = MAX_
                            chunk_size=chunk_size, kernel=kernel, log=log, per_site=div, own=own, stop_invalid=True,
                            spin_batch=spin_batch, spin_watch=spin_watch, spin_guide=spin_guide,
                            spin_hybrid=spin_hybrid and not second, energy_host=energy_host, checkpoint=checkpoint,
-                           forecast=forecast, fallback=fallback, fast=fast, sweeps=spin_sweeps)
+                           forecast=forecast, fallback=fallback, fast=fast, sweeps=spin_sweeps,
+                           save_every_s=SPIN_SAVE_EVERY_S if (spin and checkpoint is not None) else None)
     if spin and second:
         ser["sweeps_per_sample"] = spin_sweeps
     if ser.get("incomplete"):

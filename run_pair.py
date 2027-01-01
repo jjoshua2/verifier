@@ -146,8 +146,7 @@ def main(argv=None, *, scorer=HERE, upstream=False):
     if upstream and a.heg_burnin_refresh:
         p.error("uniform redraw is a research option")
     inst = json.loads(Path(a.instance_file).read_text())
-    from qrec_verify import heg_resume
-    a.checkpoint = not ((a.plain and inst["model"] not in heg_resume.MODELS) or upstream or a.mps
+    a.checkpoint = not ((a.plain and not resume.keeps_plain(inst)) or upstream or a.mps
                         or not resume.keeps(inst))
     old_plan = stopped_pair(p, a) if a.checkpoint else None
     seeds = a.seeds or (old_plan or {}).get("seeds") or random.SystemRandom().sample(range(2**32), 2)

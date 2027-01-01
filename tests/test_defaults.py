@@ -202,7 +202,7 @@ def test_pair_plans_what_it_turns_on(tmp_path, monkeypatch):
         plan = json.loads((d / "plan.json").read_text())
         assert (plan.get("spin_diagnostics", False) is on and ("--spin-compact" in calls[-1]) is on
                 and ("--abort-report" in calls[-1]) is on and ("--plain" in calls[-1]) is not on)
-        assert plan["provenance"].get("spin_compact", False) is on and plan.get("continues", False) is on
+        assert plan["provenance"].get("spin_compact", False) is on and plan.get("continues", False) is True
     fixture(tmp_path)
     args = ["--instance-file", str(tmp_path / "instance.json"), "--state", f"jax:{tmp_path / 'state.py'}:build"]
     assert run_pair.main([*args, "--dir", str(tmp_path / "hubbard")]) == 1
