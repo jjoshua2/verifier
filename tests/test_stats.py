@@ -193,3 +193,11 @@ def test_grades_from_the_kept_numbers_are_those_of_the_gates():
     assert {("rhat", "pass"), ("rhat", "warn"), ("rhat", "fail"), ("ess", "warn"), ("tails", "warn"), ("thermalisation", "fail"), ("chains", "warn"),
             ("acceptance", "pass"), ("acceptance", "fail"), ("acceptance", "warn"), ("modes", "pass"), ("modes", "warn"), ("modes", "fail")} <= seen
     assert "/values/acceptance_last_over_first" in undefined
+
+
+def test_blocking_chi2_degrees_of_freedom_iid():
+    """For i.i.d. Gaussian samples, m_stat[0] has df = d (not df = 1), so blocking stops at level 0."""
+    rng = np.random.default_rng(42)
+    levels = [S.blocking(rng.standard_normal(2**14))["level"] for _ in range(20)]
+    # At alpha=0.01, >=18 of 20 independent draws must stop at level 0 (reversed df=1 fails >90% of the time).
+    assert sum(lv == 0 for lv in levels) >= 18, levels
