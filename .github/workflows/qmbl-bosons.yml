@@ -16,12 +16,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: physics-plain, run: "tests/test_physics.py"}
-          - {name: physics-1, run: "tests/one.py physics 1/5"}
-          - {name: physics-2, run: "tests/one.py physics 2/5"}
-          - {name: physics-3, run: "tests/one.py physics 3/5"}
-          - {name: physics-4, run: "tests/one.py physics 4/5"}
-          - {name: physics-5, run: "tests/one.py physics 5/5"}
+          - {name: chem-large, run: "tests/one.py physics 0/5"}
+          - {name: physics-a, run: "tests/one.py physics 1/3"}
+          - {name: physics-b, run: "tests/one.py physics 2/3"}
+          - {name: physics-c, run: "tests/one.py physics 3/3"}
     name: ${{ matrix.name }}
     env:
       JAX_PLATFORMS: cpu
