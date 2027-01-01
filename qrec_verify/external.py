@@ -77,6 +77,9 @@ def n_dof(inst: dict) -> int:
         if molecule.is_continuum_hydrogen(inst):            # (v1.10) basis none: electron coordinates
             return 3 * n
         return 2 * chem.n_orbitals(inst)
+    if inst["model"] in I.BOSON_MODELS:
+        from . import bosons
+        return bosons.n_dof(inst)
     return n if inst["model"] in I.SPIN_MODELS else 2 * n
 
 

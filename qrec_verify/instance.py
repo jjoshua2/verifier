@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 INSTANCES = ROOT / "instances"
 SPIN_MODELS = {"Heisenberg", "J1J2", "TFIsing", "ShastrySutherland"}
 HEG_MODELS = {"HEG2D", "HEG3D"}
+BOSON_MODELS = {"Holstein", "HubbardHolstein", "BoseHubbard"}      # qrec_verify/bosons.py
 
 # units.mjs: deterministic markers decide whether a row without a `sampled` field was sampled.
 _DETERMINISTIC = re.compile(
@@ -43,7 +44,7 @@ def per_site_divisor(inst: dict) -> float | None:
         return 4.0 * inst["n_sites"]
     if inst["model"] == "Impurity":                # (v1.9) no per-site energy: totals, divisor 1
         return 1.0
-    if inst["model"] == "tJ":                      # (v1.9) total in units of t, per site E / N
+    if inst["model"] == "tJ" or inst["model"] in BOSON_MODELS:      # (v1.9) total in units of t, per site E / N
         return float(inst["n_sites"])
     if inst["model"] in ("Hchain", "Hsheet"):      # (v1.9) hydrogen: per atom (RULES.md 13.2)
         return float(inst["n_sites"])
@@ -192,6 +193,9 @@ def expected_dof(inst: dict) -> int | None:
         return int(inst["params"]["Nf"])
     if inst["model"] in ("Hchain", "Hsheet"):      # RULES.md 13.2: dof is N
         return int(inst["n_sites"])
+    if inst["model"] in BOSON_MODELS:              # RULES.md 5: the electrons, or the bosons of Bose-Hubbard
+        from . import bosons
+        return bosons.n_particles(inst)
     if inst["model"] == "tJ":                      # DATA.md: N_up + N_dn
         return int(inst["params"]["N_up"]) + int(inst["params"]["N_dn"])
     if inst["model"] == "Impurity":                # (v1.9) the electron number the rows state (forkTPS's ground

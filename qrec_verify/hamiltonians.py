@@ -470,6 +470,11 @@ def build(inst: dict, **overrides) -> System:
                     n_atoms=int(inst["n_sites"]), e_nuc=ints["e_nuc"], ao_labels=ints["ao_labels"],
                     integrals=ints)
         return System(inst["instance_id"], hi, H, g, n, n, 1, meta)
+    if model in I.BOSON_MODELS:                     # qrec_verify/bosons.py
+        from . import bosons
+        hi, H, g, p = bosons.build(inst)
+        n = int(inst["n_sites"])
+        return System(inst["instance_id"], hi, H, g, n, n, 1, dict(p, model=model, units="total (t = 1)"))
     if model == "tJ":                               # (v1.9) qrec_verify/tj.py
         from . import tj
         hi, H, g, cl, p = tj.build(inst, overrides)

@@ -9,7 +9,8 @@ Laplacian against finite differences of psi in every continuous-space measuremen
 and what came from where. `op_verify.py` is the command line: it
 reads the instance from a QMBL instance file and turns two measurements into one entry.
 The tests in `tests/` need NetKet: `python tests/test_stats.py`, `python tests/test_physics.py`,
-`python tests/test_score.py --cli`, `python -m pytest tests/test_isolation.py tests/test_second.py` (v1.12), for the
+`python tests/test_score.py --cli`, `python -m pytest tests/test_isolation.py tests/test_second.py` (v1.12),
+`python -m pytest tests/test_bosons.py` (phonons and bosons), for the
 framework adapters `python tests/test_adapters.py --cli`
 (`tests/bench_adapters.py` times them), for MPS files `python tests/test_mps.py --netket --tenpy [--itensor]`.
 Apache-2.0.
@@ -127,11 +128,16 @@ Every lattice state sees `x` as above: `int8` of shape `(n_conf, n_dof)`. What a
 | TFIsing | square, rectangular, chain | `x * ly + y` | N | +-1, no S^z constraint |
 | Hubbard | square, rectangular | `x * ly + y` | 2N | occupations, NetKet's orbital order |
 | tJ | square (L x L, or the tilted square torus), `rectangular-WxL`, `ladder-WxL`, `honeycomb-flake24` | `qrec_verify/tj.py` | 2N | occupations as Hubbard, never two on a site |
+| Holstein, HubbardHolstein | chain, `P`, `A` or `O` | position on the chain | 2N (spinless), 3N | electrons (spinless, or down then up), then the phonon number of every site (`qrec_verify/bosons.py`) |
+| BoseHubbard | chain, square L x L | `x * L + y` | N | boson numbers |
 | Hchain, Hsheet (Gaussian basis) | open chain, square sheet | Loewdin orbitals in pyscf's AO order (below) | 2 n_orb | occupations as Hubbard |
 | Impurity | VarBench's models | per block: the impurity orbitals, then the bath orbitals (`qrec_verify/impurity.py`) | 2 n_orb | occupations as Hubbard; with spin-orbit coupling only the total N is fixed (v1.10) |
 
-Units (QMBL's, DATA.md): spin models in Pauli totals (S.S per site = E / 4N; TFIsing E / N), t-J in units of t
-(per site E / N), hydrogen in hartree with the nuclear repulsion (per atom E / N), impurity models as totals.
+Phonon and boson numbers go up to 127 on a site. The verifier takes psi = 0 above that, in the sampler and in the local
+energy, so a state declares no cutoff; one that has its own returns log psi = -inf above it.
+
+Units (QMBL's, DATA.md): spin models in Pauli totals (S.S per site = E / 4N; TFIsing E / N), t-J, phonon and boson models
+in units of t (per site E / N), hydrogen in hartree with the nuclear repulsion (per atom E / N), impurity models as totals.
 
 ### A hydrogen state in a Gaussian basis
 
@@ -223,6 +229,7 @@ By model and lattice (v1.10; `DESIGN.md` has the checks behind each):
 - Hubbard with t, t', U, V1, V2: square and rectangular (periodic, antiperiodic or open axes).
 - t-J (with the n n / 4 term): square (L x L and the tilted tori), rectangular, ladders (periodic or antiperiodic),
   the 24-site honeycomb flake.
+- Holstein and Hubbard-Holstein: chains (periodic, antiperiodic or open). Bose-Hubbard: chains and L x L squares.
 - Hydrogen chains and sheets in a Gaussian basis (STO-nG, cc-pVXZ, aug-cc-pVXZ): any state up to 128 orbitals;
   Slater determinants up to 850 orbitals (v1.10) (`requirements-chem.txt`).
 - Hydrogen chains and sheets in continuous space (`basis: none`, v1.10), open boundary; 4096 Markov chains on a GPU, 512 on CPU
@@ -235,8 +242,8 @@ By model and lattice (v1.10; `DESIGN.md` has the checks behind each):
 - The electron gas (since v1.8): 2D and 3D cells.
 
 Not covered: periodic hydrogen cells in continuous space; states other than Slater determinants above 128 orbitals,
-Gaussian bases above 850 orbitals or with a nearly singular overlap; MPS files for hydrogen and impurity
-models.
+Gaussian bases above 850 orbitals or with a nearly singular overlap; MPS files for hydrogen, impurity,
+phonon and boson models; phonons on lattices other than a chain; `ed-gate` for phonons and bosons.
 
 ## Environment
 
