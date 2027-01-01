@@ -11,7 +11,7 @@ def test_hydrogen_mps_evidence():
     c["integral_checks"] = dict(overlap_min=.25, overlap_max=2., coefficient_norm=2., orthogonality_error=1e-13, columns=[0, 1, 2],
                                 tolerance=chem.INTEGRAL_TOL, max_coulomb_error=0., max_exchange_error=0., min_self=0., max_asymmetry=0.)
     sample = dict(seed=2, n_samples=64, connected_per_sample=chem_large.n_connected(12, 5, 5), mean_total=c["energy_total"],
-                  stderr_total=0., imag_mean=0., imag_stderr=0., imag_max=0., z=0.)
+                  stderr_total=0., sample_variance_total=0., imag_mean=0., imag_stderr=0., imag_max=0., z=0.)
     c.update(cut=6, second_cut=dict(cut=4, energy_total=c["energy_total"]), n_samples=64, sampling=sample)
     gates = [g for g in c["gates"] if g["name"] != "second cut"]
 
