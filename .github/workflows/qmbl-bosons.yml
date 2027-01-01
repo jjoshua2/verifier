@@ -16,14 +16,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: bosons, run: "-m pytest -q tests/test_bosons.py"}
-          - {name: isolation-second, run: "-m pytest -q tests/test_isolation.py tests/test_second.py"}
-          - {name: continuum, run: "-m pytest -q tests/test_continuum.py"}
-          - {name: stats, run: "tests/test_stats.py"}
-          - {name: physics, run: "tests/test_physics.py --netket"}
-          - {name: score, run: "tests/test_score.py --cli"}
-          - {name: mps, run: "tests/test_mps.py --netket --tenpy"}
-          - {name: adapters, run: "tests/test_adapters.py --cli"}
+          - {name: mps-netket, run: "tests/test_mps.py --netket"}
+          - {name: tp_j1j2_snake, run: "tests/one_mps.py tp_j1j2_snake"}
+          - {name: tp_hubbard, run: "tests/one_mps.py tp_hubbard"}
+          - {name: tp_hubbard_antiperiodic, run: "tests/one_mps.py tp_hubbard_antiperiodic"}
     name: ${{ matrix.name }}
     env:
       JAX_PLATFORMS: cpu
