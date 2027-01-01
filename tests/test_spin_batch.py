@@ -90,11 +90,11 @@ def test_spin_check_validates_real_sampler_log_and_phase(change):
 
 def test_card_requires_complete_spin_batch_checks():
     from qrec_verify import research as R
-    from research_cards import card
+    from research_cards import card, measured_with
     inst = I.load("J1J2/square_16_P_0.5")
     c = card(inst, dict(seed=7, energy_per_site=-0.5, sigma_per_site=0.02,
                         qualified=True, state_hash="h", status="pass"))
-    c["research"].update(spin_batch=32, framework="jax")
+    measured_with(inst, c, spin_batch=32, framework="jax")
     assert R.audit_card(inst, c, "test")
     for i, check in enumerate(c["kernel_checks"]):
         check["spin_batch"] = {"pass": True, "max_diff": 0., "n": (4 if i else 32), "batch": 32}

@@ -107,6 +107,12 @@ def card(inst, fields, *, mps=False):
     return c
 
 
+def measured_with(inst, c, **meta):
+    """The same card measured with other settings: a state's hash names its framework, files and parameters."""
+    c["research"].update(meta)
+    c["state_hash"] = R.state_identity(inst, c["research"], c["parameter_hash"])
+
+
 def comparison_pair(inst, energy):
     """Two stamped cards for testing record rules without bypassing the pair audit."""
     return tuple(card(inst, dict(seed=k, energy_per_site=energy, sigma_per_site=1e-4,
