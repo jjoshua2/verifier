@@ -3,9 +3,11 @@
     python -m pytest tests/test_isolation.py
 """
 
+import io
 import json
 import os
 import pathlib
+import struct
 import subprocess
 import sys
 
@@ -169,3 +171,47 @@ def test_callbacks_are_refused(tmp_path):
     ok = Fake()
     ok.mlir_module = lambda: 'stablehlo.custom_call @shape_assertion'
     ISO.check_exported(ok, ISO.export_platform(), 0, "shape assertion only")
+
+
+def test_child_cannot_unmount_or_remount_readonly_paths(tmp_path):
+    """The child holds no capability in its user namespace, so it cannot unmount a read-only bind mount or remount it
+    read-write (before, it could, and then write the protected directory)."""
+    ro = tmp_path / "protected"
+    ro.mkdir()
+    (ro / "marker.txt").write_text("ok")
+    probe = (
+        "import pathlib, subprocess, sys\n"
+        "d = sys.argv[1]\n"
+        "status = dict(l.split(':', 1) for l in pathlib.Path('/proc/self/status').read_text().splitlines() if ':' in l)\n"
+        "print('CapEff', status['CapEff'].strip(), 'NoNewPrivs', status['NoNewPrivs'].strip())\n"
+        "assert pathlib.Path(d, 'marker.txt').read_text() == 'ok'\n"
+        "for cmd in (['umount', d], ['umount', '-l', d], ['mount', '-o', 'remount,bind,rw', d],\n"
+        "            ['unshare', '-rm', 'umount', d]):\n"
+        "    rc = subprocess.run(cmd, capture_output=True).returncode\n"
+        "    print(' '.join(cmd[:-1]), rc)\n"
+        "    assert rc != 0, cmd\n"
+        "try:\n"
+        "    pathlib.Path(d, 'written').write_text('x')\n"
+        "    sys.exit(2)\n"
+        "except OSError:\n"
+        "    pass\n"
+    )
+    argv, _ = ISO.child_argv([sys.executable, "-c", probe, str(ro)], read_only=[str(ro)])
+    r = subprocess.run(argv, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, f"rc={r.returncode} stdout={r.stdout} stderr={r.stderr}"
+    assert "CapEff 0000000000000000" in r.stdout and "NoNewPrivs 1" in r.stdout, r.stdout
+    assert (ro / "marker.txt").read_text() == "ok" and not (ro / "written").exists()
+
+
+def test_read_frame_rejects_oversized_frame():
+    """A length header larger than MAX_FRAME_BYTES is refused before anything is read or allocated."""
+    for n in (ISO.MAX_FRAME_BYTES + 1, -(ISO.MAX_FRAME_BYTES + 1), 2**62):
+        with pytest.raises(RuntimeError, match="more than"):
+            ISO.read_frame(io.BytesIO(struct.pack("<q", n)))      # no payload follows: it must not wait for one
+    ok = io.BytesIO()
+    ISO.write_frame(ok, b"hello")
+    ISO.write_frame(ok, b"bad", err=True)
+    ok.seek(0)
+    assert ISO.read_frame(ok) == b"hello"
+    with pytest.raises(RuntimeError, match="state child: bad"):
+        ISO.read_frame(ok)

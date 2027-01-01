@@ -39,8 +39,9 @@ import numpy as np
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent        # the verifier checkout: the child's PYTHONPATH
 FIXED_BATCH = 512                                            # batch of an export without a symbolic batch
-NS_DESC = ("child process in its own user, mount, network and PID namespaces (unshare -rmnpf); the scorer's "
-           "files read-only to it")
+MAX_FRAME_BYTES = 512 * 1024 * 1024      # largest frame read from the child (a jax.export artefact, log psi values)
+NS_DESC = ("child process in its own user, mount, network and PID namespaces (unshare -rmnpf, capabilities dropped); "
+           "the scorer's files read-only to it")
 
 
 def in_child() -> bool:
@@ -56,7 +57,9 @@ def enabled() -> bool:
 
 # Run inside the new namespaces: every path given becomes a read-only bind mount (the flags a user namespace may
 # not drop, nosuid/nodev/noexec, are kept where the mount has them), then a private tmpfs on /dev/shm serves as
-# HOME and TMPDIR, then the command runs. Any failure stops the child before it starts (fail closed).
+# HOME and TMPDIR, then the command runs with every capability dropped and no_new_privs set (setpriv): in its user
+# namespace the child would otherwise hold CAP_SYS_ADMIN and could unmount or remount read-write the read-only bind
+# mounts. Any failure stops the child before it starts (fail closed).
 _NS_SCRIPT = r'''
 n=$1; shift
 i=0
@@ -73,7 +76,7 @@ done
 if [ -d /dev/shm ] && mount -t tmpfs -o mode=700 qmbl-child /dev/shm; then
   export HOME=/dev/shm TMPDIR=/dev/shm
 fi
-exec "$@"
+exec setpriv --inh-caps=-all --bounding-set=-all --ambient-caps=-all --no-new-privs "$@"
 '''
 
 
@@ -86,6 +89,8 @@ def _unshare_problem() -> str | None:
     exe = shutil.which("unshare")
     if exe is None:
         return "unshare (util-linux) is not installed"
+    if shutil.which("setpriv") is None:
+        return "setpriv (util-linux) is not installed"
     try:
         r = subprocess.run([exe, "-rmnpf", "--mount-proc", "--kill-child", "sh", "-c", _NS_SCRIPT, "sh", "1",
                             str(ROOT), "true"], capture_output=True, text=True, timeout=60)
@@ -141,6 +146,8 @@ def read_exact(f, n: int, proc=None) -> bytes:
 
 def read_frame(f, proc=None) -> bytes:
     (n,) = struct.unpack("<q", read_exact(f, 8, proc))
+    if abs(n) > MAX_FRAME_BYTES:             # a length header the child chose: never allocate more than the limit
+        raise RuntimeError(f"state child sent a frame of {abs(n)} bytes, more than {MAX_FRAME_BYTES}")
     if n < 0:
         raise RuntimeError("state child: " + read_exact(f, -n, proc).decode(errors="replace"))
     return read_exact(f, n, proc)
