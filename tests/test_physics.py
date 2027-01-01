@@ -990,8 +990,12 @@ def nk_chem_large():
         path = f"{td}/rhf.npz"
         np.savez(path, phi_dn=C, phi_up=C)
         st = EX.load_state(f"det:{path}", None, inst)
-        card = SC.evaluate(inst, st.model, st.variables, seed=1, kernel=st.kernel, min_samples=16384, system=sysm,
-                           log=lambda *a: None)
+        usual = SC.FERMION
+        SC.FERMION = dict(usual, n_burn=32)      # of 4 to 7 s per sweep: with 256 sweeps and 16384 samples this test takes an hour
+        try:
+            card = SC.evaluate(inst, st.model, st.variables, seed=1, kernel=st.kernel, min_samples=8192, system=sysm, log=lambda *a: None)
+        finally:
+            SC.FERMION = usual
     z = (card["energy_total"] - mf.e_tot) / card["sigma_total"]
     assert abs(z) < 4 and card["qualified"], (card["energy_total"], card["sigma_total"], mf.e_tot, card["status"])
     print(f"  H10 cc-pVTZ ({n} orbitals, {F['n_chol']} Cholesky vectors): det_energy(RHF) {e_det:.10f} = pyscf RHF "
@@ -1409,6 +1413,10 @@ if __name__ == "__main__":
         import jax
         jax.config.update("jax_enable_x64", True)
         tests += NETKET_TESTS
+        if "--impurity-only" in sys.argv:
+            tests = [nk_impurity]
+        elif "--without-impurity" in sys.argv:
+            tests.remove(nk_impurity)
     if "--big" in sys.argv:
         sys.path.insert(0, str(ROOT / "tests"))
         tests += [big_exact_rows, big_chem_rows]

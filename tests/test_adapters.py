@@ -243,21 +243,35 @@ def run_cli(st: dict, kinds, ws: pathlib.Path, e_ref: float, name: str):
         j = json.loads((ws / f"ed_{name}_{k}.json").read_text())
         res["ed_gate"] = {"rc": r.returncode, "ed_total": j["ed_total"], "state_total": j["state_total"], "how": j["how"]}
         assert abs(j["state_total"] - e_ref) < 1e-8 * max(1.0, abs(e_ref)), (k, j)
-        r = subprocess.run([sys.executable, cli, "score", *base, "--seed", "5", "--min-samples", "16384",
+        # Keep the normal warm-up on the JAX job. The host jobs compare screens
+        # to Flax and to the exact sum over 12,870 configurations.
+        host = any(kind in kinds for kind in ("c", "python", "torch", "julia"))
+        short = ["--spin-burn", "256"] if name == "rbm" and host else []
+        r = subprocess.run([sys.executable, cli, "score", *base, "--seed", "5", "--min-samples", "16384", *short,
                             "--max-hours", "0.5", "--out", f"score_{name}_{k}.json"], cwd=ws, capture_output=True,
                            text=True, timeout=3600)
         assert r.returncode in (0, 3) and (ws / f"score_{name}_{k}.json").exists(), (k, r.stderr[-3000:])
         c = json.loads((ws / f"score_{name}_{k}.json").read_text())
+        assert c["n_samples"] >= 16384 and c["stop"] == "budget", (k, c)
+        assert c["repeat_check"]["pass"] and c["kernel_checks"] and all(x["pass"] for x in c["kernel_checks"]), (k, c)
+        if short:
+            assert c["n_burn"] == 256 and c["evidence"] == "screen" and not c["full_budget"], (k, c)
+        elif name == "rbm":
+            assert c["n_burn"] == SC.SPIN["n_burn"] and c["qualified"], (k, c)
         z = (c["energy_total"] - e_ref) / c["sigma_total"] if c["sigma_total"] else float("nan")
         res["score"] = {"rc": r.returncode, "energy_total": c["energy_total"], "sigma_total": c["sigma_total"],
                         "z_vs_fullsum": z, "status": c["status"], "qualified": c["qualified"], "wall_s": c["wall_s"],
                         "framework": c.get("state_framework"), "state_hash": c["state_hash"],
+                        "failed_gates": sorted(g["name"] for g in c["gates"] if g["status"] == "fail"),
                         "host_calls": c.get("host_calls")}
         assert c.get("state_framework") == k and abs(z) < 5, (k, res["score"])
         res["wall_s"] = time.perf_counter() - t0
         print(f"    cli {name} {k}: {json.dumps(res, default=float)}", flush=True)
         return res
-    return per_adapter(kinds, one)
+    out = per_adapter(kinds, one)
+    for k in kinds:
+        assert out[k]["score"]["failed_gates"] == out["flax"]["score"]["failed_gates"], (k, out)
+    return out
 
 
 def main(argv):
@@ -265,6 +279,9 @@ def main(argv):
     if "--only" in argv:
         want = argv[argv.index("--only") + 1].split(",")
         kinds = [k for k in kinds if k in want or k == "flax"]
+        missing = set(want) - set(kinds) - {"julia"}
+        if "--require-selected" in argv and missing:
+            sys.exit(f"missing required adapters: {sorted(missing)}")
     skipped = [k for k in ADAPTERS if not have(k)]
     for k in skipped:
         print(f"SKIP {k}: toolchain not installed", flush=True)
