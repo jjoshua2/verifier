@@ -1,4 +1,5 @@
 """Open and periodic sampling respect deadlines and bound coordinate storage."""
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -13,8 +14,11 @@ from qrec_verify import continuum as C, molecule as M, quantum_dot as QD, progre
 def test_streamed_compression_preserves_map_order_and_per_chain_fractions(periodic, spin, nuclei):
     # Chunk size 11 crosses chain boundaries, including chains with a
     # different number of probes after the nearest-pair and anchor strides.
-    x = np.random.default_rng(6).normal(size=(19, 7, 15))
-    opt = dict(centre=np.zeros(3), cell=C.make_cell(3, "fcc", 3, 2, 2) if periodic else None,
+    # BLAS multiplies the last rows of a batch in another way on some processors. Coordinates and
+    # a cell in powers of two make each product and sum with the cell come out the same there too.
+    x = np.round(np.random.default_rng(6).normal(size=(19, 7, 15)) * 2 ** 20) / 2 ** 20
+    cell = replace(C.make_cell(3, "fcc", 3, 2, 2), A=4. * (1 - np.eye(3)))
+    opt = dict(centre=np.zeros(3), cell=cell if periodic else None,
                anchors=np.eye(3) if nuclei else None, n_up=3 if spin else None, seed=23)
     def check(chunk):
         visited = []

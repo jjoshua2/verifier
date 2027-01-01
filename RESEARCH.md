@@ -1281,6 +1281,7 @@ The adapter CLI checks compare 16,384 or more draws to full summation. The JAX j
 The other jobs compare 256-sweep spin screens against Flax, including any failed gates.
 The H10 comparison against Hartree–Fock uses 32 test sweeps and 8,192 draws. Its qualification and four-sigma checks still apply.
 The large impurity test runs alone after the parallel scripts. Only Julia is optional among the requested CI adapters.
+Test files outside `tests/`, such as those of an experiment, run in `rest`. The TeNPy checks of `tests/test_mps.py` run in `scripts`.
 The full pairs behind `QMBL_FULL_PAIR=1` and `QMBL_LOWER_FULL=1` stay out and show as skipped.
 
 ```bash
