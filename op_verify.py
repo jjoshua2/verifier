@@ -244,6 +244,15 @@ def _combine(inst, a, b):
         out["exact_check"] = I.exact_check(ex, out["energy_total"], out["sigma_total"])
         if out["exact_check"]["below"]:
             problems.append("below the exact energy: a bug, not a result")
+    from qrec_verify import heg_crowding as HC
+    crowding_skipped = any(
+        (isinstance(c.get("research"), dict) and c["research"].get("heg_crowding") is False)
+        or (isinstance(c.get("crowded_starts"), dict) and c["crowded_starts"].get("verdict") == HC.NOT_RUN
+            and "skipped" in str(c["crowded_starts"].get("detail", "")))
+        for c in (a, b)
+    )
+    if crowding_skipped and not accelerated:
+        problems.append("crowded-start check was skipped (--no-heg-crowding)")
     out["problems"] = problems
     out["verified"] = not problems
     out["claim_ready"] = not (problems or note or assumed) and (not out["below_estimates"] or out["second_sampler"])
