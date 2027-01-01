@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import math
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable
 
 import numpy as np
@@ -168,6 +168,7 @@ class Ewald:
     wG: np.ndarray         # (n_g,) weight of the pair: 2 c(G)
     bg: float              # background term per pair
     xi: float              # Madelung term
+    _map_cache: dict = field(default_factory=dict, repr=False, compare=False)
 
     @classmethod
     def build(cls, A: np.ndarray, n_img: int = 2, tail: float = 6.0, *, full_images: bool = False) -> "Ewald":
@@ -240,7 +241,11 @@ def potential_energies(ewald: Ewald, n: int, x) -> np.ndarray:
     """Coulomb energies of the rows of x, one after another: a row of 274 electrons in 3D needs 0.2 GB"""
     import jax
     import jax.numpy as jnp
-    return np.asarray(jax.jit(lambda y: jax.lax.map(ewald.energy_fn(n), y))(jnp.asarray(x)))
+    fn = ewald._map_cache.get(n)
+    if fn is None:
+        fn = jax.jit(lambda y: jax.lax.map(ewald.energy_fn(n), y))
+        ewald._map_cache[n] = fn
+    return np.asarray(fn(jnp.asarray(x)))
 
 
 # ------------------------------------------------------------------ the state
