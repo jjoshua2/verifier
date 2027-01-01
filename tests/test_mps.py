@@ -233,14 +233,48 @@ def netket_system(inst, plain=True):
 _SPARSE: dict = {}
 
 
+def all_states(system):
+    """hilbert.all_states(), in any order. For more than 20 spins NetKet needs many minutes and more than 10 GB."""
+    n = system.n_sites
+    if system.hilbert.size != n or n <= 20 or n > 28 or system.hilbert.local_size != 2:
+        return np.asarray(system.hilbert.all_states())
+    k = np.arange(2 ** n)
+    ones = sum((k >> i) & 1 for i in range(n))
+    k = k[ones == n // 2]                                # total S^z = 0, the only sector of the spin rows
+    xs = (2 * ((k[:, None] >> np.arange(n)) & 1) - 1).astype(np.int8)
+    assert len(xs) == system.hilbert.n_states and np.all(np.asarray(system.hilbert.constraint(xs[::9973])))
+    return xs
+
+
+def sparse_matrix(system, chunk=4000):
+    """hamiltonian.to_sparse() of NetKet, on `all_states`, in rows of `chunk`: all at once the 4x4 Hubbard cluster needs more than 12 GB."""
+    import scipy.sparse as sp
+    H, xs = system.hamiltonian, all_states(system)
+    bits = 2.0 ** np.arange(xs.shape[1])                 # exact up to 53 sites or modes
+    key = (xs > 0) @ bits
+    order, rows = np.argsort(key), []
+    key = key[order]
+    for a in range(0, len(xs), chunk):
+        y, mels = (np.asarray(v) for v in H.get_conn_padded(xs[a:a + chunk]))
+        i, k = np.nonzero(mels)
+        want = (y[i, k] > 0) @ bits
+        at = np.searchsorted(key, want)
+        assert np.array_equal(key[at], want)
+        rows.append(sp.csr_matrix((mels[i, k], (i, order[at])), shape=(len(mels), len(xs))))
+    return sp.vstack(rows, format="csr")
+
+
 def dense_reference(inst, tensors, order, basis, system=None, chunk=100_000):
     """<H>, <H^2> - <H>^2 and the sector norm from the dense state vector over NetKet's sector."""
-    key = json.dumps([inst["instance_id"], inst["boundary"], inst["params"]], sort_keys=True)
-    if key not in _SPARSE:          # the 4x4 Hubbard matrix takes minutes; build it once
-        system = system or netket_system(inst)
-        _SPARSE[key] = (system, system.hamiltonian.to_sparse())
-    system, M = _SPARSE[key]
-    xs = np.asarray(system.hilbert.all_states())
+    if system is not None:          # used once
+        M = sparse_matrix(system)
+    else:
+        key = json.dumps([inst["instance_id"], inst["boundary"], inst["params"]], sort_keys=True)
+        if key not in _SPARSE:      # the 4x4 Hubbard matrix takes minutes; build it once
+            system = netket_system(inst)
+            _SPARSE[key] = (system, sparse_matrix(system))
+        system, M = _SPARSE[key]
+    xs = all_states(system)
     nmap = MPS.NetKetMap(system, np.asarray(order), basis)
     psi = np.empty(len(xs), dtype=np.result_type(*tensors))
     for a in range(0, len(xs), chunk):
@@ -716,6 +750,9 @@ if __name__ == "__main__":
         tests += ITENSOR
     if "--bench" in sys.argv:
         tests += [bench]
+    if "--part" in sys.argv:            # K/M: every M-th test from the K-th on, for tests/ci.py
+        k, m = map(int, sys.argv[sys.argv.index("--part") + 1].split("/"))
+        tests = tests[k::m]
     j1j2_file = None
     for fn in tests:
         t0 = time.perf_counter()

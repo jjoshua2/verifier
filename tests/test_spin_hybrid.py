@@ -209,10 +209,10 @@ def test_pair_records_both_flags_in_plan_and_scores(tmp_path, monkeypatch):
             return 1
         first, _ = hybrid_cards(inst)
         first["seed"] = 1
-        first["research"] = json.loads((out / "plan.json").read_text())["provenance"]
         for key in ("guided_burn", "guided_production"):
             first[key]["guide_sha256"] = R.file_digest(path)
         first["guided_production"]["physical_refresh"]["guide_sha256"] = R.file_digest(path)
+        R.stamp(inst, first, json.loads((out / "plan.json").read_text())["provenance"])
         (out / "first.json").write_text(json.dumps(first))
         return 0
 

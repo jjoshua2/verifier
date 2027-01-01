@@ -64,9 +64,14 @@ def card(inst, fields, *, mps=False):
                  qr_log_norm_squared=0., mean_total=c["energy_total"], stderr_total=0.,
                  imag_mean=0., imag_stderr=0., imag_max=0., z=0.))
     if not mps:
-        if inst["model"] in R.I.HEG_MODELS or R.MOL.is_continuum_hydrogen(inst):
+        if inst["model"] in R.I.HEG_MODELS or R.MOL.is_continuum_hydrogen(inst) or R.I.in_space(inst):
             names = ["kinetic_paths", "kinetic_estimators", "continuity", "gradient", "compression", "antisymmetry"]
             names += ["madelung", "twist", "repeat"] if inst["model"] in R.I.HEG_MODELS else ["coulomb", "decay"]
+            if R.I.in_space(inst):
+                names.append("floor")
+                if inst["params"].get("variant"):
+                    names.append("pseudopotential")
+                c["thin"] = R.AT.thin_of(R.AT.molecule_of(inst))
             c["physics_gates"] = [{"name": name, "pass": True} for name in names]
             if inst["model"] in R.I.HEG_MODELS:
                 from qrec_verify import heg_crowding as HC, heg_spins as HS
@@ -100,3 +105,10 @@ def card(inst, fields, *, mps=False):
             c["repeat_check"] = {"pass": True, "n": n, "max_diff": 0., "tol": repeat["tol"]}
     R.stamp(inst, c, meta)
     return c
+
+
+def comparison_pair(inst, energy):
+    """Two stamped cards for testing record rules without bypassing the pair audit."""
+    return tuple(card(inst, dict(seed=k, energy_per_site=energy, sigma_per_site=1e-4,
+                                 status="pass", state_hash="x", variant=v, qualified=True))
+                 for k, v in ((1, "first"), (2, "second")))
