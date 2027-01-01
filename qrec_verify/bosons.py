@@ -60,7 +60,7 @@ def params(inst: dict) -> dict:
         raise ValueError(f"{inst['instance_id']}: expected t = 1 and {sorted(names)}, found {p}")
     if model == "BoseHubbard":
         out, counts = dict(U=float(p["U"]), n_b=int(p["N_b"])), [p["N_b"]]
-        most = n * MAX_OCC
+        most = n * (MAX_OCC // 4)                     # fuller ones would feel the cutoff; QMBL's have one a site
     else:
         out = dict(U=float(p.get("U", 0.0)), w=float(p["w"]), g=float(p["g"]),
                    n_dn=int(p["N"] if spinless else p["N_dn"]), n_up=None if spinless else int(p["N_up"]))
@@ -191,7 +191,7 @@ def describe(inst: dict, second: bool) -> str:
 def _starts(meta: dict, n: int, key):
     """Candidates for the start of one chain, in the order in which the sampler tries them: particles on random sites
     with phonons from a Poisson distribution around the classical (g n_i / w)^2, then with fewer phonons, then the same
-    with evenly spaced particles. Bosons start on random sites, or evenly spread where that exceeds MAX_OCC."""
+    with evenly spaced particles."""
     import jax
     import jax.numpy as jnp
     k = jax.random.split(key, 4)
@@ -199,8 +199,7 @@ def _starts(meta: dict, n: int, key):
         where = jax.random.randint(k[0], (6, meta["n_b"]), 0, n)
         z = jax.vmap(lambda w: jnp.zeros(n, jnp.int32).at[w].add(1))(where)
         even = jnp.full(n, meta["n_b"] // n).at[jax.random.permutation(k[1], n)[:meta["n_b"] % n]].add(1)
-        z = jnp.where(jnp.max(z, axis=1, keepdims=True) > MAX_OCC, even, z)
-        return jnp.concatenate([z, even[None]]).astype(jnp.int32)
+        return jnp.concatenate([z, even[None].astype(jnp.int32)])
     counts = [meta["n_dn"], meta["n_up"]][:meta["blocks"]]
     shift, out = jax.random.randint(k[2], (len(counts),), 0, n), []
     for even in (False, True):

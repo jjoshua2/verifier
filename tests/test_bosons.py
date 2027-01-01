@@ -185,16 +185,6 @@ def test_full_size(iid):
     assert I.expected_dof(inst) == int(re.search(r"_[feb](\d+)", iid)[1])
 
 
-def test_almost_full_sites():
-    """One boson short of 127 on all three sites, psi = 1 on the three rows. Most random starts would not fit a byte."""
-    inst = instance("BoseHubbard/chain_3_O_b380_U1")
-    state = EX._jax_module()(apply_fn=lambda p, x: jnp.zeros(len(x), complex)), {"params": {"tree": {}}}
-    for second in (False, True):
-        card = score(inst, state, second, 8192)
-        want = 127 * 126 + 126 * 125 / 2 - 127 * 4 / 3
-        assert card["qualified"] and abs(card["energy_total"] - want) < 4.5 * card["sigma_total"] < 10
-
-
 def test_energy_below_the_floor_fails(monkeypatch):
     inst = instance("BoseHubbard/chain_4_O_b2_U1")
     rows, index, H = exact(inst, 2)
@@ -211,6 +201,12 @@ def test_other_hamiltonians_are_refused(change):
     inst = instance("Holstein/chain_6_P_f1_w1_g1")
     with pytest.raises(ValueError):
         Hm.build(dict(inst, **dict(change, params=dict(inst["params"], **change.get("params", {})))))
+
+
+def test_boson_filling_near_the_cutoff_is_refused():
+    assert B.known_state(instance("BoseHubbard/chain_3_P_b93_U1"))["pass"]
+    with pytest.raises(ValueError):
+        Hm.build(instance("BoseHubbard/chain_3_P_b94_U1"))
 
 
 def test_command_line(tmp_path):
