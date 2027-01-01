@@ -1,0 +1,16 @@
+[
+  {
+    "pr": "523",
+    "instance": "J1J2/rectangular-8x16_128_PO_0.5",
+    "weights": "https://github.com/jjoshua2/qmbl-artifacts/releases/download/v2026.12-cylinder-dmrg/J1J2-rectangular-8x16_128_PO_0.5-D952.h5",
+    "instancefile": [
+      "instances",
+      "e58970dc550ee720fda54dd8b9d4310d13267df2",
+      "8f93cdc52874c5da118c520485f6ce9b5d2eda16",
+      "data/J1J2/rectangular-8x16_128_PO_0.5.json"
+    ],
+    "instancefile_digest": "4024a77e762ba4db5b9b7305fa8f69358873bb2be8726ad1cddab73a55ef1d9a",
+    "sha": "a2972fb9018e94b556177c3ef117a966b5b9df83e62174009197407691531a31",
+    "group": 0
+  }
+]
