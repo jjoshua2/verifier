@@ -292,6 +292,27 @@ open-problems maintainer/publish.mjs DETERMINISTIC_RTOL). A deterministic entry 
 contraction) equal to the exact energy has no error bar, and float rounding put TFIsing/chain_8_P_2 1e-15 below it
 (Open Problems #67), which v1.14.3 flagged as a bug. Nothing else changes.
 
+## Phonons and bosons (`qrec_verify/bosons.py`)
+
+QMBL's `Holstein`, `HubbardHolstein` and `BoseHubbard` instances (80) are scored like the other lattice models: NetKet's estimator
+in the first measurement, the verifier's own in the second, on one compiled operator.
+- **Cutoff.** The boson space is infinite. The verifier projects onto at most 127 bosons on a site (P) in the sampler and in
+  the local energy, so it measures <P psi|H|P psi> / <P psi|P psi>, an upper bound for any psi. P in the sampler only would
+  give <P psi|H|psi> / <P psi|P psi>, which has no bound; a test holds a state that falls 0.2 below the ground state that way.
+  The card states `max_occupation`.
+- **Start.** Random electrons with Poisson phonons around (g n / w)^2. psi may vanish there, so a chain takes the first of
+  twelve such starts where psi is finite.
+- **Samplers.** First: hops and exchanges along bonds, one phonon at a time, 64 chains. Second: pairs of sites at any distance,
+  2 or 3 phonons at once, and a window of sites turned by one, 128 chains. Pairs are drawn as 1 / distance: with equal chances
+  a charge order 2020 / 0202 on 8 sites flipped too rarely (R-hat 1.5 after 256 sweeps, 1.05 now).
+- **`floor`** (physics_gates): an energy more than 3 sigma below a proven lower bound fails. Each oscillator's square is
+  completed; bosons sit in the lowest level with the most even filling. Far from tight.
+- **Known state** (`info`, `neel-check`): shifted oscillators around fixed electrons, or all bosons in the uniform orbital, on
+  the instance itself, exact on every configuration.
+- **Checked against** an exact diagonalisation from Kronecker products (`tests/test_bosons.py`): every matrix element on nine
+  small systems, and the energies of their ground states and of other states with both samplers.
+- **Open.** Weight that no chain reaches stays unseen, as for the fermion models: there is no tempering.
+
 ## Open: ways not closed yet
 
 - **Weight the compression maps do not reach** (v1.13 sees only what its maps reach). Continuous space: a cluster
