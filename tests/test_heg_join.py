@@ -43,3 +43,21 @@ def test_crowding_pair_audit(enabled, verdict):
     b["heg_crowding"] = old
     assert b["physics_gates"].pop()["name"] == "crowded_starts"
     assert not combine(inst, a, b)["accelerated_pair"]
+
+
+def test_no_heg_crowding_disqualifies_non_accelerated_pair():
+    """Skipping crowded starts on request must not produce a verified or claim_ready pair."""
+    from research_cards import card
+    inst = {"instance_id": "HEG3D/sc_14_0_14_rs1", "model": "HEG3D", "lattice": "sc",
+            "boundary": "P", "n_sites": 14, "params": {"N_up": 14, "N_dn": 0, "rs": 1.0}, "rows": []}
+    base = dict(energy_per_site=-0.5, sigma_per_site=1e-4, status="pass", qualified=True, state_hash="s")
+    a = card(inst, dict(base, seed=1, variant="first"))
+    b = card(inst, dict(base, seed=2, variant="second"))
+    ok = combine(inst, a, b)
+    assert ok["verified"] and ok["claim_ready"], ok["problems"]
+    for c in (a, b):
+        c["research"]["heg_crowding"] = False
+        evidence(inst, c, "heg_crowding", HC.NOT_RUN)
+    skipped = combine(inst, a, b)
+    assert not skipped["verified"] and not skipped["claim_ready"] and not skipped["new_record"]
+    assert any("crowded-start check was skipped" in p for p in skipped["problems"]), skipped["problems"]
