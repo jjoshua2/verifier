@@ -111,10 +111,34 @@ def test_bounded_spin_sampler_preserves_energies_and_gauge(tmp_path, monkeypatch
 
 def test_block_workspace_limits_both_qr_and_samples():
     from types import SimpleNamespace
-    plan = SimpleNamespace(n=128, sectors=[{i: range(722) for i in range(5)}], stored_gb=lambda: 3.544)
+    plan = SimpleNamespace(n=128, complex=False, sectors=[{i: range(722) for i in range(5)}], stored_gb=lambda: 3.544)
     assert 2 * plan.stored_gb() + 16e-9 * 512 * 3610 * 64 > 8
     cfg = MPS.spin_check_memory(plan, 512, 8.)
     assert cfg["gb"] <= 8 and 512 <= cfg["max_rows"] < 32768
     assert MPS.spin_check_memory(plan, 32768, 8.)["gb"] > 8
     plan.sectors = [{0: range(3610)}]
     assert MPS.spin_check_memory(plan, 512, 8.)["gb"] > 8
+
+
+def test_mixed_spin_blocks_budget_the_promoted_canonical_copy(tmp_path):
+    """The file can store a real prefix followed by a single complex tensor."""
+    import h5py
+    from test_mps import fake_inst, random_sector_mps, row_order
+    from qrec_verify import mps_blocks as B
+    inst = fake_inst("J1J2", 3, 4, "PO", J1=1., J2=0.5)
+    ts = random_sector_mps(12, "spin-half", [6], 1, np.random.default_rng(12))
+    path = write_mps(str(tmp_path / "mixed.h5"), ts, row_order(3, 4), "spin-half")
+    with h5py.File(path, "r+") as f:
+        del f["tensors/11"]
+        f["tensors/11"] = ts[-1] * np.exp(0.37j)
+    mps = MPS.load(path, inst)
+    plan = B.Plan(mps.tensor, 12, MPS.mpo_for(inst, mps).W, mps.basis)
+    canonical = B.Sampler(plan)
+    actual = sum(b.nbytes for site in canonical.B for b in site.values()) / 1e9
+    assert actual > plan.stored_gb()
+    # The original estimate left room for only a second copy at stored precision.
+    scratch = 16 * (8 + 4 * plan.n + 16) * 512 / 1e9
+    cap = 2 * plan.stored_gb() + scratch + 1e-10
+    estimate = MPS.spin_check_memory(plan, 512, cap)
+    assert estimate["gb"] > cap
+    assert estimate["gb"] + 1e-14 >= plan.stored_gb() + actual + scratch

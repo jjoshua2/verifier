@@ -949,7 +949,12 @@ def spin_check_memory(plan, n_samples, room_gb):
     # Live vectors, two branches, selection, regrouping and scratch.
     # Count the indices and both padded and mapped configurations too.
     per_row = 16 * (8 * width + 4 * plan.n + 16)
-    held = 2 * plan.stored_gb()
+    # A complex carry from the right promotes even real blocks to complex128.
+    # Reduced QR cannot increase block dimensions, but can double item size.
+    stored = plan.stored_gb()
+    canonical = (16 * sum(b.size for site in plan.blocks for b in site.values()) / 1e9
+                 if plan.complex else stored)
+    held = stored + canonical
     rows = 32768
     while rows > n_samples and held + max(qr, rows * per_row) / 1e9 > room_gb:
         rows = max(n_samples, rows // 2)

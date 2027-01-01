@@ -42,6 +42,8 @@ Pairing also checks the chosen instance and units before comparing energies.
   and the whole chunk falls back on disagreement. See sampling.single_flip_rows.
   Unrotated spin-half blocks size the sampling work from the largest charge sector
   and the QR workspace, under the existing 8 GB ceiling. See cost.spin_sampling.
+  A complex QR carry can promote real tensors. For mixed storage the budget
+  includes a complex128 canonical copy in addition to the original blocks.
   The sampler keeps every draw, tiles NetKet connections and evaluates all
   nonzero matrix elements. A sector or connection list that cannot fit is
   reported as a skipped check. The independent total-spin-z check reuses
