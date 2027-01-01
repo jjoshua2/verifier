@@ -219,14 +219,19 @@ def test_the_note_on_listed_energies():
     assert not any("note" in A.info(BY[k]) for k in ("Li_q0_s1_none_ecepp", "Be_q0_s0_none_eceppnocpp"))
 
 
+def scores_of(inst, **more):
+    """Two score cards of the instance that agree."""
+    from qrec_verify import research as R
+    return [dict(instance_id=inst["instance_id"], hamiltonian_sha256=R.hamiltonian_digest(inst), seed=k, energy_per_site=-1.02, sigma_per_site=1e-4,
+                 status="pass", state_hash="x", variant=n, **more) for k, n in ((1, "first"), (2, "second"))]
+
+
 def test_no_record_where_the_listed_energy_has_another_hamiltonian():
     """A pair of a beryllium row with core polarization says so and claims nothing. The same numbers do get a gap without it."""
     import op_verify as OV
     for v, other in (("ecepp", True), ("eceppnocpp", False)):
         inst = BY[f"Be_q0_s0_none_{v}"]
-        a, b = (dict(seed=k, energy_per_site=-1.02, sigma_per_site=1e-4, status="pass", state_hash="x", variant=n)
-                for k, n in ((1, "first"), (2, "second")))
-        r = OV.combine(inst, a, b)
+        r = OV.combine(inst, *scores_of(inst))
         assert ("cannot be compared" in r.get("listed_energies", "")) == other == (r["gap"] is None)
         assert not (other and r["new_record"]) and (r["target"] is None) == other
 
@@ -239,9 +244,7 @@ def test_no_claim_where_the_listed_energy_has_another_hamiltonian(monkeypatch, v
     monkeypatch.setattr(OV.R, "audit", lambda *a, **k: [])
     inst = BY[f"Be_q0_s0_none_{v}"]
     inst = inst if listed else dict(inst, rows=[])
-    a, b = (dict(seed=k, energy_per_site=-1.02, sigma_per_site=1e-4, energy_total=-1.02, sigma_total=1e-4, status="pass", state_hash="x",
-                 variant=n, qualified=True) for k, n in ((1, "first"), (2, "second")))
-    r = OV.combine(inst, a, b)
+    r = OV.combine(inst, *scores_of(inst, energy_total=-1.02, sigma_total=1e-4, qualified=True))
     assert r["verified"] and r["claim_ready"] != other
     assert bool(r.get("first_state_candidate")) == (not other and not listed) and bool(r["new_record"]) == (not other and listed)
 
