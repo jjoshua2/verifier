@@ -15,7 +15,7 @@ import subprocess
 from . import stats, external as EX, resume
 from . import atoms as AT, continuum as CT, instance as I, molecule as MOL, quantum_dot as QD, score as SC, solids as SO
 
-VERSION = "research 2.11.0 (based on QMBL v1.14.3)"
+VERSION = "research 2.12.0 (based on QMBL v1.14.3)"
 ROOT = Path(__file__).resolve().parent.parent
 
 

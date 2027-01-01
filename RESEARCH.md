@@ -5,6 +5,16 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
+## Research-stable 2.12.0
+
+Use this revision for new runs. Resume existing jobs with the exact runtime, inputs and command that started them.
+Since 2.11.0, `--plain` spin scores and pairs save progress about every 30 minutes, during warm-up and production,
+and the same command continues from the save. A save from another state, settings or verifier version is refused.
+An unbroken `--plain` run samples as before. Spin-half MPS sampling checks size their batches from the largest
+charge sector and the QR workspace under the existing memory ceiling, keep every draw, and report a check that
+cannot fit as skipped. `--plain` keeps the original sampling batches. The other changes since 2.11.0 are test
+fixtures and the GitHub test groups.
+
 ## Research-stable 2.11.0
 
 Use this revision for new runs. Resume existing jobs with the exact runtime, inputs and command that started them.
