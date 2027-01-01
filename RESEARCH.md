@@ -5,6 +5,15 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
+## Research-stable 2.12.1
+
+Use this revision for new runs. Resume existing jobs with the exact runtime, inputs and command that started them.
+Since 2.12.0, the isolated state process drops all capabilities and sets `no_new_privs` before running the state (#74).
+This requires `setpriv` from util-linux. Frames returned by the state process are limited to 256 MiB by default,
+adjustable with `QMBL_MAX_FRAME_BYTES`. A non-accelerated pair in which either sampler skipped the crowded-start
+check cannot be verified or claim-ready (#72). `continuum.potential_energies` reuses its JIT-compiled Ewald map,
+giving the same energies (#76).
+
 ## Research-stable 2.12.0
 
 Use this revision for new runs. Resume existing jobs with the exact runtime, inputs and command that started them.
