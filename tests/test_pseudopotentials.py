@@ -221,11 +221,11 @@ def test_the_note_on_listed_energies():
 
 def test_no_record_where_the_listed_energy_has_another_hamiltonian():
     """A pair of a beryllium row with core polarization says so and claims nothing. The same numbers do get a gap without it."""
+    from research_cards import comparison_pair
     import op_verify as OV
     for v, other in (("ecepp", True), ("eceppnocpp", False)):
         inst = BY[f"Be_q0_s0_none_{v}"]
-        a, b = (dict(seed=k, energy_per_site=-1.02, sigma_per_site=1e-4, status="pass", state_hash="x", variant=n)
-                for k, n in ((1, "first"), (2, "second")))
+        a, b = comparison_pair(inst, -1.02)
         r = OV.combine(inst, a, b)
         assert ("cannot be compared" in r.get("listed_energies", "")) == other == (r["gap"] is None)
         assert not (other and r["new_record"]) and (r["target"] is None) == other
@@ -233,17 +233,27 @@ def test_no_record_where_the_listed_energy_has_another_hamiltonian():
 
 @pytest.mark.parametrize("listed", [True, False])
 @pytest.mark.parametrize("v,other", [("ecepp", True), ("eceppnocpp", False)])
-def test_no_claim_where_the_listed_energy_has_another_hamiltonian(monkeypatch, v, other, listed):
+def test_no_claim_where_the_listed_energy_has_another_hamiltonian(v, other, listed):
     """A pair without any problem is verified. It is ready for a claim only where the listed energies mean the same, listed or not."""
+    from research_cards import comparison_pair
     import op_verify as OV
-    monkeypatch.setattr(OV.R, "audit", lambda *a, **k: [])
     inst = BY[f"Be_q0_s0_none_{v}"]
     inst = inst if listed else dict(inst, rows=[])
-    a, b = (dict(seed=k, energy_per_site=-1.02, sigma_per_site=1e-4, energy_total=-1.02, sigma_total=1e-4, status="pass", state_hash="x",
-                 variant=n, qualified=True) for k, n in ((1, "first"), (2, "second")))
+    a, b = comparison_pair(inst, -1.02)
     r = OV.combine(inst, a, b)
     assert r["verified"] and r["claim_ready"] != other
     assert bool(r.get("first_state_candidate")) == (not other and not listed) and bool(r["new_record"]) == (not other and listed)
+
+
+def test_mixed_pseudopotential_pair_has_no_comparison():
+    from research_cards import comparison_pair
+    import op_verify as OV
+    inst = BY["Be_q0_s0_none_eceppnocpp"]
+    a, _ = comparison_pair(inst, -1.02)
+    _, b = comparison_pair(BY["Be_q0_s0_none_ecepp"], -1.02)
+    assert a["hamiltonian_sha256"] != b["hamiltonian_sha256"]
+    r = OV.combine(inst, a, dict(b, instance_id=inst["instance_id"]))
+    assert not r["verified"] and not r["new_record"] and "gap" not in r and "energy_total" not in r
 
 
 def test_a_basis_instance_has_no_such_note():

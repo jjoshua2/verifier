@@ -1275,6 +1275,14 @@ files, validate transitive imports or eliminate selection bias.
 
 ## Reproduce the checks in a full checkout
 
+GitHub runs every test file on each pull request and on each push to `research-stable` (`.github/workflows/tests.yml`), split into groups
+that run side by side. Some files hold checks that run only when they are started as scripts, covered by `scripts` and the three `adapter-*` jobs. Each adapter job also checks the Flax reference. A branch named `ci/...` runs them without a pull request. `python tests/ci.py GROUP` is the same on your own machine.
+The adapter CLI checks compare 16,384 or more draws to full summation. The JAX job requires a qualified spin result with the normal warm-up.
+The other jobs compare 256-sweep spin screens against Flax, including any failed gates.
+The H10 comparison against Hartree–Fock uses 32 test sweeps and 8,192 draws. Its qualification and four-sigma checks still apply.
+The large impurity test runs alone after the parallel scripts. Only Julia is optional among the requested CI adapters.
+The full pairs behind `QMBL_FULL_PAIR=1` and `QMBL_LOWER_FULL=1` stay out and show as skipped.
+
 ```bash
 python -m pip install -r requirements-test.txt -r requirements-mps.txt
 python -m pytest -q tests/test_research.py tests/test_zero_mean.py tests/test_pair.py

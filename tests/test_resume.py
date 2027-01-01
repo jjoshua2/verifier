@@ -359,8 +359,16 @@ def test_a_full_disk_does_not_end_the_run(tmp_path, monkeypatch, capfd):
 def test_no_progress_for_other_models_and_diagnostics(tmp_path):
     for model in ("HEG2D", "HEG3D", "QDot2D", "Hchain", "Hsheet", "Impurity"):
         assert model not in resume.MODELS
-    card = {"resumed_at": []}
-    assert any("record of stops" in e for e in op_verify.R.audit_card({"instance_id": "x", "model": "HEG3D"}, card, "A"))
+    # Gas progress uses a separate checkpoint format. An uninterrupted run has
+    # an empty history, while a claimed stop off the burn boundary is invalid.
+    from research_cards import card
+    inst = dict(instance_id="test/gas", model="HEG3D", lattice="sc", n_sites=14, boundary="P",
+                params={"N_up": 7, "N_dn": 7, "rs": 30}, rows=[])
+    c = card(inst, dict(seed=2, variant="first", energy_per_site=-.1, sigma_per_site=.001,
+                        qualified=True, state_hash="fixture", status="pass", resumed_at=[]))
+    assert not op_verify.R.audit_card(inst, c, "A")
+    c["resumed_at"] = [dict(burn=1, blocks=0)]
+    assert any("record of stops" in e for e in op_verify.R.audit_card(inst, c, "A"))
 
 
 def test_integer_configurations_need_no_rounding():
