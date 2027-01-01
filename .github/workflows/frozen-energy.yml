@@ -1,46 +1,100 @@
-name: Frozen two-spin record energies
+name: Frozen 495 AVX-512 recovery
 on:
   push:
-    branches: [audit/dec31-heg-records]
-    paths: ['.github/workflows/frozen-energy.yml', 'mixed-records.json', 'frozen_pair.py']
+    branches: [audit/dec31-heg495-budget]
+    paths: ['.github/workflows/frozen-energy.yml']
 permissions:
   contents: read
 concurrency:
-  group: frozen-spin-${{ github.ref }}
+  group: frozen-495-dec31-recovery
   cancel-in-progress: false
+env:
+  OPENBLAS_NUM_THREADS: '1'
+  MKL_NUM_THREADS: '1'
+  OMP_NUM_THREADS: '4'
+  OMP_WAIT_POLICY: passive
+  NUMBA_NUM_THREADS: '1'
+  JAX_ENABLE_X64: '1'
 jobs:
-  replay:
-    name: Verify submission ${{ matrix.pr }}
+  # Only the first compatible host runs the pair. No repetition after sampling starts.
+  host1:
+    name: Frozen 495 / host 1
+    if: github.run_attempt == 1
     runs-on: ubuntu-22.04
     timeout-minutes: 354
-    strategy:
-      fail-fast: false
-      max-parallel: 8
-      matrix:
-        pr: [495, 44, 328, 49, 329, 50, 330, 52, 331, 65, 332, 333, 454, 456]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    outputs: &match
+      mismatch: ${{ steps.hw.outputs.mismatch }}
+    steps: &check
+      - id: hw
+        run: |
+          set -euo pipefail
+          flags=$(grep -m1 '^flags' /proc/cpuinfo)
+          for isa in avx512f avx512dq avx512bw avx512vl; do
+            if [[ " $flags " != *" $isa "* ]]; then
+              echo "No $isa. No measurements."
+              echo "mismatch=yes" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          test "$(nproc)" -ge 4
+          echo 'mismatch=no' >> "$GITHUB_OUTPUT"
+      - if: steps.hw.outputs.mismatch == 'no'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      - if: steps.hw.outputs.mismatch == 'no'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.13"
           cache: pip
           cache-dependency-path: requirements.txt
-      - run: python -m pip install -r requirements.txt
-      - run: python -u frozen_pair.py ${{ matrix.pr }}
-        timeout-minutes: 335
-        env:
-          OPENBLAS_NUM_THREADS: 1
-          MKL_NUM_THREADS: 1
-          OMP_NUM_THREADS: 1
-          NUMBA_NUM_THREADS: 1
-          JAX_ENABLE_X64: 1
-      - if: always()
+      - if: steps.hw.outputs.mismatch == 'no'
+        run: python -m pip install -r requirements.txt
+      - if: steps.hw.outputs.mismatch == 'no'
+        run: python -u frozen_pair.py 495
+        timeout-minutes: 340
+      - if: always() && steps.hw.outputs.mismatch == 'no'
         uses: actions/upload-artifact@v4
         with:
-          name: record-${{ matrix.pr }}
-          path: receipt
-          include-hidden-files: true
+          name: pair-495
+          path: |
+            receipt/plan.json
+            receipt/first.json
+            receipt/second.json
+            receipt/summary.json
+            receipt/entry.json
           if-no-files-found: warn
           retention-days: 45
+  host2:
+    name: Frozen 495 / host 2
+    needs: host1
+    if: github.run_attempt == 1 && needs.host1.outputs.mismatch == 'yes'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 354
+    outputs: *match
+    steps: *check
+  host3:
+    name: Frozen 495 / host 3
+    needs: host2
+    if: github.run_attempt == 1 && needs.host2.outputs.mismatch == 'yes'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 354
+    outputs: *match
+    steps: *check
+  host4:
+    name: Frozen 495 / host 4
+    needs: host3
+    if: github.run_attempt == 1 && needs.host3.outputs.mismatch == 'yes'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 354
+    outputs: *match
+    steps: *check
+  exhausted:
+    needs: host4
+    if: needs.host4.outputs.mismatch == 'yes'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 2
+    steps:
+      - run: |
+          echo "No compatible host. Neither sampler started."
+          exit 1
