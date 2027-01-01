@@ -44,8 +44,9 @@ SHARED_FROM = 150               # coordinates from which that is faster
 DIRECTIONS_SECONDS = 600        # for the child to export it
 MEMORY_SHARE = 0.4              # of the free memory, at most, for one configuration
 DIRECTIONS, DIRECTIONS_SIZE = 32, 5_000_000     # at a time, at most, and times coordinates^2 for the memory: 16 at 543
-NS_DESC = ("child process in its own user, mount, network and PID namespaces (unshare -rmnpf); the scorer's "
-           "files read-only to it")
+MAX_FRAME_BYTES = int(os.environ.get("QMBL_MAX_FRAME_BYTES", 256 * 1024 * 1024))
+NS_DESC = ("child process in its own user, mount, network and PID namespaces (unshare -rmnpf, capabilities dropped); "
+           "the scorer's files read-only to it")
 
 
 def directions_for(d: int) -> int:
@@ -83,7 +84,7 @@ done
 if [ -d /dev/shm ] && mount -t tmpfs -o mode=700 qmbl-child /dev/shm; then
   export HOME=/dev/shm TMPDIR=/dev/shm
 fi
-exec "$@"
+exec setpriv --inh-caps=-all --bounding-set=-all --ambient-caps=-all --no-new-privs "$@"
 '''
 
 
@@ -96,6 +97,8 @@ def _unshare_problem() -> str | None:
     exe = shutil.which("unshare")
     if exe is None:
         return "unshare (util-linux) is not installed"
+    if shutil.which("setpriv") is None:
+        return "setpriv (util-linux) is not installed"
     try:
         r = subprocess.run([exe, "-rmnpf", "--mount-proc", "--kill-child", "sh", "-c", _NS_SCRIPT, "sh", "1",
                             str(ROOT), "true"], capture_output=True, text=True, timeout=60)
@@ -149,11 +152,15 @@ def read_exact(f, n: int, proc=None) -> bytes:
     return bytes(buf)
 
 
-def read_frame(f, proc=None) -> bytes:
+def read_frame(f, proc=None, max_bytes: int | None = None) -> bytes:
+    limit = MAX_FRAME_BYTES if max_bytes is None else max_bytes
     (n,) = struct.unpack("<q", read_exact(f, 8, proc))
+    size = -n if n < 0 else n
+    if size > limit:
+        raise RuntimeError(f"state child sent oversized frame ({size} bytes, limit {limit})")
     if n < 0:
-        raise RuntimeError("state child: " + read_exact(f, -n, proc).decode(errors="replace"))
-    return read_exact(f, n, proc)
+        raise RuntimeError("state child: " + read_exact(f, size, proc).decode(errors="replace"))
+    return read_exact(f, size, proc)
 
 
 class Child:
