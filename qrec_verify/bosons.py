@@ -191,7 +191,7 @@ def describe(inst: dict, second: bool) -> str:
 def _starts(meta: dict, n: int, key):
     """Candidates for the start of one chain, in the order in which the sampler tries them: particles on random sites
     with phonons from a Poisson distribution around the classical (g n_i / w)^2, then with fewer phonons, then the same
-    with evenly spaced particles."""
+    with evenly spaced particles. Bosons start on random sites, or evenly spread where that exceeds MAX_OCC."""
     import jax
     import jax.numpy as jnp
     k = jax.random.split(key, 4)
@@ -199,7 +199,8 @@ def _starts(meta: dict, n: int, key):
         where = jax.random.randint(k[0], (6, meta["n_b"]), 0, n)
         z = jax.vmap(lambda w: jnp.zeros(n, jnp.int32).at[w].add(1))(where)
         even = jnp.full(n, meta["n_b"] // n).at[jax.random.permutation(k[1], n)[:meta["n_b"] % n]].add(1)
-        return jnp.concatenate([z, even[None].astype(jnp.int32)])
+        z = jnp.where(jnp.max(z, axis=1, keepdims=True) > MAX_OCC, even, z)
+        return jnp.concatenate([z, even[None]]).astype(jnp.int32)
     counts = [meta["n_dn"], meta["n_up"]][:meta["blocks"]]
     shift, out = jax.random.randint(k[2], (len(counts),), 0, n), []
     for even in (False, True):
@@ -336,7 +337,8 @@ def known_state(inst: dict, seed: int = 11) -> dict:
         counts = [c for c in (p["n_dn"], p["n_up"]) if c is not None]
         el = np.concatenate([rng.permutation(np.arange(n) < c) for c in counts]).astype(int)
         occ = el.reshape(-1, n).sum(axis=0)
-        x = np.concatenate([np.tile(el, (8, 1)), rng.integers(0, 6, (8, n)) * (occ > 0)], axis=1)
+        m = rng.integers(0, 6, (8, n)) * (occ * p["g"] != 0)          # an unshifted oscillator holds no phonon
+        x = np.concatenate([np.tile(el, (8, 1)), m], axis=1)
         want = np.full(8, p["U"] * np.sum(occ == 2) - p["g"] ** 2 / p["w"] * np.sum(occ ** 2))
         name = "fixed electrons in shifted oscillators"
 
