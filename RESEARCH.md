@@ -40,6 +40,13 @@ Pairing also checks the chosen instance and units before comparing energies.
   A dense Ising check can reuse single-spin environments. The Hamiltonian still
   supplies the connected rows. Each sampled row has a directly recomputed flip
   and the whole chunk falls back on disagreement. See sampling.single_flip_rows.
+  Unrotated spin-half blocks size the sampling work from the largest charge sector
+  and the QR workspace, under the existing 8 GB ceiling. See cost.spin_sampling.
+  The sampler keeps every draw, tiles NetKet connections and evaluates all
+  nonzero matrix elements. A sector or connection list that cannot fit is
+  reported as a skipped check. The independent total-spin-z check reuses
+  stored Sz blocks while contracting its own operator. Use --plain for the
+  original sampling batches and a separately loaded Sz plan.
 * Use an explicit, well-conditioned active orbital frame if the full basis is
   refused. Conditioning and direct Coulomb and exchange probes are diagnostics
   and cannot certify total energy error. A submitted Gaussian kernel must

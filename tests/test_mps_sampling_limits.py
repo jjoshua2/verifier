@@ -55,3 +55,66 @@ def test_undefined_v_score_keeps_energy_and_variance(tmp_path, samples):
     assert card["qualified"] and card["energy_total"] == 0 and card["variance_total"] == pytest.approx(32.)
     assert card["v_score"] is None and card["v_score_reason"] == "energy equals the infinite-temperature reference"
     assert json.loads(json.dumps(card, allow_nan=False))["v_score"] is None
+
+
+@pytest.mark.parametrize("dtype", [float, complex])
+def test_bounded_spin_sampler_preserves_energies_and_gauge(tmp_path, monkeypatch, dtype):
+    from test_mps import fake_inst, random_sector_mps, row_order
+    from qrec_verify import mps_blocks as B
+    inst = fake_inst("J1J2", 3, 4, "PO", J1=1.0, J2=0.5)
+    order = row_order(3, 4)
+    ts = random_sector_mps(12, "spin-half", [6], 3, np.random.default_rng(12), dtype)
+    file = write_mps(str(tmp_path / "test.h5"), ts, order, "spin-half")
+    mps = MPS.load(file, inst)
+    mpo = MPS.mpo_for(inst, mps)
+    plan = B.Plan(mps.tensor, mps.n_sites, mpo.W, mps.basis)
+    assert plan.names == ["Sz"] and not plan.rotated
+    energy = MPS.contract(ts, mpo)["value"]
+    system = Hm.build(inst)
+    options = dict(n_samples=512, seed=123, plan=plan, system=system)
+    expected = MPS.sampling_check(inst, mps, energy, **options)
+    calls = []
+    original = B.Sampler.amplitudes
+
+    def record(self, rows):
+        calls.append(len(rows))
+        return original(self, rows)
+
+    monkeypatch.setattr(B.Sampler, "amplitudes", record)
+    connections = int(system.hamiltonian.max_conn_size)
+    size = connections * 7
+    got = MPS.sampling_check(inst, mps, energy, spin_rows=size, **options)
+    assert 0 < max(calls) <= size and len(calls) > 512 // 7
+    for k in expected.keys() - {"wall_s"}:
+        assert got[k] == pytest.approx(expected[k], abs=1e-11, rel=1e-11), k
+    with pytest.raises(MPS.SpinRowLimit):
+        MPS.sampling_check(inst, mps, energy, spin_rows=connections - 1, **options)
+    # Force a partial final batch and keep enough room for both copies and scratch.
+    room = MPS.spin_check_memory(plan, 512, 0.)["gb"] * 1.01
+    def score(cap):
+        return MPS.evaluate(inst, file, seed=123, n_samples=512, variance="no",
+                            limits=dict(max_gb_sampling=cap), log=lambda _: None)
+    full = score(room)
+    assert full["cost"]["spin_sampling"]["max_rows"] == 512
+    plain = MPS.evaluate(inst, file, seed=123, n_samples=512, variance="no",
+                         fast=False, log=lambda _: None)
+    assert plain["energy_total"] == full["energy_total"]
+    assert abs(plain["sector_deviation"] - full["sector_deviation"]) < 1e-12
+    assert full["sampling"]["z"] == pytest.approx(plain["sampling"]["z"], abs=1e-10)
+    assert full["sampling"]["mean_total"] == pytest.approx(expected["mean_total"], abs=1e-11)
+    assert full["sampling"]["n_samples"] == 512
+    assert abs(full["sampling"]["qr_log_norm_squared"] - full["log_norm"]) < 1e-8
+    refused = score(0.5 * room)
+    assert "sampling" not in refused
+    assert any(g["name"] == "sampling" and g["status"] == "warn" for g in refused["gates"])
+
+
+def test_block_workspace_limits_both_qr_and_samples():
+    from types import SimpleNamespace
+    plan = SimpleNamespace(n=128, sectors=[{i: range(722) for i in range(5)}], stored_gb=lambda: 3.544)
+    assert 2 * plan.stored_gb() + 16e-9 * 512 * 3610 * 64 > 8
+    cfg = MPS.spin_check_memory(plan, 512, 8.)
+    assert cfg["gb"] <= 8 and 512 <= cfg["max_rows"] < 32768
+    assert MPS.spin_check_memory(plan, 32768, 8.)["gb"] > 8
+    plan.sectors = [{0: range(3610)}]
+    assert MPS.spin_check_memory(plan, 512, 8.)["gb"] > 8
