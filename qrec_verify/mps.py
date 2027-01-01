@@ -928,8 +928,42 @@ def single_flip_amplitudes(rc, base, connected, psi0, offset=0):
 
 
 
+class SpinRowLimit(Exception):
+    """The memory budget cannot fit a single padded spin connection list."""
+
+
+def spin_check_memory(plan, n_samples, room_gb):
+    """Leading array sizes for spin-half block sampling, in decimal GB.
+
+    Keep both the original and QR tensors. A reduced QR can only shrink
+    the bond in each sector. Rows in a batch are partitioned by charge
+    and each active row carries a vector in only one sector. The peak at
+    QR is separate from the peak during sampling or connected amplitudes.
+    """
+    widths = [[len(ix) for ix in cut.values()] for cut in plan.sectors]
+    width = max(map(max, widths))
+    squares = max(sum(d*d for d in cut) for cut in widths)
+    # Two carries, their scaled copies, and one QR with at most two
+    # outgoing spin blocks, including concatenation and work arrays.
+    qr = 16 * (4 * squares + 20 * width**2)
+    # Live vectors, two branches, selection, regrouping and scratch.
+    # Count the indices and both padded and mapped configurations too.
+    per_row = 16 * (8 * width + 4 * plan.n + 16)
+    # A complex carry from the right promotes even real blocks to complex128.
+    # Reduced QR cannot increase block dimensions, but can double item size.
+    stored = plan.stored_gb()
+    canonical = (16 * sum(b.size for site in plan.blocks for b in site.values()) / 1e9
+                 if plan.complex else stored)
+    held = stored + canonical
+    rows = 32768
+    while rows > n_samples and held + max(qr, rows * per_row) / 1e9 > room_gb:
+        rows = max(n_samples, rows // 2)
+    gb = held + max(qr, max(rows, n_samples) * per_row) / 1e9
+    return dict(gb=gb, max_rows=rows, sector_width=width, qr_scratch_gb=qr / 1e9)
+
+
 def sampling_check(inst: dict, mps: MPSFile, e_exact: float, n_samples: int, seed: int,
-                   system=None, chunk: int = 64, log=None, plan=None, fast=True) -> dict:
+                   system=None, chunk: int = 64, log=None, plan=None, fast=True, spin_rows=None) -> dict:
     """Perfect samples from the MPS, local energies with the verifier's NetKet Hamiltonian and the
     MPS amplitudes in NetKet's basis; their mean must agree with the exact energy."""
     import jax.numpy as jnp
@@ -944,6 +978,13 @@ def sampling_check(inst: dict, mps: MPSFile, e_exact: float, n_samples: int, see
         system = Hm.System(inst["instance_id"], hi, op, graph, n, n, 1, meta)
     system = system or Hm.build(inst)
     sparse = inst["model"] == "Impurity" or inst["model"] in I.BOSON_MODELS      # much padding: amplitudes of the live rows only
+    if spin_rows is not None:
+        # One padded configuration must fit. Decide before allocating QR tensors.
+        connections = int(system.hamiltonian.max_conn_size)
+        if not 0 < connections <= spin_rows:
+            raise SpinRowLimit(f"one padded row needs {connections} configurations, limit {spin_rows}")
+        chunk = min(chunk, spin_rows // connections)
+        sparse = True
     rng = np.random.default_rng(seed)
     rc = None
     if plan is not None and plan.names and not plan.rotated:
@@ -975,6 +1016,8 @@ def sampling_check(inst: dict, mps: MPSFile, e_exact: float, n_samples: int, see
         xp, mels = H.get_conn_padded(jnp.asarray(xb) if jax_op else xb)
         xp, mels = np.asarray(xp), np.asarray(mels)
         m, c, _ = xp.shape
+        if spin_rows is not None and m * c > spin_rows:
+            raise SpinRowLimit("operator exceeded its advertised connection count")
         i0, s0 = nmap.to_chain(xb)
         psi0 = psi(i0) * s0
         if sparse:
@@ -1124,7 +1167,9 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
     else:
         want = sector_targets(inst)
         charge = mpo.charge if bosons else charge_mpo(mps.basis, mps.n_sites, want)
-        if bosons and plan.names:                   # one copy of a wide state in memory
+        # The diagonal Sz check uses the original unrotated spin sectors.
+        # Share the tensors without sharing the Hamiltonian's contraction.
+        if (bosons and plan.names) or (fast and mps.basis == "spin-half" and plan.names == ["Sz"] and not plan.rotated):
             q = B.contract(plan.other(charge.W))
         else:
             q = B.contract(B.Plan(mps.tensor, mps.n_sites, charge.W, groups)) if plan.names else contract(mps, charge, chunk_bytes=chunk_bytes)
@@ -1148,13 +1193,20 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
     # sampling cross-check with NetKet's Hamiltonian
     blocks = bool(plan.names) and not plan.rotated
     gb_s = (2 * plan.stored_gb() if blocks else 2 * cost["gb_mps"]) + 1e-9 * 16 * n_samples * mps.chi_max * 64
+    spin_rows = None
+    sampling_limit = lim["max_gb_sampling"]
+    if fast and blocks and mps.basis == "spin-half" and n_samples > 0:
+        sampling_limit = min(sampling_limit, lim["max_gb"], plan.stored_gb() + 0.8 * free_gb())
+        bounded = spin_check_memory(plan, n_samples, sampling_limit)
+        cost["spin_sampling"] = dict(bounded, limit_gb=sampling_limit)
+        gb_s, spin_rows = bounded["gb"], bounded["max_rows"]
     if n_samples <= 0:
         gate("sampling", "warn", "skipped (n_samples = 0)")
-    elif gb_s > lim["max_gb_sampling"]:
-        gate("sampling", "warn", f"skipped: needs about {gb_s:.3g} GB > {lim['max_gb_sampling']} GB")
+    elif gb_s > sampling_limit:
+        gate("sampling", "warn", f"skipped: needs about {gb_s:.3g} GB > {sampling_limit} GB")
     else:
         try:
-            s = sampling_check(inst, mps, E, n_samples, seed, log=log, plan=plan, fast=fast)
+            s = sampling_check(inst, mps, E, n_samples, seed, log=log, plan=plan, fast=fast, spin_rows=spin_rows)
             card["sampling"] = s
             # Independent square-root propagation in the opposite direction
             # exposes cancellation that can survive a statistical energy test.
@@ -1170,7 +1222,7 @@ def evaluate(inst: dict, path: str, *, seed: int = 0, n_samples: int = 512, limi
                  f"imaginary mean {s['imag_mean']:+.2g} (limit {im_limit:.2g})")
         except (FloatingPointError, np.linalg.LinAlgError) as exc:
             gate("sampling", "fail", str(exc))
-        except ImportError as exc:
+        except (ImportError, SpinRowLimit) as exc:
             gate("sampling", "warn", f"skipped: {exc}")
 
     square, too_large = None, None
