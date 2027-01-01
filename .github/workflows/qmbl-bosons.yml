@@ -16,10 +16,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: mps-netket, run: "tests/test_mps.py --netket"}
-          - {name: tp_j1j2_snake, run: "tests/one_mps.py tp_j1j2_snake"}
-          - {name: tp_hubbard, run: "tests/one_mps.py tp_hubbard"}
-          - {name: tp_hubbard_antiperiodic, run: "tests/one_mps.py tp_hubbard_antiperiodic"}
+          - {name: physics-plain, run: "tests/test_physics.py"}
+          - {name: physics-1, run: "tests/one.py physics 1/5"}
+          - {name: physics-2, run: "tests/one.py physics 2/5"}
+          - {name: physics-3, run: "tests/one.py physics 3/5"}
+          - {name: physics-4, run: "tests/one.py physics 4/5"}
+          - {name: physics-5, run: "tests/one.py physics 5/5"}
     name: ${{ matrix.name }}
     env:
       JAX_PLATFORMS: cpu
