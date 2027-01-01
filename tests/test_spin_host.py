@@ -8,7 +8,7 @@ import pytest
 
 import run_pair
 from qrec_verify import external as E, hamiltonians as H, instance as I, research as R, score as S
-from research_cards import card, measured_with
+from research_cards import card
 
 jax.config.update("jax_enable_x64", True)
 
@@ -61,7 +61,8 @@ def test_audit_and_cli(tmp_path):
     for variant in ("first", "second"):
         c = card(inst, dict(seed=76, energy_per_site=-.2, sigma_per_site=.001, qualified=True,
                             state_hash="h", status="pass", variant=variant))
-        measured_with(inst, c, framework="c", spin_host_dedup=True)
+        c["research"].update(framework="c", spin_host_dedup=True)
+        R.stamp(inst, c, c["research"])
         assert bool(R.audit_card(inst, c, "test")) == (variant == "first")
         c["spin_host_work"] = dict(requested=66000, evaluated=33000, calls=100)
         assert bool(R.audit_card(inst, c, "test")) == (variant == "second")
@@ -120,9 +121,8 @@ def test_plan_and_score_flags(tmp_path, monkeypatch):
             return 1
         first = card(inst, dict(seed=1, energy_per_site=-.2, sigma_per_site=.001,
                                qualified=True, state_hash="h", status="pass"))
-        first["research"] = json.loads((out/"plan.json").read_text())["provenance"]
-        measured_with(inst, first)
         first["spin_host_work"] = dict(requested=70000, evaluated=46000, calls=700)
+        R.stamp(inst, first, json.loads((out/"plan.json").read_text())["provenance"])
         (out/"first.json").write_text(json.dumps(first))
         return 0
 

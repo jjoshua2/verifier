@@ -90,15 +90,19 @@ def test_spin_check_validates_real_sampler_log_and_phase(change):
 
 def test_card_requires_complete_spin_batch_checks():
     from qrec_verify import research as R
-    from research_cards import card, measured_with
+    from research_cards import card
     inst = I.load("J1J2/square_16_P_0.5")
     c = card(inst, dict(seed=7, energy_per_site=-0.5, sigma_per_site=0.02,
                         qualified=True, state_hash="h", status="pass"))
-    measured_with(inst, c, spin_batch=32, framework="jax")
+    c["research"].update(spin_batch=32, framework="jax")
+    R.stamp(inst, c, c["research"])
     assert R.audit_card(inst, c, "test")
     for i, check in enumerate(c["kernel_checks"]):
         check["spin_batch"] = {"pass": True, "max_diff": 0., "n": (4 if i else 32), "batch": 32}
     assert R.audit_card(inst, c, "test") == []
+    # The same parameters under a different framework need a new state identity.
+    swapped = dict(c, research=dict(c["research"], framework="flax"))
+    assert any("inconsistent state implementation" in e for e in R.audit_card(inst, swapped, "test"))
     first = c["kernel_checks"][0]["spin_batch"]
     for field, bad in (("pass", False), ("n", 31), ("batch", 64), ("max_diff", 1e-6),
                        ("max_diff", float("nan"))):

@@ -1,31 +1,42 @@
-"""The pair audit must retain the orbital dimensions and the independent cut report."""
-from qrec_verify import chem, chem_large, instance as I, research as R
-from research_cards import card
+"""The pair audit must retain the orbital dimensions and independent checks."""
+from copy import deepcopy
+
+import jax
+import numpy as np
+
+from adapters.mps_numpy import write_mps
+from qrec_verify import chem, instance as I, mps, research as R
+
+jax.config.update("jax_enable_x64", True)
 
 
-def test_hydrogen_mps_evidence():
+def test_hydrogen_mps_evidence(tmp_path):
     inst = I.load("Hchain/chain_10_O_R1.8_ccpvtz")
-    c = card(inst, dict(energy_per_site=-.1, sigma_per_site=0., seed=2,
-                        status="warn", qualified=True, state_hash="h"), mps=True)
-    c["orbitals"] = dict(n=12, basis_functions=140, kind="the file's own")
-    c["integral_checks"] = dict(overlap_min=.25, overlap_max=2., coefficient_norm=2., orthogonality_error=1e-13, columns=[0, 1, 2],
-                                tolerance=chem.INTEGRAL_TOL, max_coulomb_error=0., max_exchange_error=0., min_self=0., max_asymmetry=0.)
-    sample = dict(seed=2, n_samples=64, connected_per_sample=chem_large.n_connected(12, 5, 5), mean_total=c["energy_total"],
-                  stderr_total=0., sample_variance_total=0., imag_mean=0., imag_stderr=0., imag_max=0., z=0.)
-    c.update(cut=6, second_cut=dict(cut=4, energy_total=c["energy_total"]), n_samples=64, sampling=sample)
-    gates = [g for g in c["gates"] if g["name"] != "second cut"]
+    # Retain the twelve best-conditioned directions of the 140-function basis.
+    s, u = np.linalg.eigh(chem.molecule(inst).intor("int1e_ovlp"))
+    frame = u[:, -12:] / np.sqrt(s[-12:])
+    tensors = [np.eye(4)[i].reshape(1, 4, 1) for i in [3, 0] * 5 + [0, 0]]
+    path = write_mps(str(tmp_path / "chain.h5"), tensors, range(12), "electron", orbitals=frame)
+    c = mps.evaluate(inst, path, seed=2, n_samples=32, log=lambda *_: None)
+    meta = dict(instance_sha256=R.fingerprint(inst), verifier_sha256=R.source_digest(),
+                checkpoint_sha256=R.file_digest(path), dependencies={"test": "1"})
+    R.stamp(inst, c, meta)
+    assert c["orbitals"] == dict(n=12, basis_functions=140, kind="the file's own")
+    assert c["cut"] == 6 and c["second_cut"]["cut"] == 4 and c["sampling"]["n_samples"] == 32
+    assert c["qualified"] and c["full_budget"] and not R.audit_card(inst, c, "A")
 
-    def errors(status, **change):
-        """Of the card, scored again, with this verdict on the second cut"""
-        new = dict(c, gates=gates + ([dict(name="second cut", status=status)] if status else []), **change)
-        if status == "warn":
-            del new["second_cut"]
-        R.stamp(inst, new, new["research"])
-        return R.audit_card(inst, new, "A")
+    missing = deepcopy(c)
+    missing["gates"] = [g for g in c["gates"] if g["name"] != "second cut"]
+    assert R.audit_card(inst, missing, "A")
 
-    assert errors(None)
-    assert not errors("pass")
-    assert not errors("warn")
-    assert errors("warn", sampling=None)
-    assert errors("pass", orbitals=dict(c["orbitals"], n=129))
-    assert errors("pass", orbitals=None)
+    # If cost precludes the cut, the independent sample must still be sufficient.
+    del c["second_cut"]
+    next(g for g in c["gates"] if g["name"] == "second cut").update(status="warn", detail="skipped on cost")
+    R.stamp(inst, c, meta)
+    assert c["full_budget"] and not R.audit_card(inst, c, "A")
+    short = dict(c, n_samples=31, sampling=dict(c["sampling"], n_samples=31))
+    R.stamp(inst, short, meta)
+    assert not short["full_budget"] and R.audit_card(inst, short, "A")
+    assert R.audit_card(inst, dict(c, orbitals=dict(c["orbitals"], n=129)), "A")
+    del c["orbitals"]
+    assert R.audit_card(inst, c, "A")
