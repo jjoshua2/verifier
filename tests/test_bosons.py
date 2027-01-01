@@ -178,11 +178,21 @@ def test_cutoff_cannot_lower_the_energy(monkeypatch, second):
 
 
 @pytest.mark.parametrize("iid", ["Holstein/chain_60_O_e4_w1_g1", "HubbardHolstein/chain_504_A_e504_U2_w5_g3.16228",
-                                 "BoseHubbard/square_400_P_b400_U16.8"])
+                                 "BoseHubbard/square_400_P_b400_U16.8", "Holstein/chain_6_P_f3_w1_g0"])
 def test_full_size(iid):
     inst = instance(iid)
     assert B.known_state(inst)["pass"] and I.per_site_divisor(inst) == inst["n_sites"]
     assert I.expected_dof(inst) == int(re.search(r"_[feb](\d+)", iid)[1])
+
+
+def test_almost_full_sites():
+    """One boson short of 127 on all three sites, psi = 1 on the three rows. Most random starts would not fit a byte."""
+    inst = instance("BoseHubbard/chain_3_O_b380_U1")
+    state = EX._jax_module()(apply_fn=lambda p, x: jnp.zeros(len(x), complex)), {"params": {"tree": {}}}
+    for second in (False, True):
+        card = score(inst, state, second, 8192)
+        want = 127 * 126 + 126 * 125 / 2 - 127 * 4 / 3
+        assert card["qualified"] and abs(card["energy_total"] - want) < 4.5 * card["sigma_total"] < 10
 
 
 def test_energy_below_the_floor_fails(monkeypatch):
