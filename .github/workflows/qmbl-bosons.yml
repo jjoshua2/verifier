@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: qmbl-bosons
+  group: qmbl-bosons-${{ github.sha }}
   cancel-in-progress: true
 jobs:
   t:
