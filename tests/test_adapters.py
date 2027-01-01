@@ -243,7 +243,10 @@ def run_cli(st: dict, kinds, ws: pathlib.Path, e_ref: float, name: str):
         j = json.loads((ws / f"ed_{name}_{k}.json").read_text())
         res["ed_gate"] = {"rc": r.returncode, "ed_total": j["ed_total"], "state_total": j["state_total"], "how": j["how"]}
         assert abs(j["state_total"] - e_ref) < 1e-8 * max(1.0, abs(e_ref)), (k, j)
-        r = subprocess.run([sys.executable, cli, "score", *base, "--seed", "5", "--min-samples", "16384",
+        # 4096 warm-up sweeps of 4096 chains through one call to C or Python after the other take more than half an hour, and this
+        # sum over 12870 configurations is known: a screen is enough to test the adapter
+        short = ["--spin-burn", "256"] if name == "rbm" else []
+        r = subprocess.run([sys.executable, cli, "score", *base, "--seed", "5", "--min-samples", "16384", *short,
                             "--max-hours", "0.5", "--out", f"score_{name}_{k}.json"], cwd=ws, capture_output=True,
                            text=True, timeout=3600)
         assert r.returncode in (0, 3) and (ws / f"score_{name}_{k}.json").exists(), (k, r.stderr[-3000:])

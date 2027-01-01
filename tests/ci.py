@@ -33,7 +33,7 @@ SCRIPTS = {"mps_blocks": [], "mps": ["--netket"], "physics": ["--netket"], "adap
 # --only retains the Flax reference in each part. Stream these long CLI jobs
 # separately so the final adapter cannot inherit a nearly exhausted clock.
 ADAPTERS = {"adapter-jax": "jax", "adapter-host": "c,python,julia", "adapter-torch": "torch"}
-SPLIT = {"mps": 3, "physics": 8}                              # these know --part
+SPLIT = {"mps": 3, "physics": 12}                              # these know --part
 SAME = {"stats", "score", "impurity_oracle"}                     # started by themselves, these repeat their pytest tests and nothing else
 CUT = {f for files in GROUPS.values() for f in files}            # these are cut into parts
 ENV = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", XLA_FLAGS="--xla_cpu_multi_thread_eigen=false", JAX_PLATFORMS="cpu")
@@ -75,7 +75,7 @@ def main(group: str) -> int:
         return subprocess.call([sys.executable, "-u", str(path), "--cli", "--only", ADAPTERS[group]],
                                cwd=TESTS.parent, env=ENV)
     cpus = os.cpu_count() or 1
-    with ThreadPoolExecutor(min(cpus, 3) if group == "scripts" else cpus) as pool:          # up to 6 GB each, and GitHub's machine has 16
+    with ThreadPoolExecutor(min(cpus, 2) if group == "scripts" else cpus) as pool:          # one part takes 11.5 GB, and GitHub's machine has 16
         files = files_of(group)
         jobs = [(p.name, c) for p, cs in zip(files, pool.map(lambda p: parts(p, cpus, group == "scripts"), files)) for c in cs]
 
