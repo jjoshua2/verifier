@@ -1,0 +1,42 @@
+# Runs QMBL's own tests and tests/test_bosons.py on the boson branch with QMBL's pinned packages. Lives on this branch only.
+name: qmbl-bosons
+on:
+  push:
+    branches: [ci-qmbl-bosons]
+permissions:
+  contents: read
+concurrency:
+  group: qmbl-bosons
+  cancel-in-progress: true
+jobs:
+  t:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: bosons, run: "-m pytest -q tests/test_bosons.py"}
+          - {name: isolation-second, run: "-m pytest -q tests/test_isolation.py tests/test_second.py"}
+          - {name: continuum, run: "-m pytest -q tests/test_continuum.py"}
+          - {name: stats, run: "tests/test_stats.py"}
+          - {name: physics, run: "tests/test_physics.py --netket"}
+          - {name: score, run: "tests/test_score.py --cli"}
+          - {name: mps, run: "tests/test_mps.py --netket --tenpy"}
+          - {name: adapters, run: "tests/test_adapters.py --cli"}
+    name: ${{ matrix.name }}
+    env:
+      JAX_PLATFORMS: cpu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: python -m pip install -r requirements.txt -r requirements-chem.txt -r requirements-mps.txt -r requirements-test.txt
+      - if: matrix.name == 'adapters'
+        run: python -m pip install -r requirements-torch.txt --index-url https://download.pytorch.org/whl/cpu
+      - run: python -u ${{ matrix.run }}
