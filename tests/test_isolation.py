@@ -169,3 +169,42 @@ def test_callbacks_are_refused(tmp_path):
     ok = Fake()
     ok.mlir_module = lambda: 'stablehlo.custom_call @shape_assertion'
     ISO.check_exported(ok, ISO.export_platform(), 0, "shape assertion only")
+
+
+def test_child_cannot_unmount_or_remount_readonly_paths(tmp_path):
+    """Dropping capabilities before exec prevents the child from unmounting or remounting read-only bind mounts."""
+    ro = tmp_path / "protected"
+    ro.mkdir()
+    (ro / "marker.txt").write_text("ok")
+    probe = (
+        "import pathlib, subprocess, sys\n"
+        "d = sys.argv[1]\n"
+        "assert pathlib.Path(d, 'marker.txt').read_text() == 'ok'\n"
+        "assert subprocess.run(['umount', d], capture_output=True).returncode != 0\n"
+        "assert subprocess.run(['mount', '-o', 'remount,bind,rw', d], capture_output=True).returncode != 0\n"
+        "assert subprocess.run(['unshare', '-rm', 'umount', d], capture_output=True).returncode != 0\n"
+        "try:\n"
+        "    pathlib.Path(d, 'escaped').write_text('pwn')\n"
+        "    sys.exit(2)\n"
+        "except OSError:\n"
+        "    pass\n"
+    )
+    argv, _ = ISO.child_argv([sys.executable, "-c", probe, str(ro)], read_only=[str(ro)])
+    r = subprocess.run(argv, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, f"rc={r.returncode} stderr={r.stderr}"
+    assert not (ro / "escaped").exists()
+
+
+def test_read_frame_rejects_oversized_frame():
+    """A child cannot OOM the parent by sending an unbounded frame length header."""
+    import io, struct
+    huge = io.BytesIO(struct.pack("<q", 10**12))
+    with pytest.raises(RuntimeError, match="oversized frame"):
+        ISO.read_frame(huge, max_bytes=1024)
+    huge_err = io.BytesIO(struct.pack("<q", -(10**12)))
+    with pytest.raises(RuntimeError, match="oversized frame"):
+        ISO.read_frame(huge_err, max_bytes=1024)
+    ok = io.BytesIO()
+    ISO.write_frame(ok, b"hello")
+    ok.seek(0)
+    assert ISO.read_frame(ok, max_bytes=1024) == b"hello"
