@@ -131,6 +131,8 @@ def main(argv=None, *, scorer=HERE, upstream=False):
                         "pair with a compiled kernel is accelerated, never verified or claim ready")
     p.add_argument("--dir", required=True, type=Path,
                    help="a NEW directory for the plan, logs and scorecards, or that of the same pair if it was killed")
+    p.add_argument("--pause-after-first", action="store_true",
+                   help="on this audit branch, return 75 after the first validated card")
     a = p.parse_args(argv)
     if upstream:
         a.plain = True              # the upstream scorer has none of it, and no such option
@@ -356,6 +358,10 @@ def main(argv=None, *, scorer=HERE, upstream=False):
         paths.append(path)
         if a.checkpoint:
             resume.clear(path)                                 # left behind if the scorer died right after its card
+
+        if i == 0 and a.pause_after_first:
+            print("[pair] first accepted for handoff only. No pair verdict yet.")
+            return 75
 
     entry = a.dir / "entry.json"
     rc = run("combine", "combine", [*map(str, paths), "--out", str(entry)])

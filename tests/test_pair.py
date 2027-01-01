@@ -75,8 +75,18 @@ def test_interrupted_sampler_preserves_progress(tmp_path, monkeypatch):
 @pytest.mark.skipif(not os.environ.get("QMBL_FULL_PAIR"), reason="two full Hubbard measurements")
 def test_hubbard_pair(tmp_path):
     args = fixture(tmp_path)
-    assert run_pair.main(args + ["--seeds", "1213", "2213"]) == 0
+    args += ["--seeds", "1213", "2213"]
     d = tmp_path / "pair"
+    if os.environ.get("QMBL_TEST_SPLIT"):
+        import shutil
+        assert run_pair.main([*args, "--pause-after-first"]) == 75
+        assert not (d / "summary.json").exists()
+        saved = tmp_path / "saved"
+        d.rename(saved)
+        d.mkdir()
+        for name in ("plan.json", "first.json"):
+            shutil.copyfile(saved / name, d / name)
+    assert run_pair.main(args) == 0
     summary = json.loads((d / "summary.json").read_text())
     entry = json.loads((d / "entry.json").read_text())
     assert entry["verified"] and entry["claim_ready"] and entry["second_sampler"]
@@ -143,3 +153,55 @@ def test_first_result_controls_work_only_on_invalidity(tmp_path, monkeypatch, is
         assert calls == ["first"] and summary["second_skipped"] and summary["failed_stage"] == "first"
     if issue == "failed":
         assert summary["failed_checks"] == ["acceptance"] and summary["stop"] == "time_cap"
+
+
+@pytest.mark.parametrize("change", ["clean", "seed", "runtime", "card", "failed"])
+def test_split_after_complete_first(tmp_path, monkeypatch, change):
+    from research_cards import card
+    from qrec_verify import research as R
+    args = fixture(tmp_path) + ["--seeds", "35", "36", "--chunk-size", "8", "--max-hours", "5.25"]
+    d = tmp_path / "pair"
+    inst = json.loads((tmp_path / "instance.json").read_text())
+    calls = []
+
+    def run(cmd, **kw):
+        if "logpsi-check" in cmd:
+            return 0
+        if "--second" in cmd:
+            calls.append("second")
+            return -9
+        calls.append("first")
+        c = card(inst, dict(seed=35, energy_per_site=-1., sigma_per_site=.01, state_hash="x",
+                            status="warn", qualified=True))
+        c["research"] = json.loads((d / "plan.json").read_text())["provenance"]
+        R.stamp(inst, c, c["research"])
+        c["gates"][1]["status"] = "warn"
+        if change == "failed":
+            c.update(qualified=False, status="fail")
+        (d / "first.json").write_text(json.dumps(c))
+        return 0
+
+    monkeypatch.setattr(run_pair.subprocess, "call", run)
+    result = run_pair.main([*args, "--pause-after-first"])
+    assert calls == ["first"]
+    if change == "failed":
+        assert result == 1 and json.loads((d / "summary.json").read_text())["second_skipped"]
+        with pytest.raises(SystemExit):
+            run_pair.main(args)
+        return
+    assert result == 75 and not (d / "summary.json").exists()
+    if change in ("seed", "runtime"):
+        if change == "seed":
+            args[args.index("36")] = "37"
+        else:
+            monkeypatch.setenv("OMP_NUM_THREADS", "987")
+        with pytest.raises(SystemExit):
+            run_pair.main(args)
+        assert calls == ["first"]
+        return
+    if change == "card":
+        c = json.loads((d / "first.json").read_text())
+        c["seed"] += 1
+        (d / "first.json").write_text(json.dumps(c))
+    assert run_pair.main(args) == 1
+    assert calls == (["first", "second"] if change == "clean" else ["first"])
