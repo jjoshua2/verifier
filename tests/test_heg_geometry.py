@@ -76,3 +76,19 @@ def test_narrow_pair_peak_without_nuclei(lat, rs):
         assert g["pass"] == (not hidden), g
         if hidden:
             assert "closest two of opposite spins" in g["detail"]
+
+
+def test_potential_energies_caches_jit_and_matches_energy_fn():
+    """Repeated potential_energies calls reuse the compiled map and match energy_fn exactly."""
+    import jax.numpy as jnp
+    from qrec_verify import continuum as CT
+    ew = CT.Ewald.build(np.eye(3) * 6.0)
+    rng = np.random.default_rng(11)
+    x = rng.uniform(0.0, 6.0, size=(8, 4 * 3))
+    a = CT.potential_energies(ew, 4, x)
+    fn1 = ew._map_cache[4]
+    b = CT.potential_energies(ew, 4, x)
+    assert ew._map_cache[4] is fn1
+    np.testing.assert_array_equal(a, b)
+    ref = np.array([float(ew.energy_fn(4)(jnp.asarray(row))) for row in x])
+    np.testing.assert_allclose(a, ref, rtol=1e-13, atol=1e-13)
