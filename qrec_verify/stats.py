@@ -166,7 +166,8 @@ def blocking(y) -> dict:
         _CHI2_99 = sps.chi2.ppf(0.99, np.arange(1, 64))
     k = d - 1
     for j in range(d):
-        if m_stat[j] < _CHI2_99[j]:
+        # m_stat[j] sums (d - j) chi^2_1 terms (Jonsson 2018, Eq. 20), so df = d - j -> index d - 1 - j.
+        if m_stat[j] < _CHI2_99[d - 1 - j]:
             k = j
             break
     return {"var_mean": float(s[k] / 2 ** (d - k)), "level": int(k), "levels": int(d),

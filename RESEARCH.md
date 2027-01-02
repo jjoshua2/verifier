@@ -5,6 +5,19 @@ Use this branch to decide which states merit a full submission check. The
 ships a pinned copy of the runtime and the agent launcher. A single pull of that branch is enough.
 Only QMBL can report an official measurement. Never mix these scorecards with upstream cards.
 
+## Research-stable 2.13.0
+
+Use this revision for new runs. Resume existing jobs with the exact runtime, inputs and command that started them.
+**The reported standard error can change.** `stats.blocking` compared its test statistic with the chi-squared limits in
+reverse order of degrees of freedom. It now follows Jonsson (2018), Eq. 20 (#73). On uncorrelated data it stops at the
+first level, where the old order almost always went on. `sigma` is the largest of three estimates, so it changes only
+where the blocking estimate is that largest one. In 540 simulated runs it moved by at most 4.4%. Energies and samples
+do not change. A result close to a limit that uses `sigma` can pass or fail differently, so both runs of a pair need
+this version. Never combine or compare error bars across the change without saying so. QMBL v1.14.3 has the old order.
+The second measurement calls host states (`c:`, `python:`, `torch:`, `julia:`) directly, without a compiled wrapper or
+padded rows (#75). `--chunk-size` and `--spin-batch` still limit the rows of one call. Energies are the same to the last
+bit, except for libraries whose own rounding depends on the batch (up to 1e-6 on one single-precision library).
+
 ## Research-stable 2.12.1
 
 Use this revision for new runs. Resume existing jobs with the exact runtime, inputs and command that started them.
