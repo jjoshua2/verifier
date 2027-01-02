@@ -134,3 +134,29 @@ def test_plan_and_score_flags(tmp_path, monkeypatch):
     assert plan["spin_host_dedup"] is plan["provenance"]["spin_host_dedup"] is True
     assert len(seen) == 2 and "--second" in seen[1]
     assert all("--spin-host-dedup" in cmd for cmd in seen)
+
+
+def test_own_local_energy_direct_host_matches_jax_path():
+    """Calling model.host directly in own_local_energy_fn gives identical energies without tail padding."""
+    from qrec_verify import external as EX, hamiltonians as Hm, instance as I, score as SC
+    import jax
+    inst = I.load("J1J2/square_16_P_0.2")
+    system = Hm.build(inst)
+    calls = []
+    def raw(x):
+        calls.append(len(x))
+        w = np.linspace(0.05, 0.2, x.shape[1])
+        return (x.astype(np.float64) @ w + 0.1j * (x[:, 0] * x[:, 1])).astype(np.complex128)
+    host = EX.HostLogPsi(raw, system.n_sites, chunk=4096, name="python:test")
+    model = EX._host_module()(host=host)
+    variables = model.init(jax.random.key(0), np.ones((1, system.n_sites), dtype=np.int8))
+    x = np.asarray(system.hilbert.random_state(jax.random.key(5), 8), dtype=np.int8)
+    for compact in (False, True):
+        calls.clear()
+        fn = SC.own_local_energy_fn(system, model, chunk=16, compact=compact)
+        e_direct = fn(variables, x)
+        assert sum(calls) > 0
+        # Compare against a non-host wrapper around the same function (takes the padded jax.jit path)
+        ref_model = type("Ref", (), {"apply": lambda self, v, z: model.apply(v, z)})()
+        e_ref = SC.own_local_energy_fn(system, ref_model, chunk=16, compact=compact)(variables, x)
+        np.testing.assert_array_equal(e_direct, e_ref)
