@@ -160,3 +160,51 @@ def test_own_local_energy_direct_host_matches_jax_path():
         ref_model = type("Ref", (), {"apply": lambda self, v, z: model.apply(v, z)})()
         e_ref = SC.own_local_energy_fn(system, ref_model, chunk=16, compact=compact)(variables, x)
         np.testing.assert_array_equal(e_direct, e_ref)
+
+
+def test_own_local_energy_direct_host_keeps_the_batch_limit():
+    """--chunk-size and --spin-batch limit the rows of one host call on the direct path too."""
+    from qrec_verify import external as EX, hamiltonians as Hm, instance as I, score as SC
+    import jax
+    system = Hm.build(I.load("J1J2/square_16_P_0.2"))
+    calls = []
+
+    def raw(x):
+        calls.append(len(x))
+        return (x.astype(np.float64) @ np.linspace(0.05, 0.2, x.shape[1])).astype(np.complex128)
+    model = EX._host_module()(host=EX.HostLogPsi(raw, system.n_sites, chunk=4096, name="python:test"))
+    x = np.asarray(system.hilbert.random_state(jax.random.key(5), 8), dtype=np.int8)
+    for compact in (False, True):
+        calls.clear()
+        fn = SC.own_local_energy_fn(system, model, chunk=16, compact=compact)
+        fn({}, x)
+        assert max(calls) == 16
+        if compact:
+            assert fn.compact_work["model_rows"] == sum(calls)
+        else:
+            assert sum(calls) == len(x) * (1 + system.hamiltonian.max_conn_size)
+
+
+def test_own_local_energy_ignores_a_foreign_host_field():
+    """A state's own module with a field called host is evaluated through its apply, not through that field."""
+    from qrec_verify import hamiltonians as Hm, instance as I, score as SC
+    import flax.linen as nn
+    import jax
+    import jax.numpy as jnp
+    from typing import Any
+    system = Hm.build(I.load("J1J2/square_16_P_0.2"))
+
+    class Foreign(nn.Module):
+        host: Any
+
+        @nn.compact
+        def __call__(self, x):
+            return (x @ jnp.linspace(0.05, 0.2, x.shape[-1])).astype(jnp.complex128)
+
+    def other(x):
+        raise AssertionError("the field called host is not log psi")
+    x = np.asarray(system.hilbert.random_state(jax.random.key(5), 4), dtype=np.int8)
+    plain = type("Plain", (), {"apply": lambda self, v, z: Foreign(host=None).apply(v, z)})()
+    for compact in (False, True):
+        got = SC.own_local_energy_fn(system, Foreign(host=other), chunk=16, compact=compact)({}, x)
+        np.testing.assert_array_equal(got, SC.own_local_energy_fn(system, plain, chunk=16, compact=compact)({}, x))

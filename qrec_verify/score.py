@@ -428,24 +428,27 @@ def make_kernel(spec: str | None, model, inst: dict):
 def own_local_energy_fn(system, model, chunk: int | None = None, *, compact=False) -> Callable:
     """(v1.12) The second measurement's local energy: sum_x' H(x, x') psi(x') / psi(x) over the connected elements
     of the verifier's operator (get_conn_padded), log psi by one compiled call per `chunk` configurations (the last
-    chunk padded, so there is one compilation). Code of its own: neither NetKet's estimator nor a state's kernel.
+    chunk padded, so there is one compilation). A host state is called directly, without padding. Code of its own: neither NetKet's estimator nor a state's kernel.
 
     f.zero_mean collects, per call, sum_x' H(x, x') psi(x')/psi(x) (ln|psi(x')| - ln|psi(x)|). H is Hermitian, so its
     mean over |psi|^2 is zero, for every state. It uses the ratios of the energy and costs nothing more."""
     import jax
     import jax.numpy as jnp
+    from .external import HostLogPsi
     chunk = int(chunk or OWN_CHUNK)
     if chunk < 1:
         raise ValueError("expected positive estimator chunk")
+    # Only the package's own wrapper is known to be nothing but its host. Another module may use the same field name.
     host = getattr(model, "host", None)
+    host = host if isinstance(host, HostLogPsi) else None
     apply = None if host is not None else jax.jit(lambda v, x: model.apply(v, x))
     n_conn = max(1, int(getattr(system.hamiltonian, "max_conn_size", 1) or 1))
     tj = getattr(system, "meta", {}).get("model") == "tJ"
     per = max(1, (4 * chunk) // n_conn)                    # samples per get_conn_padded call
 
     def logpsi(v, rows):
-        if host is not None:
-            return np.asarray(host(rows))
+        if host is not None:                               # no compiled shape to keep, so no padding; `chunk` still bounds
+            return np.concatenate([host(rows[k:k + chunk]) for k in range(0, len(rows), chunk)])
         out = []
         for k in range(0, len(rows), chunk):
             part = rows[k:k + chunk]
